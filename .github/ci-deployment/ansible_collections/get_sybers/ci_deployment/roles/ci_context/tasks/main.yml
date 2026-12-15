@@ -67,7 +67,9 @@
   when: ci_context_vault.stat.exists | default(false)
 
 - name: ci_context-main | load the vault-encrypted inputs
-  when: ci_context_vault.stat.exists | default(false)
+  when:
+    - ci_context_vault.stat.exists | default(false)
+    - ci_context_event != 'pull_request'
   block:
     - name: ci_context-main | decrypt the vault file
       ansible.builtin.include_vars:

@@ -13,6 +13,8 @@ GO_PATHS = YAML.safe_load_file(File.join(ROOT, "templates/ci-go.yml"))
   .dig("jobs", "changes", "with", "paths")
 SHELL_PATHS = YAML.safe_load_file(File.join(ROOT, "templates/ci-shell.yml"))
   .dig("jobs", "changes", "with", "paths").to_s
+CONTAINER_PATHS = YAML.safe_load_file(File.join(ROOT, "templates/ci-container.yml"))
+  .dig("jobs", "changes", "with", "paths").to_s
 
 def git(*args)
   system("git", *args, out: File::NULL, err: File::NULL) || raise("git #{args.join(' ')} failed")
@@ -50,6 +52,7 @@ Dir.mktmpdir("ci-changes-") do |dir|
     commit({ "README.md" => "docs\n", "docs/guide.txt" => "guide\n", "LICENSE" => "MIT\n" })
     plan(false) # Documentation only: skip the gate by default.
     plan(false, paths: "*.go\ngo.mod")
+    plan(true, paths: CONTAINER_PATHS)
 
     commit({ "pkg/deep/util.go" => "package deep\n" })
     plan(true)
@@ -82,6 +85,16 @@ Dir.mktmpdir("ci-changes-") do |dir|
       commit({ path => "dependency\n" })
       plan(true, paths: GO_PATHS)
     end
+    %w[s S sx c m cc cpp cxx h hh hpp hxx f F for f90 syso].each do |extension|
+      commit({ "pkg/native.#{extension}" => "native\n" })
+      plan(true, paths: GO_PATHS)
+    end
+    commit({ "src/\n::add-mask::true\nfile.go" => "unsafe name\n" })
+    File.write("output", "")
+    out, err, status = Open3.capture3({ "EVENT" => "pull_request", "PATHS" => "*.go", "BEFORE" => "", "GITHUB_OUTPUT" => "output" },
+                                     "bash", "-e", "-o", "pipefail", "-c", PLAN)
+    raise "unsafe planner output: #{out}#{err}" unless status.success? && !out.lines.any? { |line| line.start_with?("::") } &&
+      File.read("output") == "run=true\n"
     commit({ "scripts/run" => "#!/bin/sh\nexit 0\n" })
     plan(true, paths: SHELL_PATHS)
     commit({ "docs/shell.md" => "docs\n" })

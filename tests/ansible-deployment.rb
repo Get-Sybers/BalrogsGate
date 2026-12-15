@@ -103,7 +103,7 @@ manifest_steps = {}
   raise "#{file}: manifest must be validated then installed" unless check && install && steps.index(check) < steps.index(install)
   raise "#{file}: install must use only the manifest and no Galaxy server" unless
     install["run"].include?("ansible-galaxy collection install --offline -r requirements.yml") &&
-    install["run"].include?("ansible-galaxy role install -r requirements.yml")
+    install["run"].include?("ansible-galaxy role install --no-deps -r requirements.yml")
   raise "#{file}: controller must be removed after every run" unless cleanup && cleanup["if"].start_with?("always()") && cleanup["run"].include?("$RUNNER_TEMP/ansible")
   manifest_steps[file] = check["run"]
 end
@@ -190,7 +190,7 @@ begin
   git(hub, "rm", "-q", "#{collection_dir}/playbooks/plan.yml")
   commit(hub, {})
   role_sha = commit(role, { "meta/main.yml" => "---\ngalaxy_info:\n  author: CI test\n  description: fixture\n  license: MIT\n" \
-                                                "  min_ansible_version: \"2.19\"\n  platforms: []\ndependencies: []\n",
+                                                "  min_ansible_version: \"2.19\"\n  platforms: []\ndependencies:\n  - unvalidated_dependency\n",
                             "tasks/main.yml" => "---\n- name: Fixture | Report\n  ansible.builtin.debug:\n    msg: fixture\n" })
   manifest = File.join(work, "requirements.yml")
   File.write(manifest, caller_manifest.sub("git+https://github.com/Get-Sybers/BalrogsGate.git", "git+file://#{hub}/.git")
@@ -198,9 +198,10 @@ begin
   installed = File.join(work, "installed")
   2.times do
     run!(galaxy_env, "ansible-galaxy", "collection", "install", "--offline", "-r", manifest, "-p", File.join(installed, "collections"), chdir: work)
-    run!(galaxy_env, "ansible-galaxy", "role", "install", "-r", manifest, "-p", File.join(installed, "roles"), chdir: work)
+    run!(galaxy_env, "ansible-galaxy", "role", "install", "--no-deps", "-r", manifest, "-p", File.join(installed, "roles"), chdir: work)
   end
   raise "manifest role was not installed" unless File.exist?(File.join(installed, "roles/fixture_role/tasks/main.yml"))
+  raise "unvalidated role dependency was installed" if File.exist?(File.join(installed, "roles/unvalidated_dependency"))
   raise "manifest collection was not installed" unless
     File.exist?(File.join(installed, "collections/ansible_collections/get_sybers/ci_deployment/MANIFEST.json"))
 
@@ -259,12 +260,15 @@ begin
   run!(galaxy_env, "ansible-vault", "encrypt", "--vault-password-file", password, vault, chdir: work)
   raise "vault file was not encrypted" if File.read(vault).include?(secret)
   git(candidate, "checkout", "--detach", docs.fetch("GITHUB_SHA"))
-  out = play(work, "plan", common.merge(plain).merge("GITHUB_OUTPUT" => File.join(work, "vault-output")),
-             args: ["-vvv", "--vault-password-file", password])
+  out = play(work, "plan", common.merge(plain).merge("GITHUB_OUTPUT" => File.join(work, "vault-output")), args: ["-vvv"])
   raise "a vault secret reached the log" if out.include?(secret)
   raise "vault run changed the decision" unless File.read(File.join(work, "vault-output")) == "run=false\n"
+  trusted = push.merge("CI_BEFORE" => base, "CI_VAULT_FILE" => vault, "GITHUB_OUTPUT" => File.join(work, "trusted-output"))
+  out = play(work, "plan", trusted, args: ["-vvv", "--vault-password-file", password])
+  raise "a vault secret reached the log" if out.include?(secret)
+  play(work, "plan", trusted, failure: "could not be decrypted or parsed")
   File.write(password, "wrong")
-  play(work, "plan", common.merge(plain).merge("GITHUB_OUTPUT" => File.join(work, "bad-output")),
+  play(work, "plan", trusted,
        failure: "could not be decrypted or parsed", args: ["--vault-password-file", password])
 
   # SHA-256 repositories (such as BalrogsGate) use 64-character object IDs.

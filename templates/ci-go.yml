@@ -33,6 +33,23 @@ jobs:
       # Every input of build and test; add go:embed asset directories.
       paths: |
         *.go
+        *.s
+        *.S
+        *.sx
+        *.c
+        *.m
+        *.cc
+        *.cpp
+        *.cxx
+        *.h
+        *.hh
+        *.hpp
+        *.hxx
+        *.f
+        *.F
+        *.for
+        *.f90
+        *.syso
         go.mod
         go.sum
         */go.mod

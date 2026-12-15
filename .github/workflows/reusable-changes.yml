@@ -91,7 +91,7 @@ jobs:
           ANSIBLE_HOME: ${{ runner.temp }}/ansible
         run: |
           ansible-galaxy collection install --offline -r requirements.yml -p "$ANSIBLE_HOME/collections"
-          ansible-galaxy role install -r requirements.yml -p "$ANSIBLE_HOME/roles"
+          ansible-galaxy role install --no-deps -r requirements.yml -p "$ANSIBLE_HOME/roles"
       - name: Decide with Ansible
         if: inputs.ansible-plan
         id: ansible-plan
@@ -149,7 +149,7 @@ jobs:
           set -euo pipefail
           emit() {
             echo "run=$1" >> "$GITHUB_OUTPUT"
-            echo "Technology gate: $1 ($2)" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+            printf 'Technology gate: %s (%q)\n' "$1" "$2" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
           }
 
           patterns=()

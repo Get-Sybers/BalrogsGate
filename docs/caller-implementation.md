@@ -173,8 +173,9 @@ entry requires `vX.Y.Z`. All other entries must use a
 - **Roles:** `name`, `src` and `version: <SHA>`.
 
 The installer rejects branches, version ranges, rolling tags, Galaxy names
-and other hosts. Only BalrogsGate can use an exact release tag.
-`ansible-galaxy collection install --offline` and `ansible-galaxy role install`
+and other hosts. Only BalrogsGate can use an exact release tag. List every
+required role, including transitive dependencies, explicitly in the manifest.
+`ansible-galaxy collection install --offline` and `ansible-galaxy role install --no-deps`
 then clone each source into `$RUNNER_TEMP/ansible`, so no Galaxy server is
 contacted. That directory is removed when the job finishes, even after a
 failure.
@@ -216,10 +217,11 @@ requires:
 
 The workflow writes the password to a `0600` file under `$RUNNER_TEMP/ansible`,
 removes it from the environment and passes `--vault-password-file`. The
-`ci_context` role refuses a plaintext `vault.yml`. It loads the file with
+`ci_context` role refuses a plaintext `vault.yml` on every event. Pull request
+planning does not decrypt the file. On other events it loads the file with
 `no_log` into the single host variable `ci_deployment_secrets`, so the file
-cannot override validated inputs. The temporary directory is removed after
-the job, even after a failure.
+cannot override validated inputs; a missing or incorrect password fails closed.
+The temporary directory is removed after the job, even after a failure.
 
 The controller also runs with a fixed runtime. It never loads an
 `ansible.cfg`, gathers no facts, uses only an in-memory fact cache, and writes

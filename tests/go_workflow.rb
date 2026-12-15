@@ -16,6 +16,9 @@ fail!("reusable-go.yml: tool installation must allow automatic Go toolchains") u
 
 %w[conform standalone vuln].each do |job|
   fail!("reusable-go.yml: #{job} must use the installed Go toolchain") unless go_workflow.dig("jobs", job, "env", "GOTOOLCHAIN") == "local"
+  setup = go_workflow.dig("jobs", job, "steps").find { |step| step["uses"].to_s.start_with?("actions/setup-go@") }
+  fail!("reusable-go.yml: #{job} must prefer go.work") unless
+    setup.dig("with", "go-version-file") == "${{ hashFiles('go.work') != '' && 'go.work' || 'go.mod' }}"
 end
 
 standalone = go_workflow.dig("jobs", "standalone")

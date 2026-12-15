@@ -26,6 +26,7 @@ permissions: {}
 concurrency:
   group: release-${{ github.repository }}
   cancel-in-progress: false
+  queue: max
 
 defaults:
   run:
@@ -74,7 +75,7 @@ jobs:
           ANSIBLE_HOME: ${{ runner.temp }}/ansible
         run: |
           ansible-galaxy collection install --offline -r requirements.yml -p "$ANSIBLE_HOME/collections"
-          ansible-galaxy role install -r requirements.yml -p "$ANSIBLE_HOME/roles"
+          ansible-galaxy role install --no-deps -r requirements.yml -p "$ANSIBLE_HOME/roles"
       - name: Check release prerequisites with Ansible
         if: inputs.ansible-preflight
         working-directory: ${{ runner.temp }}/ansible
@@ -156,11 +157,14 @@ jobs:
           find payload -type f -print0 | sort -z | xargs -0 --no-run-if-empty sha256sum > SHA256SUMS
           test -s SHA256SUMS
           { echo '```'; cat SHA256SUMS; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          tar -cf payload.tar payload
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-artifact
-          path: ${{ runner.temp }}/release/
+          path: |
+            ${{ runner.temp }}/release/payload.tar
+            ${{ runner.temp }}/release/SHA256SUMS
           if-no-files-found: error
           include-hidden-files: true # the manifest lists dotfiles too
           retention-days: 14
@@ -187,7 +191,9 @@ jobs:
           path: ${{ runner.temp }}/release
       - name: Verify checksums
         working-directory: ${{ runner.temp }}/release
-        run: sha256sum --check --strict SHA256SUMS
+        run: |
+          tar -xf payload.tar
+          sha256sum --check --strict SHA256SUMS
       - name: Deploy
         env:
           DEPLOY_ENV: staging
@@ -216,7 +222,9 @@ jobs:
           path: ${{ runner.temp }}/release
       - name: Verify checksums
         working-directory: ${{ runner.temp }}/release
-        run: sha256sum --check --strict SHA256SUMS
+        run: |
+          tar -xf payload.tar
+          sha256sum --check --strict SHA256SUMS
       - name: Promote
         env:
           DEPLOY_ENV: production

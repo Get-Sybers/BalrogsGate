@@ -39,6 +39,6 @@ raise "ansible-lint must come from the caller pre-commit pin" unless
   script.include?('select(.repo == "https://github.com/ansible/ansible-lint")') &&
   script.include?('ansible-lint==${rev#v}') &&
   script.include?("must pin ansible-lint")
-raise "ansible-lint version must not be a workflow input" if workflow.dig("on", "workflow_call", "inputs")&.key?("ansible-lint")
+raise "ansible-lint version must not be a workflow input" if (workflow["on"] || workflow[true]).dig("workflow_call", "inputs")&.key?("ansible-lint")
 
 puts "ansible workflow: ok"

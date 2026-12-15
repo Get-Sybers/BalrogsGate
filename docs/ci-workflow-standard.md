@@ -62,10 +62,11 @@ Instead, `reusable-changes.yml` decides inside the run:
   licence and authorship files, link-checker and markdownlint config,
   `CODEOWNERS` and issue templates. Lint still runs for documentation.
 - **Explicit scope:** `paths` lists shell globs where `*` also matches `/`
-  (`*.go`, `scripts/*`). `ci-go.yml` sets an explicit scope. The shell,
-  Ansible, container and conform templates keep the default scope because
-  their gates can read files in arbitrary locations. List every input of a
-  narrowed gate, such as `go:embed` assets.
+  (`*.go`, `scripts/*`). `ci-go.yml` sets an explicit scope. The container
+  template includes all files by default because documentation can be part of
+  the build context; narrow it only when files are excluded from every target.
+  The shell, Ansible and conform templates keep the default scope. List every
+  input of a narrowed gate, such as `go:embed` assets.
 - **Always run:** changes to `.github/workflows/` or `.github/actions/`,
   schedules, manual runs, merge queues, the first commit, and an unknown base.
 - Superseded PR runs are cancelled; runs on `main` are not.
@@ -78,7 +79,8 @@ Instead, `reusable-changes.yml` decides inside the run:
   checked against a SHA-256 pinned in the reusable workflow. Go tools use
   `go install`, which verifies them against the Go checksum database; only
   those installation steps allow automatic Go toolchain downloads. Build,
-  test and release commands use the Go version installed by setup-go. Workspace
+  test and release commands use the Go version installed by setup-go. The Go
+  gate uses `go.work` when present, otherwise `go.mod`, to select that version. Workspace
   build/test matrices enumerate every main module reported by `go list -m`, then
   run each member independently with `GOWORK=off`.
 - The Go release workflow verifies the tag is reachable from `origin/main`
@@ -93,7 +95,8 @@ Instead, `reusable-changes.yml` decides inside the run:
 - Linter versions come from the repository's `.pre-commit-config.yaml`; BalrogsGate
   pins only the runner-side tools.
 - Container callers provide a build target from their `docker-bake.hcl`.
-  The publish path builds and pushes a uniquely tagged multi-platform candidate
+  Before publishing a tag, the workflow requires its commit to be reachable
+  from the default branch. The publish path builds and pushes a uniquely tagged multi-platform candidate
   once, verifies its runnable platforms exactly match the requested set, scans
   every platform manifest digest, and only then assigns release tags to the
   exact candidate digest. Because registry digests are scanned after the push,

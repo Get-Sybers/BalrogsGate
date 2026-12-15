@@ -31,7 +31,9 @@ jobs:
     uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-changes.yml@REPLACE_WITH_BALROGSGATE_VERSION
     permissions:
       contents: read
-    # Default scope: any change outside documentation (the build context).
+    with:
+      # Include the entire build context; narrow only when excluded from every target.
+      paths: "*"
 
   lint:
     uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-lint.yml@REPLACE_WITH_BALROGSGATE_VERSION

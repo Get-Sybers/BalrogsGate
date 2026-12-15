@@ -3,6 +3,7 @@
 require "yaml"
 require "json"
 require "open3"
+require "tmpdir"
 
 ROOT = File.expand_path("..", __dir__)
 workflow = YAML.safe_load_file(File.join(ROOT, ".github/workflows/reusable-container.yml"))
@@ -31,6 +32,26 @@ fail!("candidate build must use Bake, push once, and override platform/output") 
   build.include?("$BAKE_TARGET.platform=$platform") &&
   build.include?("$BAKE_TARGET.output=type=registry")
 fail!("candidate must be the only pre-scan writer") unless scan.dig("permissions", "packages") == "write"
+scan_steps = scan.fetch("steps")
+checkout = scan_steps.find { |step| step["name"] == "Checkout" }
+ancestry = scan_steps.index { |step| step["name"] == "Require tagged commit on the default branch" }
+login = scan_steps.index { |step| step["name"] == "Log in to GHCR" }
+fail!("tag ancestry must be checked before registry access and builds") unless
+  checkout.dig("with", "fetch-depth") == 0 && ancestry && login && ancestry < login &&
+  ancestry < scan_steps.index { |step| step["name"] == "Build candidate with caller Bake target" } &&
+  scan_steps[ancestry]["if"].include?("refs/tags/")
+Dir.mktmpdir("container-ancestry-") do |dir|
+  git = ->(*args) { system("git", *args, chdir: dir, out: File::NULL, err: File::NULL) || raise("git #{args.join(' ')} failed") }
+  git.call("init", "-q")
+  git.call("config", "user.name", "CI fixture")
+  git.call("config", "user.email", "ci-fixture@example.invalid")
+  git.call("commit", "--allow-empty", "-qm", "base")
+  git.call("update-ref", "refs/remotes/origin/default", "HEAD")
+  check = -> { Open3.capture3({ "DEFAULT_BRANCH" => "default" }, "bash", "-e", "-c", scan_steps[ancestry].fetch("run"), chdir: dir).last.success? }
+  fail!("reachable tagged commit rejected") unless check.call
+  git.call("commit", "--allow-empty", "-qm", "unreviewed")
+  fail!("unreachable tagged commit accepted") if check.call
+end
 
 pr_scan = jobs.fetch("pr-scan")
 fail!("pull-request scan must not have registry write access") if pr_scan.dig("permissions", "packages") == "write"

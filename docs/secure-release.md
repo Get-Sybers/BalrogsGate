@@ -41,8 +41,9 @@ release for fixes.
    also requires the tagged commit to be an ancestor of caller `main` before
    running repository code. Lint, test and build run as ordered jobs without
    deployment credentials, and the build uploads one artifact with a SHA-256
-   manifest that each deployment job verifies. Payloads must be nonempty and
-   cannot contain symlinks. Retain the artifact for the
+   manifest that each deployment job verifies after extracting the mode-preserving
+   archive. Payloads must be nonempty and cannot contain symlinks. Pending
+   release runs are queued (up to GitHub's queue limit). Retain the artifact for the
    approval window. Where supported, add attestations and verify the digest
    before promotion; the starter does not configure attestations.
    The GoReleaser release workflow applies the same ancestry check before
