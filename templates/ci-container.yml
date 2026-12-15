@@ -1,0 +1,77 @@
+---
+# CI/CD for a container image (handbook template 104-github-container).
+# Pull requests build and scan; main, tags and the weekly rebuild also publish.
+#
+# Order: `changes` and `lint` run first; `image` runs only after lint
+# passes and only when `changes` finds a file it depends on; `all_green` is the
+# one status check the ruleset requires (a deliberately skipped gate is green).
+# Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+  merge_group:
+  workflow_dispatch:
+  schedule:
+    - cron: "40 16 * * 1"
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-changes.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      contents: read
+    with:
+      # Include the entire build context; narrow only when excluded from every target.
+      paths: "*"
+
+  lint:
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-lint.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      contents: read
+    with:
+      must-have: "docker-bake.hcl .hadolint.yaml .dockerignore"
+
+  image:
+    needs: [changes, lint]
+    if: needs.changes.outputs.run == 'true'
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-container.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      contents: read
+      packages: write # push to ghcr.io (never on pull requests)
+      id-token: write # build-provenance attestation
+      attestations: write
+    with:
+      # Replace this with a build target declared by docker-bake.hcl.
+      bake-target: REPLACE_WITH_BAKE_TARGET
+      # Publish from pushes to main and v* tags, and scheduled or manual runs of
+      # main; never from pull requests or merge-queue candidates.
+      push: ${{ github.event_name == 'push' || ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) }}
+
+  all_green:
+    name: all_green
+    if: ${{ always() }}
+    needs: [changes, lint, image]
+    runs-on: ubuntu-24.04
+    permissions: {}
+    timeout-minutes: 2
+    steps:
+      - name: Every required job succeeded
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS"
+          if jq -e '[.[] | .result] | any(. == "failure" or . == "cancelled")' <<< "$RESULTS" > /dev/null; then
+            echo "::error::a required job failed or was cancelled"
+            exit 1
+          fi

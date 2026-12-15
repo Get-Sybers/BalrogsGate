@@ -1,0 +1,10 @@
+---
+ci_context_source: "{{ lookup('ansible.builtin.env', 'CI_SOURCE') }}"
+ci_context_event: "{{ lookup('ansible.builtin.env', 'GITHUB_EVENT_NAME') }}"
+ci_context_ref: "{{ lookup('ansible.builtin.env', 'GITHUB_REF') }}"
+ci_context_sha: "{{ lookup('ansible.builtin.env', 'GITHUB_SHA') }}"
+ci_context_pr_number: "{{ lookup('ansible.builtin.env', 'CI_PR_NUMBER') }}"
+ci_context_pr_base: "{{ lookup('ansible.builtin.env', 'CI_PR_BASE') }}"
+ci_context_pr_head: "{{ lookup('ansible.builtin.env', 'CI_PR_HEAD') }}"
+ci_context_before: "{{ lookup('ansible.builtin.env', 'CI_BEFORE') }}"
+ci_context_vault_file: "{{ lookup('ansible.builtin.env', 'CI_VAULT_FILE') }}"

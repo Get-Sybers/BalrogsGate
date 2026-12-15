@@ -1,0 +1,232 @@
+---
+# Staged release for a protected `v*` tag on main: lint -> test -> build once
+# -> deploy to `staging` -> promote the same, checksum-verified artifact to
+# `production`. Only the deployment jobs receive OIDC; the build has none.
+# Project adapters: .github/scripts/{lint,test,build,deploy}.sh.
+name: Reusable | Release (staged)
+
+on:
+  workflow_call:
+    inputs:
+      artifact-path:
+        description: File or directory produced by .github/scripts/build.sh
+        required: true
+        type: string
+      ansible-preflight:
+        description: Validate the protected tag and local release prerequisites with the collection pinned in .github/ci-deployment/requirements.yml.
+        type: boolean
+        default: false
+    secrets:
+      ANSIBLE_VAULT_PASSWORD:
+        description: Unlocks .github/ci-deployment/vault.yml (ansible-vault) when the caller keeps sensitive controller inputs.
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.repository }}
+  cancel-in-progress: false
+  queue: max
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  lint:
+    name: Lint
+    if: startsWith(github.ref, 'refs/tags/v') && (!inputs.ansible-preflight || github.event_name == 'push')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout the tag with main's history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require the tagged commit on main
+        run: git merge-base --is-ancestor HEAD refs/remotes/origin/main
+      - name: Set up the Ansible controller
+        if: inputs.ansible-preflight
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install pinned Ansible
+        if: inputs.ansible-preflight
+        working-directory: .github/ci-deployment
+        run: pip install -r requirements.txt
+      - name: Require GitHub pins in the Ansible manifest
+        if: inputs.ansible-preflight
+        working-directory: .github/ci-deployment
+        run: |
+          yq -e '
+            ([.collections[]? | select(.name == "git+https://github.com/Get-Sybers/BalrogsGate.git#/.github/ci-deployment/ansible_collections/get_sybers/ci_deployment/")] | length) == 1 and
+            ([.collections[]? | select(.type != "git" or ((.name // "") | test("^git\+https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git(#/[A-Za-z0-9_./-]*)?$") | not))] | length) == 0 and
+            ([.collections[]? | select(.name == "git+https://github.com/Get-Sybers/BalrogsGate.git#/.github/ci-deployment/ansible_collections/get_sybers/ci_deployment/") | select((.version // "") | test("^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$"))] | length) == 1 and
+            ([.collections[]? | select(.name != "git+https://github.com/Get-Sybers/BalrogsGate.git#/.github/ci-deployment/ansible_collections/get_sybers/ci_deployment/") | select((.version // "") | test("^([0-9a-f]{40}|[0-9a-f]{64})$") | not)] | length) == 0 and
+            ([.roles[]? | select(((.name // "") | test("^[a-z0-9_.]+$") | not) or ((.src // "") | test("^git\+https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git$") | not) or ((.version // "") | test("^([0-9a-f]{40}|[0-9a-f]{64})$") | not))] | length) == 0
+          ' requirements.yml
+      - name: Install the controller from its GitHub manifest
+        if: inputs.ansible-preflight
+        working-directory: .github/ci-deployment
+        env:
+          ANSIBLE_HOME: ${{ runner.temp }}/ansible
+        run: |
+          ansible-galaxy collection install --offline -r requirements.yml -p "$ANSIBLE_HOME/collections"
+          ansible-galaxy role install --no-deps -r requirements.yml -p "$ANSIBLE_HOME/roles"
+      - name: Check release prerequisites with Ansible
+        if: inputs.ansible-preflight
+        working-directory: ${{ runner.temp }}/ansible
+        env:
+          # Fixed runtime: no ansible.cfg, fact cache, retry files or syslog; log only changes and errors.
+          ANSIBLE_HOME: ${{ runner.temp }}/ansible
+          ANSIBLE_LOCAL_TEMP: ${{ runner.temp }}/ansible/tmp
+          ANSIBLE_COLLECTIONS_PATH: ${{ runner.temp }}/ansible/collections
+          ANSIBLE_ROLES_PATH: ${{ runner.temp }}/ansible/roles
+          ANSIBLE_COLLECTIONS_SCAN_SYS_PATH: "false"
+          ANSIBLE_GATHERING: explicit
+          ANSIBLE_CACHE_PLUGIN: memory
+          ANSIBLE_RETRY_FILES_ENABLED: "false"
+          ANSIBLE_NO_TARGET_SYSLOG: "true"
+          ANSIBLE_DISPLAY_OK_HOSTS: "false"
+          ANSIBLE_DISPLAY_SKIPPED_HOSTS: "false"
+          VAULT_PASSWORD: ${{ secrets.ANSIBLE_VAULT_PASSWORD }}
+          CI_SOURCE: ${{ github.workspace }}
+          CI_RELEASE_ARTIFACT: ${{ inputs.artifact-path }}
+          CI_VAULT_FILE: ${{ github.workspace }}/.github/ci-deployment/vault.yml
+        run: |
+          args=()
+          if [[ -n $VAULT_PASSWORD ]]; then
+            (umask 077 && printf '%s' "$VAULT_PASSWORD" > "$ANSIBLE_HOME/vault-pass")
+            args=(--vault-password-file "$ANSIBLE_HOME/vault-pass")
+          fi
+          unset VAULT_PASSWORD
+          ansible-playbook "${args[@]}" -i localhost, get_sybers.ci_deployment.release_preflight
+      - name: Remove the Ansible controller
+        if: always() && inputs.ansible-preflight
+        run: rm -rf -- "$RUNNER_TEMP/ansible"
+      - name: Project lint
+        run: bash .github/scripts/lint.sh
+
+  test:
+    name: Test
+    needs: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Project tests
+        run: bash .github/scripts/test.sh
+
+  build:
+    name: Build once
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: bash .github/scripts/build.sh
+      - name: Stage the artifact with a checksum manifest
+        env:
+          ARTIFACT: ${{ inputs.artifact-path }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/release/payload"
+          if [[ -d "$ARTIFACT" ]]; then
+            cp -R "$ARTIFACT/." "$RUNNER_TEMP/release/payload/"
+          else
+            cp "$ARTIFACT" "$RUNNER_TEMP/release/payload/"
+          fi
+          cd "$RUNNER_TEMP/release"
+          if [[ -n "$(find payload -type l -print -quit)" ]]; then
+            echo "::error::Release payload must not contain symlinks"
+            exit 1
+          fi
+          find payload -type f -print0 | sort -z | xargs -0 --no-run-if-empty sha256sum > SHA256SUMS
+          test -s SHA256SUMS
+          { echo '```'; cat SHA256SUMS; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          tar -cf payload.tar payload
+      - name: Upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-artifact
+          path: |
+            ${{ runner.temp }}/release/payload.tar
+            ${{ runner.temp }}/release/SHA256SUMS
+          if-no-files-found: error
+          include-hidden-files: true # the manifest lists dotfiles too
+          retention-days: 14
+
+  deploy-staging:
+    name: Deploy to staging
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: staging
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the built artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-artifact
+          path: ${{ runner.temp }}/release
+      - name: Verify checksums
+        working-directory: ${{ runner.temp }}/release
+        run: |
+          tar -xf payload.tar
+          sha256sum --check --strict SHA256SUMS
+      - name: Deploy
+        env:
+          DEPLOY_ENV: staging
+          RELEASE_ARTIFACT_PATH: ${{ runner.temp }}/release/payload
+        run: bash .github/scripts/deploy.sh
+
+  deploy-production:
+    name: Promote to production
+    needs: deploy-staging
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the built artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-artifact
+          path: ${{ runner.temp }}/release
+      - name: Verify checksums
+        working-directory: ${{ runner.temp }}/release
+        run: |
+          tar -xf payload.tar
+          sha256sum --check --strict SHA256SUMS
+      - name: Promote
+        env:
+          DEPLOY_ENV: production
+          RELEASE_ARTIFACT_PATH: ${{ runner.temp }}/release/payload
+        run: bash .github/scripts/deploy.sh

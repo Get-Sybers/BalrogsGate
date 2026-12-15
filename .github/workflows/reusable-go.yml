@@ -1,0 +1,122 @@
+---
+# Go technology gate (handbook §3.2). `make conform` comes first; the
+# workspace-member build/test matrix and govulncheck run only once it passes.
+# Reads go.mod, .golangci.yml, Makefile and .pre-commit-config.yaml.
+name: Reusable | Go
+
+on:
+  workflow_call:
+    inputs:
+      platforms:
+        description: JSON list of runners for the root module and each go.work member
+        type: string
+        default: '["ubuntu-24.04", "ubuntu-24.04-arm"]'
+      vuln:
+        description: Run govulncheck (make vuln)
+        type: boolean
+        default: true
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  conform:
+    name: make conform
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ hashFiles('go.work') != '' && 'go.work' || 'go.mod' }}
+      - name: Install golangci-lint at the .pre-commit-config.yaml pin
+        # `go install` verifies the module against the Go checksum database.
+        env:
+          GOTOOLCHAIN: auto
+        run: |
+          rev="$(yq -r '.repos[] | select(.repo == "https://github.com/golangci/golangci-lint") | .rev' .pre-commit-config.yaml)"
+          if [[ ! "$rev" =~ ^v2\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::.pre-commit-config.yaml must pin golangci-lint to a v2.x.y rev (got '$rev')"
+            exit 1
+          fi
+          go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$rev"
+      - name: Gate
+        run: make conform
+
+  standalone:
+    name: Build and test (${{ matrix.os }})
+    needs: conform
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.platforms) }}
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ hashFiles('go.work') != '' && 'go.work' || 'go.mod' }}
+      - name: Build
+        run: |
+          modules="$(go list -m -f '{{if .Main}}{{.Dir}}{{end}}' | sed '/^$/d')"
+          if [[ -z "$modules" ]]; then
+            echo "::error::No Go modules found in the repository or workspace"
+            exit 1
+          fi
+          while IFS= read -r module_dir; do
+            echo "Building $module_dir"
+            (cd "$module_dir" && GOWORK=off go build ./...)
+          done <<< "$modules"
+      - name: Test
+        run: |
+          modules="$(go list -m -f '{{if .Main}}{{.Dir}}{{end}}' | sed '/^$/d')"
+          if [[ -z "$modules" ]]; then
+            echo "::error::No Go modules found in the repository or workspace"
+            exit 1
+          fi
+          while IFS= read -r module_dir; do
+            echo "Testing $module_dir"
+            (cd "$module_dir" && GOWORK=off go test -count=1 -shuffle=on ./...)
+          done <<< "$modules"
+
+  vuln:
+    name: govulncheck
+    needs: conform
+    if: inputs.vuln
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ hashFiles('go.work') != '' && 'go.work' || 'go.mod' }}
+      - name: Known vulnerabilities
+        run: make vuln

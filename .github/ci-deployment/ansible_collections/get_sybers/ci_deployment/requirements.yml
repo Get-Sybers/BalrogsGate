@@ -1,0 +1,6 @@
+---
+# Dependency manifest. Add only GitHub git sources pinned to full commit SHAs:
+#   collections: `name: git+https://github.com/<owner>/<repo>.git`, `type: git`, `version: <SHA>`
+#   roles: `name: <role>`, `src: git+https://github.com/<owner>/<repo>.git`, `version: <SHA>`
+collections: []
+roles: []

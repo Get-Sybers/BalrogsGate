@@ -1,0 +1,99 @@
+---
+- name: ci_context-main | validate the event and checkout inputs
+  ansible.builtin.assert:
+    that:
+      - ci_context_event in ['pull_request', 'push', 'schedule', 'workflow_dispatch', 'merge_group']
+      - ci_context_source is match('^/')
+      - ci_context_ref is match('^refs/')
+      - ci_context_sha is match('^(?:[a-f0-9]{40}|[a-f0-9]{64})\Z')
+      - ci_context_vault_file == '' or ci_context_vault_file is match('^/')
+      - ci_context_before == '' or ci_context_before is match('^(?:[a-f0-9]{40}|[a-f0-9]{64})\Z')
+    fail_msg: Missing or invalid GitHub event metadata or candidate checkout path.
+
+- name: ci_context-main | validate pull request metadata
+  ansible.builtin.assert:
+    that:
+      - ci_context_pr_number is match('^[1-9][0-9]*\Z')
+      - ci_context_ref == 'refs/pull/' ~ ci_context_pr_number ~ '/merge'
+      - ci_context_pr_base is match('^(?:[a-f0-9]{40}|[a-f0-9]{64})\Z')
+      - ci_context_pr_head is match('^(?:[a-f0-9]{40}|[a-f0-9]{64})\Z')
+    fail_msg: Missing or invalid pull request merge ref or parent metadata.
+  when: ci_context_event == 'pull_request'
+
+# Git must supply the actual commit and parents; no native module exposes them.
+- name: ci_context-main | read the candidate commit and parents # noqa command-instead-of-module
+  ansible.builtin.command:
+    argv: [git, rev-list, --max-count=1, --parents, HEAD]
+    chdir: "{{ ci_context_source }}"
+  register: ci_context_commit
+  check_mode: false
+  changed_when: false
+
+- name: ci_context-main | compare the checkout with the github event
+  ansible.builtin.assert:
+    that:
+      - ci_context_commit.stdout.split() | first == ci_context_sha
+      - >-
+        ci_context_event != 'pull_request' or
+        ci_context_commit.stdout.split() == [ci_context_sha, ci_context_pr_base, ci_context_pr_head]
+    fail_msg: Candidate checkout does not match the event commit and expected parents.
+
+# Sensitive inputs arrive only as an ansible-vault file, loaded into one
+# namespaced variable so they cannot override any validated input.
+- name: ci_context-main | inspect the optional vault file
+  ansible.builtin.stat:
+    path: "{{ ci_context_vault_file }}"
+    follow: false
+    get_checksum: false
+    get_attributes: false
+    get_mime: false
+  register: ci_context_vault
+  when: ci_context_vault_file | length > 0
+
+- name: ci_context-main | read the vault file header
+  ansible.builtin.slurp:
+    src: "{{ ci_context_vault_file }}"
+  register: ci_context_vault_raw
+  no_log: true
+  when: ci_context_vault.stat.exists | default(false)
+
+- name: ci_context-main | require an ansible-vault encrypted regular file
+  ansible.builtin.assert:
+    that:
+      - ci_context_vault.stat.isreg
+      - (ci_context_vault_raw.content | ansible.builtin.b64decode).startswith('$ANSIBLE_VAULT;')
+    fail_msg: The CI vault file must be a regular file encrypted with ansible-vault.
+    quiet: true
+  when: ci_context_vault.stat.exists | default(false)
+
+- name: ci_context-main | load the vault-encrypted inputs
+  when:
+    - ci_context_vault.stat.exists | default(false)
+    - ci_context_event != 'pull_request'
+  block:
+    - name: ci_context-main | decrypt the vault file
+      ansible.builtin.include_vars:
+        file: "{{ ci_context_vault_file }}"
+        name: ci_context_secrets
+      no_log: true
+  rescue:
+    # The hidden error may contain secret material; report a safe diagnostic.
+    - name: ci_context-main | report the vault failure without its contents
+      ansible.builtin.fail:
+        msg: The CI vault file could not be decrypted or parsed; check ANSIBLE_VAULT_PASSWORD and the file format.
+
+- name: ci_context-main | add the candidate to ephemeral local inventory
+  ansible.builtin.add_host:
+    name: "{{ 'pr-' ~ ci_context_pr_number if ci_context_event == 'pull_request' else 'ci-event' }}"
+    groups: ci_candidate
+    ansible_connection: local
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    ci_deployment_source: "{{ ci_context_source }}"
+    ci_deployment_event: "{{ ci_context_event }}"
+    ci_deployment_ref: "{{ ci_context_ref }}"
+    ci_deployment_sha: "{{ ci_context_sha }}"
+    ci_deployment_base: "{{ ci_context_pr_base if ci_context_event == 'pull_request' else ci_context_before }}"
+    ci_deployment_secrets: "{{ ci_context_secrets | default({}) }}"
+  # Registration affects only the inventory of this Ansible process.
+  changed_when: false
+  no_log: "{{ ci_context_secrets is defined }}"

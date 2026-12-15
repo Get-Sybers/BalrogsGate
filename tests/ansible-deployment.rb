@@ -1,0 +1,308 @@
+require "fileutils"
+require "open3"
+require "securerandom"
+require "tmpdir"
+require "yaml"
+
+ROOT = File.expand_path("..", __dir__)
+SHA = /\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z/
+GITHUB = %r{\Agit\+https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git(#/[A-Za-z0-9_./-]*)?\z}
+HUB_COLLECTION = "git+https://github.com/Get-Sybers/BalrogsGate.git#/.github/ci-deployment/ansible_collections/get_sybers/ci_deployment/"
+
+def git(dir, *args)
+  out, err, status = Open3.capture3("git", *args, chdir: dir)
+  raise "git #{args.join(' ')}: #{err}" unless status.success?
+  out.strip
+end
+
+def commit(dir, files)
+  files.each do |path, text|
+    dest = File.join(dir, path)
+    FileUtils.mkdir_p(File.dirname(dest))
+    File.write(dest, text)
+  end
+  git(dir, "add", "-A")
+  git(dir, "commit", "-qm", "test change")
+  git(dir, "rev-parse", "HEAD")
+end
+
+def merge_candidate(dir, base, files)
+  git(dir, "checkout", "--detach", base)
+  head = commit(dir, files)
+  tree = git(dir, "rev-parse", "#{head}^{tree}")
+  merge = git(dir, "commit-tree", tree, "-p", base, "-p", head, "-m", "candidate merge")
+  git(dir, "checkout", "--detach", merge)
+  { "GITHUB_EVENT_NAME" => "pull_request", "GITHUB_REF" => "refs/pull/42/merge",
+    "GITHUB_SHA" => merge, "CI_PR_NUMBER" => "42", "CI_PR_BASE" => base, "CI_PR_HEAD" => head }
+end
+
+def play(work, entry, env, failure: nil, args: ["-v"])
+  out, err, status = Open3.capture3(env, "ansible-playbook", *args, "-i", "localhost,",
+                                  "get_sybers.ci_deployment.#{entry}", chdir: work)
+  if failure
+    raise "expected #{failure.inspect} to fail:\n#{out}#{err}" if status.success? || !out.include?(failure)
+  elsif !status.success?
+    raise "#{entry} failed:\n#{out}#{err}"
+  end
+  out
+end
+
+def plan(work, env, expected, repeat: false)
+  output = File.join(work, "output")
+  FileUtils.rm_f(output)
+  env = env.merge("GITHUB_OUTPUT" => output)
+  out = play(work, "plan", env)
+  raise "missing PR localhost inventory target:\n#{out}" if env["CI_PR_NUMBER"] == "42" && !out.include?("[pr-42]")
+  raise "expected run=#{expected}:\n#{out}" unless File.read(output) == "run=#{expected}\n"
+  return unless repeat
+
+  out = play(work, "plan", env)
+  recap = out.split("PLAY RECAP").last
+  raise "planner was not idempotent:\n#{out}" unless recap.scan(/changed=(\d+)/).flatten == %w[0 0]
+end
+
+def load_yaml(path) = YAML.safe_load_file(File.join(ROOT, path))
+
+def run!(env, *cmd, chdir:)
+  out, err, status = Open3.capture3(env, *cmd, chdir: chdir)
+  raise "#{cmd.join(' ')} failed:\n#{out}#{err}" unless status.success?
+  out
+end
+
+# Only the BalrogsGate controller uses a release tag; other sources use full SHAs.
+def github_pinned!(path, manifest)
+  Array(manifest["collections"]).each do |dep|
+    pin = dep["name"] == HUB_COLLECTION ? /\Av(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\z/ : SHA
+    raise "#{path}: #{dep['name']} must be a pinned git+https://github.com source" unless
+      dep["type"] == "git" && dep["name"].to_s.match?(GITHUB) && dep["version"].to_s.match?(pin)
+  end
+  Array(manifest["roles"]).each do |dep|
+    raise "#{path}: role #{dep['name']} must be a git+https://github.com source at a full SHA" unless
+      dep["name"].to_s.match?(/\A[a-z0-9_.]+\z/) && dep["src"].to_s.match?(/\Agit\+https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\.git\z/) &&
+      dep["version"].to_s.match?(SHA)
+  end
+end
+
+collection_dir = ".github/ci-deployment/ansible_collections/get_sybers/ci_deployment"
+github_pinned!("collection requirements.yml", load_yaml("#{collection_dir}/requirements.yml"))
+template_text = File.read(File.join(ROOT, "templates/ci-deployment/requirements.yml"))
+release_tag = "v1.2.3"
+caller_manifest = template_text.sub("version: REPLACE_WITH_BALROGSGATE_VERSION", "version: #{release_tag}")
+template = YAML.safe_load(caller_manifest)
+github_pinned!("caller template", template)
+raise "caller template must pin the BalrogsGate collection" unless template["collections"].count { |dep| dep["name"] == HUB_COLLECTION } == 1
+raise "caller pip pins drifted from the collection" unless
+  File.read(File.join(ROOT, "templates/ci-deployment/requirements.txt")) == File.read(File.join(ROOT, collection_dir, "requirements.txt"))
+
+manifest_steps = {}
+{ "reusable-changes.yml" => "plan", "reusable-release.yml" => "lint" }.each do |file, job|
+  steps = load_yaml(".github/workflows/#{file}").dig("jobs", job, "steps")
+  check = steps.find { |step| step["name"] == "Require GitHub pins in the Ansible manifest" }
+  install = steps.find { |step| step["name"] == "Install the controller from its GitHub manifest" }
+  cleanup = steps.find { |step| step["name"] == "Remove the Ansible controller" }
+  raise "#{file}: manifest must be validated then installed" unless check && install && steps.index(check) < steps.index(install)
+  raise "#{file}: install must use only the manifest and no Galaxy server" unless
+    install["run"].include?("ansible-galaxy collection install --offline -r requirements.yml") &&
+    install["run"].include?("ansible-galaxy role install --no-deps -r requirements.yml")
+  raise "#{file}: controller must be removed after every run" unless cleanup && cleanup["if"].start_with?("always()") && cleanup["run"].include?("$RUNNER_TEMP/ansible")
+  manifest_steps[file] = check["run"]
+end
+raise "manifest checks differ between workflows" unless manifest_steps.values.uniq.size == 1
+
+# The controller runs with a fixed, cache-free runtime and receives secrets only through vault.
+runtime = {
+  "ANSIBLE_GATHERING" => "explicit", "ANSIBLE_CACHE_PLUGIN" => "memory", "ANSIBLE_RETRY_FILES_ENABLED" => "false",
+  "ANSIBLE_NO_TARGET_SYSLOG" => "true", "ANSIBLE_DISPLAY_OK_HOSTS" => "false", "ANSIBLE_DISPLAY_SKIPPED_HOSTS" => "false",
+  "VAULT_PASSWORD" => "${{ secrets.ANSIBLE_VAULT_PASSWORD }}",
+}
+{ "reusable-changes.yml" => ["plan", "Decide with Ansible"], "reusable-release.yml" => ["lint", "Check release prerequisites with Ansible"] }.each do |file, (job, name)|
+  workflow = load_yaml(".github/workflows/#{file}")
+  step = workflow.dig("jobs", job, "steps").find { |item| item["name"] == name }
+  raise "#{file}: controller must not load a checkout's ansible.cfg" unless step["working-directory"] == "${{ runner.temp }}/ansible"
+  runtime.each { |key, value| raise "#{file}: #{key} must be #{value}" unless step.dig("env", key) == value }
+  raise "#{file}: vault file must come from the trusted manifest directory" unless step.dig("env", "CI_VAULT_FILE").end_with?(".github/ci-deployment/vault.yml")
+  raise "#{file}: vault password must reach Ansible only as a 0600 file" unless
+    step["run"].include?("(umask 077 && printf '%s' \"$VAULT_PASSWORD\" > \"$ANSIBLE_HOME/vault-pass\")") &&
+    step["run"].include?("unset VAULT_PASSWORD") && !step["run"].include?("-e ")
+  raise "#{file}: vault password secret must be optional" unless
+    (workflow["on"] || workflow[true]).dig("workflow_call", "secrets", "ANSIBLE_VAULT_PASSWORD", "required") == false
+end
+yq_expr = manifest_steps.values.first[/yq -e '(.*)' requirements\.yml/m, 1] or raise "missing yq manifest check"
+Dir.mktmpdir("ci-manifest-") do |dir|
+  check = lambda do |text|
+    File.write(File.join(dir, "requirements.yml"), text)
+    _, _, status = Open3.capture3("yq", "-e", yq_expr, "requirements.yml", chdir: dir)
+    status.success?
+  end
+  good = caller_manifest
+  raise "workflow rejected the caller template" unless check.call(good)
+  role = "\n  - name: demo\n    src: git+https://github.com/example/demo.git\n    version: #{'b' * 40}\n"
+  raise "workflow rejected a GitHub role" unless check.call(good.sub("roles: []\n", "roles:#{role}"))
+  {
+    "controller branch" => good.sub("version: #{release_tag}", "version: main"),
+    "controller rolling tag" => good.sub("version: #{release_tag}", "version: v1"),
+    "controller commit pin" => good.sub("version: #{release_tag}", "version: #{'a' * 64}"),
+    "third-party tag" => good.sub("# Roles", "  - name: git+https://github.com/example/demo.git\n    type: git\n    version: #{release_tag}\n# Roles"),
+    "Galaxy collection" => good.sub("# Roles", "  - name: community.general\n    version: 10.0.0\n# Roles"),
+    "non-GitHub collection" => good.sub("# Roles", "  - name: git+https://gitlab.com/a/b.git\n    type: git\n    version: #{'a' * 40}\n# Roles"),
+    "Galaxy role" => good.sub("roles: []\n", "roles:\n  - name: geerlingguy.docker\n    version: 7.0.0\n"),
+    "missing BalrogsGate collection" => "---\ncollections: []\nroles: []\n",
+  }.each { |name, text| raise "workflow accepted #{name}" if check.call(text) }
+end
+
+workflow = load_yaml(".github/workflows/reusable-changes.yml").dig("jobs", "plan")
+controller = workflow.fetch("steps").find { |step| step["name"] == "Checkout the reviewed controller" }
+raise "controller must not use PR source" unless controller.dig("with", "ref").include?("pull_request.base.sha")
+raise "controller credentials must not persist" unless controller.dig("with", "persist-credentials") == false
+raise "Ansible caller must opt into the planner" unless load_yaml("templates/ci-ansible.yml").dig("jobs", "changes", "with", "ansible-plan")
+raise "release caller must opt into preflight" unless load_yaml("templates/release.yml").dig("jobs", "release", "with", "ansible-preflight")
+release_lint = load_yaml(".github/workflows/reusable-release.yml").dig("jobs", "lint")
+steps = release_lint.fetch("steps").map { |step| step["name"] }
+order = ["Require the tagged commit on main", "Install pinned Ansible", "Require GitHub pins in the Ansible manifest",
+         "Install the controller from its GitHub manifest", "Check release prerequisites with Ansible", "Project lint"]
+positions = order.map { |name| steps.index(name) }
+raise "preflight ran outside the release trust boundary" unless release_lint.fetch("if").include?("github.event_name == 'push'") &&
+                                                               positions.none?(&:nil?) && positions == positions.sort
+
+work = File.join(ROOT, ".ansible-integration-#{SecureRandom.hex(6)}")
+Dir.mkdir(work, 0o700)
+begin
+  candidate = File.join(work, "candidate")
+  Dir.mkdir(candidate)
+  git(candidate, "init", "--quiet")
+  git(candidate, "config", "user.name", "CI test")
+  git(candidate, "config", "user.email", "ci-test@example.invalid")
+  # Pull the controller and a role through a git manifest, as CI does from GitHub.
+  galaxy_env = { "ANSIBLE_HOME" => File.join(work, "ansible"), "TMPDIR" => work }
+  hub = File.join(work, "hub")
+  FileUtils.mkdir_p(File.join(hub, ".github/ci-deployment"))
+  FileUtils.cp_r(File.join(ROOT, ".github/ci-deployment/ansible_collections"), File.join(hub, ".github/ci-deployment"))
+  FileUtils.rm_rf(Dir.glob(File.join(hub, ".github/ci-deployment/ansible_collections/get_sybers/ci_deployment/{.ansible,tests/output}")))
+  role = File.join(work, "role")
+  [hub, role].each do |dir|
+    git(work, "init", "--quiet", dir)
+    git(dir, "config", "user.name", "CI test")
+    git(dir, "config", "user.email", "ci-test@example.invalid")
+  end
+  commit(hub, {})
+  git(hub, "tag", release_tag)
+  # A newer default-branch commit must not replace the pinned release.
+  git(hub, "rm", "-q", "#{collection_dir}/playbooks/plan.yml")
+  commit(hub, {})
+  role_sha = commit(role, { "meta/main.yml" => "---\ngalaxy_info:\n  author: CI test\n  description: fixture\n  license: MIT\n" \
+                                                "  min_ansible_version: \"2.19\"\n  platforms: []\ndependencies:\n  - unvalidated_dependency\n",
+                            "tasks/main.yml" => "---\n- name: Fixture | Report\n  ansible.builtin.debug:\n    msg: fixture\n" })
+  manifest = File.join(work, "requirements.yml")
+  File.write(manifest, caller_manifest.sub("git+https://github.com/Get-Sybers/BalrogsGate.git", "git+file://#{hub}/.git")
+                                      .sub("roles: []\n", "roles:\n  - name: fixture_role\n    src: git+file://#{role}/.git\n    version: #{role_sha}\n"))
+  installed = File.join(work, "installed")
+  2.times do
+    run!(galaxy_env, "ansible-galaxy", "collection", "install", "--offline", "-r", manifest, "-p", File.join(installed, "collections"), chdir: work)
+    run!(galaxy_env, "ansible-galaxy", "role", "install", "--no-deps", "-r", manifest, "-p", File.join(installed, "roles"), chdir: work)
+  end
+  raise "manifest role was not installed" unless File.exist?(File.join(installed, "roles/fixture_role/tasks/main.yml"))
+  raise "unvalidated role dependency was installed" if File.exist?(File.join(installed, "roles/unvalidated_dependency"))
+  raise "manifest collection was not installed" unless
+    File.exist?(File.join(installed, "collections/ansible_collections/get_sybers/ci_deployment/MANIFEST.json"))
+
+  common = { "ANSIBLE_COLLECTIONS_PATH" => File.join(installed, "collections"), "ANSIBLE_COLLECTIONS_SCAN_SYS_PATH" => "false",
+             "ANSIBLE_ROLES_PATH" => File.join(installed, "roles"),
+             "ANSIBLE_HOME" => File.join(work, "ansible"), "ANSIBLE_REMOTE_TEMP" => File.join(work, "remote"),
+             "TMPDIR" => work, "CI_SOURCE" => candidate,
+             "CI_PLAN_PATHS" => "", "CI_BEFORE" => "", "CI_PR_NUMBER" => "" }
+  imports = File.join(work, "imports.yml")
+  File.write(imports, <<~YAML)
+    ---
+    - ansible.builtin.import_playbook: get_sybers.ci_deployment.plan
+    - ansible.builtin.import_playbook: get_sybers.ci_deployment.release_preflight
+  YAML
+  out, err, status = Open3.capture3(common, "ansible-playbook", "--syntax-check", "-i", "localhost,", imports, chdir: work)
+  raise "FQCN imports failed:\n#{out}#{err}" unless status.success?
+
+  adapters = %w[build deploy lint test].to_h { |name| [".github/scripts/#{name}.sh", "test fixture; do not execute\n"] }
+  base = commit(candidate, adapters.merge("src/base.go" => "base\n"))
+  git(candidate, "update-ref", "refs/remotes/origin/main", base)
+
+  docs = merge_candidate(candidate, base, { "README.md" => "docs\n", "docs/new guide.txt" => "guide\n" })
+  plan(work, common.merge(docs), false, repeat: true)
+  plan(work, common.merge(docs).merge("CI_PLAN_PATHS" => "docs/*"), true)
+
+  code = merge_candidate(candidate, base, { "src/deep/change.go" => "change\n", "docs/line\nbreak" => "guide\n" })
+  plan(work, common.merge(code), true)
+  plan(work, common.merge(code).merge("CI_PLAN_PATHS" => "  *.go  \nconfig?.ini"), true)
+  plan(work, common.merge(code).merge("CI_PLAN_PATHS" => "*.rb\n"), false)
+
+  pr_output = File.join(work, "invalid-output")
+  play(work, "plan", common.merge(code).merge("CI_PR_HEAD" => base, "GITHUB_OUTPUT" => pr_output),
+       failure: "Candidate checkout does not match")
+  raise "invalid PR wrote a planner decision" if File.exist?(pr_output)
+
+  %w[.github/workflows/readme.md .github/ci-deployment/readme.md].each do |path|
+    ci_file = merge_candidate(candidate, base, { path => "CI data\n" })
+    plan(work, common.merge(ci_file).merge("CI_PLAN_PATHS" => "*.rb"), true)
+  end
+
+  push = common.merge("GITHUB_EVENT_NAME" => "push", "GITHUB_REF" => "refs/heads/main", "GITHUB_SHA" => docs.fetch("GITHUB_SHA"))
+  git(candidate, "checkout", "--detach", docs.fetch("GITHUB_SHA"))
+  plan(work, push.merge("CI_BEFORE" => base), false)
+  plan(work, push.merge("CI_BEFORE" => "f" * 40), true)
+  plan(work, push.merge("GITHUB_EVENT_NAME" => "merge_group"), true)
+
+  # Sensitive inputs: vault-encrypted, never logged, and a plaintext file is refused.
+  secret = "s3cret-#{SecureRandom.hex(8)}"
+  password = File.join(work, "vault-pass")
+  File.write(password, SecureRandom.hex(16), perm: 0o600)
+  vault = File.join(work, "vault.yml")
+  File.write(vault, "---\ndeploy_token: #{secret}\n")
+  plain = docs.merge("CI_VAULT_FILE" => vault)
+  play(work, "plan", common.merge(plain).merge("GITHUB_OUTPUT" => File.join(work, "plain-output")),
+       failure: "must be a regular file encrypted with ansible-vault")
+  run!(galaxy_env, "ansible-vault", "encrypt", "--vault-password-file", password, vault, chdir: work)
+  raise "vault file was not encrypted" if File.read(vault).include?(secret)
+  git(candidate, "checkout", "--detach", docs.fetch("GITHUB_SHA"))
+  out = play(work, "plan", common.merge(plain).merge("GITHUB_OUTPUT" => File.join(work, "vault-output")), args: ["-vvv"])
+  raise "a vault secret reached the log" if out.include?(secret)
+  raise "vault run changed the decision" unless File.read(File.join(work, "vault-output")) == "run=false\n"
+  trusted = push.merge("CI_BEFORE" => base, "CI_VAULT_FILE" => vault, "GITHUB_OUTPUT" => File.join(work, "trusted-output"))
+  out = play(work, "plan", trusted, args: ["-vvv", "--vault-password-file", password])
+  raise "a vault secret reached the log" if out.include?(secret)
+  play(work, "plan", trusted, failure: "could not be decrypted or parsed")
+  File.write(password, "wrong")
+  play(work, "plan", trusted,
+       failure: "could not be decrypted or parsed", args: ["--vault-password-file", password])
+
+  # SHA-256 repositories (such as BalrogsGate) use 64-character object IDs.
+  wide = File.join(work, "sha256")
+  git(work, "init", "--quiet", "--object-format=sha256", wide)
+  git(wide, "config", "user.name", "CI test")
+  git(wide, "config", "user.email", "ci-test@example.invalid")
+  wide_base = commit(wide, { "src/base.go" => "base\n" })
+  raise "fixture is not SHA-256" unless wide_base.length == 64
+  wide_env = common.merge("CI_SOURCE" => wide)
+  plan(work, wide_env.merge(merge_candidate(wide, wide_base, { "README.md" => "docs\n" })), false)
+  plan(work, wide_env.merge(merge_candidate(wide, wide_base, { "src/x.go" => "x\n" })), true)
+  git(candidate, "checkout", "--detach", docs.fetch("GITHUB_SHA"))
+
+  release = push.merge("GITHUB_REF" => "refs/tags/v1.0.0", "GITHUB_REF_PROTECTED" => "true", "CI_RELEASE_ARTIFACT" => "dist/")
+  git(candidate, "tag", "v1.0.0", docs.fetch("GITHUB_SHA"))
+  play(work, "release_preflight", release, failure: "verify the tag is reachable from origin main")
+  play(work, "release_preflight", common.merge(docs).merge("GITHUB_REF_PROTECTED" => "true", "CI_RELEASE_ARTIFACT" => "dist/"),
+       failure: "A staged release needs a protected v-tag push")
+  git(candidate, "checkout", "--detach", base)
+  release["GITHUB_SHA"] = base
+  play(work, "release_preflight", release, failure: "The local release tag does not point to the event commit")
+  git(candidate, "tag", "-f", "-m", "annotated release", "v1.0.0", base)
+  play(work, "release_preflight", release.merge("GITHUB_REF_PROTECTED" => "false"), failure: "A staged release needs a protected v-tag push")
+  2.times do
+    out = play(work, "release_preflight", release)
+    raise "preflight was not read-only:\n#{out}" unless out.split("PLAY RECAP").last.scan(/changed=(\d+)/).flatten == %w[0 0]
+  end
+  FileUtils.rm_f(File.join(candidate, ".github/scripts/deploy.sh"))
+  play(work, "release_preflight", release, failure: "Missing, symlinked or unreadable staged release adapter")
+  File.rename(File.join(candidate, ".github/scripts"), File.join(candidate, "adapter-copy"))
+  File.symlink("../adapter-copy", File.join(candidate, ".github/scripts"))
+  play(work, "release_preflight", release, failure: "Missing, symlinked or inaccessible staged release adapter directory")
+ensure
+  FileUtils.rm_rf(work)
+end
+puts "ansible deployment: ok"

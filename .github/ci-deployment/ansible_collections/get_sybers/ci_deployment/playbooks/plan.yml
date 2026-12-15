@@ -1,0 +1,15 @@
+---
+- name: Validate the event and populate the local inventory
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  any_errors_fatal: true
+  roles:
+    - get_sybers.ci_deployment.ci_context
+
+- name: Plan the technology gate
+  hosts: ci_candidate
+  gather_facts: false
+  any_errors_fatal: true
+  roles:
+    - get_sybers.ci_deployment.change_plan

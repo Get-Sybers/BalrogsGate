@@ -1,0 +1,9 @@
+---
+galaxy_info:
+  role_name: ci_context
+  namespace: get_sybers
+  author: Get-Sybers
+  description: Validate GitHub event metadata and populate local CI inventory.
+  license: UNLICENSED
+  min_ansible_version: "2.19.0"
+dependencies: []

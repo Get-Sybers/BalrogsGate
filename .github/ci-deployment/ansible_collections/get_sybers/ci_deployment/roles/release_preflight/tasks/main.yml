@@ -1,0 +1,72 @@
+---
+- name: release_preflight-main | require a protected tag push and a relative artifact path
+  ansible.builtin.assert:
+    that:
+      - "'ci_candidate' in group_names"
+      - ci_deployment_event == 'push'
+      - ci_deployment_ref is match('^refs/tags/v')
+      - release_preflight_protected == 'true'
+      - release_preflight_artifact is match('^[0-9A-Za-z._-][0-9A-Za-z._ /+-]*\Z')
+      - release_preflight_artifact.split('/') | intersect(['.', '..']) | length == 0
+    fail_msg: A staged release needs a protected v-tag push and a workspace-relative artifact path.
+
+- name: release_preflight-main | resolve the tag to its commit # noqa command-instead-of-module
+  ansible.builtin.command:
+    argv: [git, rev-parse, --verify, --end-of-options, "{{ ci_deployment_ref }}^{commit}"]
+    chdir: "{{ ci_deployment_source }}"
+    expand_argument_vars: false
+  register: release_preflight_tag
+  check_mode: false
+  changed_when: false
+
+- name: release_preflight-main | require the tag to match the event checkout
+  ansible.builtin.assert:
+    that: release_preflight_tag.stdout == ci_deployment_sha
+    fail_msg: The local release tag does not point to the event commit.
+
+- name: release_preflight-main | verify the tag is reachable from origin main # noqa command-instead-of-module
+  ansible.builtin.command:
+    argv: [git, merge-base, --is-ancestor, "{{ ci_deployment_sha }}", refs/remotes/origin/main]
+    chdir: "{{ ci_deployment_source }}"
+  check_mode: false
+  changed_when: false
+
+- name: release_preflight-main | inspect the staged release adapter directories
+  ansible.builtin.stat:
+    path: "{{ ci_deployment_source }}/{{ item }}"
+    get_checksum: false
+    get_attributes: false
+    get_mime: false
+    follow: false
+  loop: [.github, .github/scripts]
+  register: release_preflight_directories
+
+- name: release_preflight-main | require real adapter directories
+  ansible.builtin.assert:
+    that:
+      - item.stat.isdir | default(false)
+      - item.stat.executable | default(false)
+    fail_msg: "Missing, symlinked or inaccessible staged release adapter directory: {{ item.item }}"
+  loop: "{{ release_preflight_directories.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: release_preflight-main | inspect the staged release adapters
+  ansible.builtin.stat:
+    path: "{{ ci_deployment_source }}/.github/scripts/{{ item }}.sh"
+    get_checksum: false
+    get_attributes: false
+    get_mime: false
+    follow: false
+  loop: [lint, test, build, deploy]
+  register: release_preflight_adapters
+
+- name: release_preflight-main | require real readable adapter files
+  ansible.builtin.assert:
+    that:
+      - item.stat.isreg | default(false)
+      - item.stat.readable | default(false)
+    fail_msg: "Missing, symlinked or unreadable staged release adapter: .github/scripts/{{ item.item }}.sh"
+  loop: "{{ release_preflight_adapters.results }}"
+  loop_control:
+    label: "{{ item.item }}"

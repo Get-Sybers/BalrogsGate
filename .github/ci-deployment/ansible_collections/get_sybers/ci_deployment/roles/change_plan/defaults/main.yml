@@ -1,0 +1,3 @@
+---
+change_plan_paths: "{{ lookup('ansible.builtin.env', 'CI_PLAN_PATHS') }}"
+change_plan_output: "{{ lookup('ansible.builtin.env', 'GITHUB_OUTPUT') }}"

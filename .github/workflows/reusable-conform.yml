@@ -1,0 +1,41 @@
+---
+# Generic technology gate for stacks without a dedicated workflow (for example
+# Swift, PowerShell or Python): `make conform` on each requested runner. The
+# repository's Makefile installs or verifies its own toolchain.
+name: Reusable | Conform
+
+on:
+  workflow_call:
+    inputs:
+      runners:
+        description: JSON list of GitHub-hosted runners
+        type: string
+        default: '["ubuntu-24.04"]'
+      target:
+        description: Make target that is the gate
+        type: string
+        default: conform
+
+permissions: {}
+
+jobs:
+  conform:
+    name: make ${{ inputs.target }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.runners) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Gate
+        shell: bash
+        env:
+          TARGET: ${{ inputs.target }}
+        run: make "$TARGET"

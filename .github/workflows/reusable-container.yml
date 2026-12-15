@@ -1,0 +1,319 @@
+---
+# Container technology gate (handbook §3.5). Order: hadolint -> build with the
+# caller's Bake target and scan -> publish scanned digests to GHCR.
+# Pull requests never receive registry write credentials.
+name: Reusable | Container
+
+on:
+  workflow_call:
+    inputs:
+      push:
+        description: Publish after the gate passes (never on pull requests or merge queues)
+        type: boolean
+        default: false
+      bake-file:
+        description: Docker Bake definition
+        type: string
+        default: docker-bake.hcl
+      bake-target:
+        description: Build target from the caller's Bake definition
+        type: string
+        required: true
+      platforms:
+        description: Platforms to build and scan before publication
+        type: string
+        default: linux/amd64,linux/arm64
+
+permissions: {}
+
+env:
+  HADOLINT_VERSION: "2.15.1"
+  HADOLINT_SHA256: "c7187db94eeeeca956519a6af171adc31453941a1e777961f6e680f697c8c507"
+  TRIVY_VERSION: "0.77.0"
+  TRIVY_SHA256: "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  hadolint:
+    name: hadolint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Install hadolint (checksum pinned)
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL -o hadolint "https://github.com/hadolint/hadolint/releases/download/v$HADOLINT_VERSION/hadolint-linux-x86_64"
+          echo "$HADOLINT_SHA256  hadolint" | sha256sum -c -
+          sudo install hadolint /usr/local/bin/hadolint
+      - name: Lint the Bake target Dockerfile
+        env:
+          BAKE_FILE: ${{ inputs.bake-file }}
+          BAKE_TARGET: ${{ inputs.bake-target }}
+        run: |
+          target="$(docker buildx bake --file "$BAKE_FILE" --print "$BAKE_TARGET")"
+          context="$(jq -er --arg target "$BAKE_TARGET" '.target[$target].context // "."' <<< "$target")"
+          dockerfile="$(jq -er --arg target "$BAKE_TARGET" '.target[$target].dockerfile // "Dockerfile"' <<< "$target")"
+          if [[ "$dockerfile" != /* ]]; then
+            dockerfile="${context%/}/$dockerfile"
+          fi
+          hadolint "$dockerfile"
+
+  scan:
+    name: Build and scan publish candidates
+    needs: hadolint
+    if: ${{ inputs.push && github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.candidate.outputs.image }}
+      digest: ${{ steps.candidate.outputs.digest }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require tagged commit on the default branch
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: git merge-base --is-ancestor HEAD "refs/remotes/origin/$DEFAULT_BRANCH"
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Log in to GHCR
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build candidate with caller Bake target
+        id: candidate
+        env:
+          BAKE_FILE: ${{ inputs.bake-file }}
+          BAKE_TARGET: ${{ inputs.bake-target }}
+          PLATFORMS: ${{ inputs.platforms }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          image="ghcr.io/${REPOSITORY,,}"
+          # This pre-scan tag is visible to package readers; release tags are not assigned yet.
+          tag="ci-candidate-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          candidate_ref="$image:$tag"
+          metadata_file="$GITHUB_WORKSPACE/candidate-metadata.json"
+          IFS=',' read -r -a platforms <<< "$PLATFORMS"
+          platform_overrides=()
+          for platform in "${platforms[@]}"; do
+            platform_overrides+=(--set "$BAKE_TARGET.platform=$platform")
+          done
+          docker buildx bake \
+            --file "$BAKE_FILE" \
+            "${platform_overrides[@]}" \
+            --set "$BAKE_TARGET.tags=$candidate_ref" \
+            --set "$BAKE_TARGET.output=type=registry" \
+            --provenance=mode=max \
+            --sbom=true \
+            --push \
+            --metadata-file "$metadata_file" \
+            "$BAKE_TARGET"
+          digest="$(jq -er --arg target "$BAKE_TARGET" '.[$target]["containerimage.digest"]' "$metadata_file")"
+          rm "$metadata_file"
+          {
+            echo "image=$image"
+            echo "digest=$digest"
+          } >> "$GITHUB_OUTPUT"
+      - name: Install trivy (checksum pinned)
+        working-directory: ${{ runner.temp }}
+        run: |
+          tarball="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -fsSLO "https://github.com/aquasecurity/trivy/releases/download/v$TRIVY_VERSION/$tarball"
+          echo "$TRIVY_SHA256  $tarball" | sha256sum -c -
+          tar xzf "$tarball" trivy
+          sudo install trivy /usr/local/bin/trivy
+      - name: Vulnerability gate for each platform digest
+        env:
+          IMAGE: ${{ steps.candidate.outputs.image }}
+          DIGEST: ${{ steps.candidate.outputs.digest }}
+          PLATFORMS: ${{ inputs.platforms }}
+        run: |
+          manifest="$(docker buildx imagetools inspect --raw "$IMAGE@$DIGEST")"
+          : "${PLATFORMS:?PLATFORMS must list the requested platforms}"
+          IFS=',' read -r -a platforms <<< "$PLATFORMS"
+          declare -a scanned_platforms=()
+          declare -a scanned_digests=()
+          for platform in "${platforms[@]}"; do
+            IFS=/ read -r os architecture variant extra <<< "$platform"
+            if [[ -z "$os" || -z "$architecture" || -n "$extra" ]]; then
+              echo "::error::invalid platform '$platform' (expected os/architecture[/variant])" >&2
+              exit 1
+            fi
+            match="$(
+              jq -cer \
+                --arg os "$os" \
+                --arg architecture "$architecture" \
+                --arg variant "${variant:-}" \
+                '[.manifests[]
+                  | select(.platform.os == $os
+                    and .platform.architecture == $architecture
+                    and ($variant == "" or (.platform.variant // "") == $variant))
+                  | {
+                      platform: (.platform.os + "/" + .platform.architecture
+                        + (if (.platform.variant // "") == "" then "" else "/" + .platform.variant end)),
+                      digest: .digest
+                    }]
+                  | if length == 1 then .[0] else error("requested platform must resolve to exactly one manifest") end' \
+                <<< "$manifest"
+            )"
+            scanned_platforms+=("$(jq -er '.platform' <<< "$match")")
+            scanned_digests+=("$(jq -er '.digest' <<< "$match")")
+          done
+          runnable_platforms="$(
+            jq -er \
+              '[.manifests[]
+                | select(.platform.os != null and .platform.architecture != null
+                  and .platform.os != "unknown" and .platform.architecture != "unknown")
+                | .platform.os + "/" + .platform.architecture
+                  + (if (.platform.variant // "") == "" then "" else "/" + .platform.variant end)]
+                | unique
+                | sort
+                | .[]' \
+              <<< "$manifest"
+          )"
+          requested_platforms="$(printf '%s\n' "${scanned_platforms[@]}" | LC_ALL=C sort -u)"
+          if [[ "$runnable_platforms" != "$requested_platforms" ]]; then
+            echo "::error::candidate contains runnable platform manifests beyond the requested set" >&2
+            echo "requested: $requested_platforms" >&2
+            echo "found: $runnable_platforms" >&2
+            exit 1
+          fi
+          declare -A seen_digests=()
+          for index in "${!scanned_platforms[@]}"; do
+            platform="${scanned_platforms[$index]}"
+            platform_digest="${scanned_digests[$index]}"
+            if [[ -z "${seen_digests[$platform_digest]:-}" ]]; then
+              seen_digests["$platform_digest"]=1
+              echo "Scanning $platform ($platform_digest)"
+              trivy image \
+                --exit-code 1 \
+                --severity CRITICAL,HIGH \
+                --ignore-unfixed \
+                --no-progress \
+                "$IMAGE@$platform_digest"
+            fi
+          done
+
+  pr-scan:
+    name: Build and scan locally (linux/amd64)
+    needs: hadolint
+    if: ${{ !inputs.push || github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build and load caller Bake target
+        env:
+          BAKE_FILE: ${{ inputs.bake-file }}
+          BAKE_TARGET: ${{ inputs.bake-target }}
+        run: |
+          docker buildx bake \
+            --file "$BAKE_FILE" \
+            --set "$BAKE_TARGET.platform=linux/amd64" \
+            --set "$BAKE_TARGET.tags=ci-scan:$GITHUB_SHA" \
+            --set "$BAKE_TARGET.output=type=docker" \
+            --load \
+            "$BAKE_TARGET"
+      - name: Install trivy (checksum pinned)
+        working-directory: ${{ runner.temp }}
+        run: |
+          tarball="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -fsSLO "https://github.com/aquasecurity/trivy/releases/download/v$TRIVY_VERSION/$tarball"
+          echo "$TRIVY_SHA256  $tarball" | sha256sum -c -
+          tar xzf "$tarball" trivy
+          sudo install trivy /usr/local/bin/trivy
+      - name: Vulnerability gate (CRITICAL, HIGH; fixed only)
+        run: trivy image --exit-code 1 --severity CRITICAL,HIGH --ignore-unfixed --no-progress "ci-scan:$GITHUB_SHA"
+
+  publish:
+    name: Promote scanned digests
+    needs: scan
+    if: ${{ inputs.push && github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Image name
+        id: image
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: echo "name=ghcr.io/${REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - name: Tags
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ steps.image.outputs.name }}
+          flavor: latest=false
+          tags: |
+            type=semver,pattern=v{{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+            type=ref,event=branch
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,format=long
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Log in to GHCR
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Promote exact scanned digest to release tags
+        env:
+          IMAGE: ${{ needs.scan.outputs.image }}
+          DIGEST: ${{ needs.scan.outputs.digest }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          while IFS= read -r tag; do
+            [[ -n "$tag" ]] || continue
+            docker buildx imagetools create --tag "$tag" "$IMAGE@$DIGEST"
+            promoted="$(docker buildx imagetools inspect "$tag" | awk '$1 == "Digest:" { print $2; exit }')"
+            if [[ "$promoted" != "$DIGEST" ]]; then
+              echo "::error::promoted $tag to $promoted instead of scanned $DIGEST"
+              exit 1
+            fi
+          done <<< "$TAGS"
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.image.outputs.name }}
+          subject-digest: ${{ needs.scan.outputs.digest }}
+          push-to-registry: true

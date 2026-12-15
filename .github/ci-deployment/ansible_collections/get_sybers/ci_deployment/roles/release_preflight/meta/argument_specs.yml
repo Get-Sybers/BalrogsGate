@@ -1,0 +1,11 @@
+---
+argument_specs:
+  main:
+    short_description: Validate staged release prerequisites.
+    options:
+      release_preflight_protected:
+        type: str
+        description: GitHub runner's GITHUB_REF_PROTECTED value.
+      release_preflight_artifact:
+        type: str
+        description: Workspace-relative build artifact path.

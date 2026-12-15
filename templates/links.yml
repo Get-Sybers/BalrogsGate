@@ -1,0 +1,18 @@
+---
+# Nightly external link check. Broken links open or update one "Link checker
+# report" issue. Relative links are checked on every pull request by CI.
+name: Links
+
+on:
+  schedule:
+    - cron: "50 17 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  links:
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-links.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      contents: read
+      issues: write # open / update the "Link checker report" issue

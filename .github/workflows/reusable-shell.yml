@@ -1,0 +1,71 @@
+---
+# Shell technology gate (handbook §3.3): shfmt, shellcheck and bats through
+# `make conform`, with options from .editorconfig and .shellcheckrc. Tools come
+# from release archives verified against the SHA-256 pinned here; the runner
+# image's shellcheck is older than the standard.
+name: Reusable | Shell
+
+on:
+  workflow_call:
+
+permissions: {}
+
+env:
+  SHELLCHECK_VERSION: "0.11.0"
+  SHELLCHECK_SHA256: "b7af85e41cc99489dcc21d66c6d5f3685138f06d34651e6d34b42ec6d54fe6f6"
+  SHFMT_VERSION: "3.14.1"
+  SHFMT_SHA256: "76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf"
+  BATS_VERSION: "1.14.0"
+  BATS_SHA256: "bb537b70b15b732f6d8827dd6578e3d8ce166636ce1f18ea9a074184fcce9177"
+  BATS_SUPPORT_VERSION: "0.3.0"
+  BATS_SUPPORT_SHA256: "7815237aafeb42ddcc1b8c698fc5808026d33317d8701d5ec2396e9634e2918f"
+  BATS_ASSERT_VERSION: "2.2.4"
+  BATS_ASSERT_SHA256: "e305df20c4c36cba4570e10f1cd824efb1ae71d88b5ef474550781ebee04192f"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  conform:
+    name: make conform
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install shellcheck, shfmt, bats and its libraries (checksums pinned)
+        working-directory: ${{ runner.temp }}
+        run: |
+          sc="shellcheck-v$SHELLCHECK_VERSION.linux.x86_64.tar.gz"
+          curl -fsSLO "https://github.com/koalaman/shellcheck/releases/download/v$SHELLCHECK_VERSION/$sc"
+          echo "$SHELLCHECK_SHA256  $sc" | sha256sum -c -
+          tar xzf "$sc"
+          sudo install "shellcheck-v$SHELLCHECK_VERSION/shellcheck" /usr/local/bin/shellcheck
+
+          fmt="shfmt_v${SHFMT_VERSION}_linux_amd64"
+          curl -fsSLO "https://github.com/mvdan/sh/releases/download/v$SHFMT_VERSION/$fmt"
+          echo "$SHFMT_SHA256  $fmt" | sha256sum -c -
+          sudo install "$fmt" /usr/local/bin/shfmt
+
+          bats="bats-core-$BATS_VERSION.tar.gz"
+          curl -fsSL -o "$bats" "https://github.com/bats-core/bats-core/archive/refs/tags/v$BATS_VERSION.tar.gz"
+          echo "$BATS_SHA256  $bats" | sha256sum -c -
+          tar xzf "$bats"
+          sudo "bats-core-$BATS_VERSION/install.sh" /usr/local
+
+          # test/test_helper.bash loads these from BATS_LIB_PATH (/usr/lib/bats).
+          for lib in "support $BATS_SUPPORT_VERSION $BATS_SUPPORT_SHA256" "assert $BATS_ASSERT_VERSION $BATS_ASSERT_SHA256"; do
+            read -r name version sha <<< "$lib"
+            archive="bats-$name-$version.tar.gz"
+            curl -fsSL -o "$archive" "https://github.com/bats-core/bats-$name/archive/refs/tags/v$version.tar.gz"
+            echo "$sha  $archive" | sha256sum -c -
+            sudo mkdir -p "/usr/lib/bats/bats-$name"
+            sudo tar xzf "$archive" --strip-components=1 -C "/usr/lib/bats/bats-$name"
+          done
+      - name: Gate
+        run: make conform

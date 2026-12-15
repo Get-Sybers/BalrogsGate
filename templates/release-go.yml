@@ -1,0 +1,18 @@
+---
+# Release a Go module: publish a GitHub release (tag vX.Y.Z) and goreleaser
+# builds the archives from .goreleaser.yaml, uploads them and attests them.
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  release:
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-release-go.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      contents: write # upload release assets
+      id-token: write # Sigstore identity for the attestation
+      attestations: write

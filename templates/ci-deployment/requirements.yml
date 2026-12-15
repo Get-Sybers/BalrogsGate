@@ -1,0 +1,14 @@
+---
+# Caller manifest for .github/ci-deployment/requirements.yml. CI installs only
+# GitHub git sources; no Galaxy server is contacted.
+# Replace REPLACE_WITH_BALROGSGATE_VERSION with the exact vX.Y.Z release tag in your `uses:` lines.
+collections:
+  - name: git+https://github.com/Get-Sybers/BalrogsGate.git#/.github/ci-deployment/ansible_collections/get_sybers/ci_deployment/
+    type: git
+    version: REPLACE_WITH_BALROGSGATE_VERSION
+# Roles must include every dependency explicitly; implicit installs are disabled.
+# For example:
+#   - name: example_role
+#     src: git+https://github.com/<owner>/<repository>.git
+#     version: <full commit SHA>
+roles: []
