@@ -1,0 +1,9 @@
+---
+galaxy_info:
+  role_name: release_preflight
+  namespace: get_sybers
+  author: Get-Sybers
+  description: Validate the staged release without granting or using deployment privileges.
+  license: UNLICENSED
+  min_ansible_version: "2.19.0"
+dependencies: []

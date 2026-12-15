@@ -1,0 +1,65 @@
+---
+# Nightly external link check (handbook §7, from LXC). Broken links open or
+# update one "Link checker report" issue; the run stays green when lychee found
+# broken links so a transient outage is not a red run, and turns red only when
+# lychee itself fails.
+name: Reusable | Links
+
+on:
+  workflow_call:
+
+permissions: {}
+
+env:
+  LYCHEE_VERSION: "0.24.2"
+  LYCHEE_SHA256: "1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  links:
+    name: External links
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install lychee (checksum pinned)
+        working-directory: ${{ runner.temp }}
+        run: |
+          tarball="lychee-x86_64-unknown-linux-gnu.tar.gz"
+          curl -fsSLO "https://github.com/lycheeverse/lychee/releases/download/lychee-v$LYCHEE_VERSION/$tarball"
+          echo "$LYCHEE_SHA256  $tarball" | sha256sum -c -
+          tar xzf "$tarball" "${tarball%.tar.gz}/lychee"
+          sudo install "${tarball%.tar.gz}/lychee" /usr/local/bin/lychee
+      - name: Link checker
+        id: lychee
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          code=0
+          lychee --no-progress --cache --max-cache-age 1d --format markdown --output lychee-report.md . || code=$?
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          [[ "$code" -eq 0 || "$code" -eq 2 ]]
+      - name: Open or update the report issue
+        if: steps.lychee.outputs.exit_code == '2'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          LABEL: link-checker
+        run: |
+          gh label create "$LABEL" --force --color FBCA04 \
+            --description "Automated lychee link-check report" > /dev/null 2>&1 || true
+          number="$(gh issue list --state open --label "$LABEL" --limit 1 --json number --jq '.[0].number // empty')"
+          if [[ -n "$number" ]]; then
+            gh issue edit "$number" --title "Link checker report" --body-file lychee-report.md
+          else
+            gh issue create --title "Link checker report" --label "$LABEL" --body-file lychee-report.md
+          fi

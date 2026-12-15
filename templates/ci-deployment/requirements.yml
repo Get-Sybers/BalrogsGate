@@ -1,0 +1,13 @@
+---
+# Caller manifest for .github/ci-deployment/requirements.yml. CI installs only
+# GitHub git sources pinned to full commit SHAs; no Galaxy server is contacted.
+# Replace REPLACE_WITH_FULL_COMMIT_SHA with the BalrogsGate commit in this repository's `uses:` lines.
+collections:
+  - name: git+https://github.com/Get-Sybers/BalrogsGate.git#/.github/ci-deployment/ansible_collections/get_sybers/ci_deployment/
+    type: git
+    version: REPLACE_WITH_FULL_COMMIT_SHA # get_sybers.ci_deployment 1.0.0
+# Roles follow the same rules, for example:
+#   - name: example_role
+#     src: git+https://github.com/<owner>/<repository>.git
+#     version: <full commit SHA>
+roles: []

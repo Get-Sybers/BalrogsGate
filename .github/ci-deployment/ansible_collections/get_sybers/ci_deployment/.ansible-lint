@@ -1,0 +1,5 @@
+---
+profile: production
+offline: true
+skip_list:
+  - name[casing] # Handbook task names start with the lowercase role-stage prefix.

@@ -1,0 +1,8 @@
+---
+change_plan_ci_file: '^\.github/(workflows|actions|ci-deployment)/'
+change_plan_separator: "\0"
+change_plan_replacement_character: "\uFFFD"
+change_plan_pattern_end: ')\Z'
+change_plan_doc_file: >-
+  (?sx)^(.*\.(md|markdown|rst|adoc)|docs/.*|doc/.*|LICENSE(\..*)?|COPYING(\..*)?|AUTHORS|MAINTAINERS|NOTICE|
+  \.lycheeignore|lychee\.toml|\.markdownlint-cli2\.yaml|\.github/(CODEOWNERS|ISSUE_TEMPLATE/.*))\Z

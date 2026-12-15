@@ -1,0 +1,244 @@
+# Caller implementation guide
+
+This guide lists the settings a repository needs before it uses BalrogsGate. It also
+says which workflows need credentials. Use it with the
+[CI workflow standard](ci-workflow-standard.md) and the
+[release design](secure-release.md).
+
+## Credentials at a glance
+
+**No deploy key or personal access token (classic or fine-grained) is needed to
+use BalrogsGate.**
+
+| Need | Credential | Where it is configured |
+|---|---|---|
+| Any caller, private or public, calls BalrogsGate's reusable workflows | None. BalrogsGate is public, so callers reference it by SHA. | Not applicable |
+| Dependabot raises the BalrogsGate SHA pin | None. | Not applicable |
+| Lint, technology gates, nightly links, Go releases, container publishing | The automatic `GITHUB_TOKEN`, scoped by each job's `permissions` | No credential to configure; private Go releases and container publishing have an attestation plan prerequisite (see [Environments](#environments-only-for-repositories-using-releaseyml)) |
+| `update.yml`: a weekly pin-raise PR that triggers CI | A **GitHub App** with a short-lived token. A PR opened with `GITHUB_TOKEN` does not run CI. | `BOT_APP_ID` and `BOT_APP_PRIVATE_KEY` repository secrets |
+| `release.yml`: deploy to `staging` and `production` | **OIDC** federation; no stored cloud keys | Cloud trust policy plus environment variables |
+
+The Go and Ansible gates may need to read a private Get-Sybers dependency, such
+as a private Go module or a private git source in `requirements.yml`. The
+current reusable workflows do not support that. Add a reviewed input to BalrogsGate
+that mints a GitHub App token with `contents: read` on that dependency
+repository only. A read-only deploy key on the dependency repository is
+acceptable only if a GitHub App cannot be used. Do not use a personal access
+token; it acts as the user and reaches every repository the user can reach.
+
+## BalrogsGate is public
+
+Anyone can read BalrogsGate's workflows, Ansible collection, documentation
+and Actions logs. It therefore stores only CI definitions: no secrets,
+security reports, inventories or tool caches (`.gitignore` excludes Ansible
+and test caches and vault password files). Security reports are kept
+privately, outside this repository. Sensitive Ansible inputs use
+[vault](#sensitive-ansible-inputs).
+
+## Required settings in every calling repository
+
+Configure these in the caller repository's **Settings**. "Private" and
+"Public" columns mark differences.
+
+### Actions → General
+
+| Setting | Value | Private | Public |
+|---|---|---|---|
+| Actions permissions | **Allow Get-Sybers, and select non-Get-Sybers, actions and reusable workflows**, with **Allow actions created by GitHub** enabled. Under specified actions, list: `docker/setup-buildx-action@*, docker/setup-qemu-action@*, docker/login-action@*, docker/metadata-action@*, docker/build-push-action@*, ossf/scorecard-action@*`. Omit Docker for non-container repositories and Scorecard for private ones. | ✓ | ✓ |
+| Require actions to be pinned to a full-length commit SHA | Enabled. Every BalrogsGate action and call is SHA-pinned. | ✓ | ✓ |
+| Workflow permissions | **Read repository contents and packages permissions**. Each job requests anything more itself. | ✓ | ✓ |
+| Allow GitHub Actions to create and approve pull requests | **Off**. The update workflow uses the GitHub App. | ✓ | ✓ |
+| Fork pull request workflows from outside collaborators | **Require approval for all external contributors** | — | ✓ |
+| Fork pull request workflows in private repositories | Leave **Send write tokens** and **Send secrets** off | ✓ | — |
+| Access (sharing this repository's workflows) | **Not accessible**. Only BalrogsGate shares workflows. | ✓ | — |
+
+### Rules → Rulesets
+
+Apply both with `scripts/apply-rulesets.sh` from the
+[handbook template](https://github.com/Get-Sybers/devops-handbook/tree/main/repository/template/100-github),
+or import them through the UI.
+
+| Ruleset | Target | Rules |
+|---|---|---|
+| `main` | `~DEFAULT_BRANCH`, no bypass actors | Pull request with 1 code-owner approval; dismiss stale reviews; last push approved; threads resolved; squash only. Required status check **`all_green`** from GitHub Actions (integration 15368), strict. Signed commits, linear history, no deletion, no force-push. |
+| `tags` | `refs/tags/v*` | No update and no deletion. If releases are cut by pushing a tag, also restrict creation to the maintainer. |
+
+Require only `all_green`; never require individual jobs, which are skipped
+when the change planner finds nothing to run. Merge queue is optional; every
+CI template also runs on `merge_group`.
+
+### Environments (only for repositories using `release.yml`)
+
+| Setting | `staging` | `production` |
+|---|---|---|
+| Deployment branches and tags | **Selected branches and tags**: tag rule `v*` | Same |
+| Required reviewers | Not needed | Independent reviewer, with **Prevent self-review** |
+| Allow administrators to bypass | Off | Off |
+| Environment variables | Non-secret cloud identifiers (project, role, provider) | Separate production identifiers |
+| Environment secrets | None when OIDC is used | None when OIDC is used |
+
+Private repositories owned by a personal account need **GitHub Pro** to
+configure environments and their deployment branch/tag restrictions. GitHub
+Free cannot configure these for private repositories, so deployment-side
+approval alone does not make this setup usable.
+
+Required reviewers, administrator bypass control and wait timers apply only
+to **public** repositories on Free, Pro and Team plans. For a private
+repository on Pro or Team, enforce production approval at the deployment
+target. Do not configure the production cloud role until then.
+
+`release-go.yml` and the container publish job use no environment. Their only
+write scopes are `contents: write` (release assets) and `packages: write`
+(GHCR), plus attestation scopes.
+Both unconditionally generate artifact attestations, which require **GitHub
+Enterprise Cloud** for private repositories. Private personal-account callers
+therefore cannot use these publishing workflows unchanged.
+
+### Secrets and variables
+
+| Name | Scope | Used by | Notes |
+|---|---|---|---|
+| `BOT_APP_ID` | Repository secret | `update.yml` | GitHub App ID |
+| `BOT_APP_PRIVATE_KEY` | Repository secret | `update.yml` | Install the App only on repositories that use it, with **Contents: write** and **Pull requests: write**. Rotate the key yearly and delete old keys. |
+| Cloud identifiers | `staging` / `production` environment variables | `release.yml` deploy script | Non-secret |
+
+Personal accounts have no organization-level secrets, so set the App secrets
+in each repository that uses `update.yml`. Never use `secrets: inherit`.
+BalrogsGate passes only the two named App secrets.
+
+Configuration variables are available through the `vars` context, not
+automatically as shell environment variables. Before `deploy.sh` can use cloud
+identifiers, add explicit mappings to the `env` of the deploy step in both
+`deploy-staging` and `deploy-production` in `reusable-release.yml`, for example
+`CLOUD_ROLE: ${{ vars.CLOUD_ROLE }}`. Define the variable separately in each
+environment; the current workflow passes only `DEPLOY_ENV` and
+`RELEASE_ARTIFACT_PATH` to the script.
+
+### Code security
+
+Enable **Dependabot alerts**. For public callers, enable **secret scanning**
+and **push protection**. Repository-level secret scanning and push protection
+are unavailable for private Get-Sybers personal-account repositories; private
+repository support requires organization ownership and GitHub Secret
+Protection on an eligible plan. The existing gitleaks CI gate detects secrets
+in Git history after a push; it is not equivalent to push protection.
+Commit `.github/dependabot.yml` from the handbook template, keeping the
+`github-actions` ecosystem. It raises third-party action pins and, in private
+and public callers, the BalrogsGate SHA pin.
+
+### Releases and packages
+
+- **Releases → Enable release immutability** for repositories that publish
+  GitHub releases. For Go callers, first migrate the release workflow to upload
+  GoReleaser assets to a draft release and publish it last. The supplied Go
+  workflow starts after publication and cannot upload assets to an immutable
+  release.
+- The first container publish creates the GHCR package
+  `ghcr.io/get-sybers/<repo>` linked to the repository. Its visibility follows
+  the package settings, not the repository. Review it after the first publish.
+
+## Files in the calling repository
+
+| File | Source | Required for |
+|---|---|---|
+| Mandatory files: `.pre-commit-config.yaml`, `.editorconfig`, `.gitattributes`, `.gitignore`, `.yamllint`, `.markdownlint-cli2.yaml`, `lychee.toml`, `.gitleaks.toml`, `.github/CODEOWNERS`, `.github/dependabot.yml`, `LICENSE`, `README.md`, `CHANGELOG.md` with `## [Unreleased]`, `SECURITY.md` | Handbook `repository/template/000-git` and `100-github` | `reusable-lint.yml` (the Structure job) |
+| Stack files: for example `go.mod`, `.golangci.yml`, `Makefile` with `conform` | Handbook stack template | The technology gate |
+| `.github/workflows/ci.yml` | `templates/ci-<stack>.yml` | Every repository |
+| `.github/workflows/links.yml`, `update.yml` | `templates/` | Recommended for private and public callers |
+| `.github/workflows/scorecard.yml` (public only) | `templates/` | Recommended |
+| `.github/workflows/release.yml` with `.github/scripts/{lint,test,build,deploy}.sh` | `templates/release.yml` | Staged releases |
+| `.github/workflows/release.yml` with `.goreleaser.yaml` | `templates/release-go.yml` | Go releases |
+
+Every caller replaces `REPLACE_WITH_FULL_COMMIT_SHA` with a reviewed BalrogsGate
+commit on `main`; see [How callers consume CI](secure-release.md#how-callers-consume-ci).
+
+### Ansible deployment controller
+
+The Ansible CI and staged release templates opt into `get_sybers.ci_deployment`.
+The collection is not vendored. Each caller keeps a two-file manifest in
+`.github/ci-deployment/`, copied from `templates/ci-deployment/`:
+
+| File | Contents |
+|---|---|
+| `requirements.txt` | Exact pip pins for the Ansible runtime (`ansible-core` and its dependencies) |
+| `requirements.yml` | The `get_sybers.ci_deployment` collection, plus any other collections or roles, pulled from GitHub |
+
+Replace `REPLACE_WITH_FULL_COMMIT_SHA` in `requirements.yml` with the same
+reviewed BalrogsGate SHA used in the caller's `uses:` lines. Before installing,
+CI fails unless every entry is a `git+https://github.com/<owner>/<repo>.git`
+source pinned to a full commit SHA (40 hex characters; 64 in SHA-256 repositories such as BalrogsGate):
+
+- **Collections:** `type: git`, `version: <SHA>`, optionally with a
+  `#/<subdirectory>/` suffix.
+- **Roles:** `name`, `src` and `version: <SHA>`.
+
+Tags, version ranges, branches, Galaxy names and other hosts are rejected.
+`ansible-galaxy collection install --offline` and `ansible-galaxy role install`
+then clone each source into `$RUNNER_TEMP/ansible`, so no Galaxy server is
+contacted. That directory is removed when the job finishes, even after a
+failure.
+
+Land `.github/ci-deployment/` on the caller's default branch **before**
+enabling the opt-in caller workflows. Protect this path with the same review
+requirements as `.github/workflows/`, and update the manifest and the
+workflow pins together in reviewed changes. On pull requests targeting the
+default branch the controller comes from the PR's base commit, not the merge
+tree; on other CI events it comes from the default branch itself. The candidate
+checkout is only read as Git data. The controller checks the PR number, merge
+ref, SHA and both merge parents before creating an in-memory localhost-only
+inventory target.
+
+The opt-in planner supports newline-separated literal, `*` and `?` patterns
+(`*` can span directories). With no patterns, documentation-only changes
+skip the technology gate; workflow, action and controller changes always run
+it. Missing push history and drift events run it conservatively. Invalid PR metadata or a
+failed PR comparison fails CI. The controller needs Git, `yq` (preinstalled
+on GitHub-hosted Ubuntu runners), Python 3.12, pip access for the runtime, and
+anonymous HTTPS access to every GitHub source in the manifest. No deploy key or
+token is used, so every manifest source must be public, as BalrogsGate is. Existing callers not setting `ansible-plan` or
+`ansible-preflight` retain their existing adapters.
+
+### Sensitive Ansible inputs
+
+The controller receives only GitHub event metadata, which is not secret. If a
+caller ever needs to pass sensitive values, use the native Ansible way, as the
+[handbook](https://github.com/Get-Sybers/devops-handbook/blob/main/ansible/10-best-practices.md)
+requires:
+
+1. Encrypt the values with `ansible-vault encrypt` (AES256) into
+   `.github/ci-deployment/vault.yml`. Never commit them in plaintext, and never
+   pass them through `env`, `-e` or a command line.
+2. Store the vault password as the caller secret `ANSIBLE_VAULT_PASSWORD` and
+   pass only that secret to the reusable workflow:
+   `secrets: { ANSIBLE_VAULT_PASSWORD: ${{ secrets.ANSIBLE_VAULT_PASSWORD }} }`.
+   Never use `secrets: inherit`.
+
+The workflow writes the password to a `0600` file under `$RUNNER_TEMP/ansible`,
+removes it from the environment and passes `--vault-password-file`. The
+`ci_context` role refuses a plaintext `vault.yml`. It loads the file with
+`no_log` into the single host variable `ci_deployment_secrets`, so the file
+cannot override validated inputs. The temporary directory is removed after
+the job, even after a failure.
+
+The controller also runs with a fixed runtime. It never loads an
+`ansible.cfg`, gathers no facts, uses only an in-memory fact cache, and writes
+no retry files or syslog entries. Its log shows only changes and errors, and
+its sole output is the `run=true|false` decision.
+
+## Verification checklist
+
+1. Open a documentation-only PR. Expected: lint passes, the technology gate is
+   skipped and `all_green` passes.
+2. Open a code PR. Expected: the gate starts only after lint passes.
+3. Open a PR that fails lint. Expected: the gate never starts and `all_green`
+   fails.
+4. In a public repository, open a fork PR. Expected: it waits for approval and
+   has a read-only token.
+5. Staged releases only:
+   - As an authorized tag creator, push a `v*` tag off `main`. Expected: the
+     push succeeds, but the staged workflow fails its ancestry check. The tag
+     ruleset restricts who can create tags, not which commits they reference.
+   - Make staging fail. Expected: production does not run.
+   - Try to deploy to production without approval. Expected: it is blocked by
+     the configured environment or deployment-target protection.
+6. Then add `all_green` to the `main` ruleset.

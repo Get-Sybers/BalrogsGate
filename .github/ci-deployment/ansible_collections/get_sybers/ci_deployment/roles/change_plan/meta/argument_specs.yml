@@ -1,0 +1,11 @@
+---
+argument_specs:
+  main:
+    short_description: Compute and write the CI technology gate decision.
+    options:
+      change_plan_paths:
+        type: str
+        description: Newline-delimited patterns with literal characters, asterisks and question marks.
+      change_plan_output:
+        type: path
+        description: Absolute path to the plan step's dedicated GitHub output file.

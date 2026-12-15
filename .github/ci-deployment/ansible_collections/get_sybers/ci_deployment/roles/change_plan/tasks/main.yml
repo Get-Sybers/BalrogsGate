@@ -1,0 +1,47 @@
+---
+- name: change_plan-main | require the validated inventory and a dedicated output path
+  ansible.builtin.assert:
+    that:
+      - "'ci_candidate' in group_names"
+      - change_plan_output is match('^/')
+      - change_plan_paths is not search('[\[\]\\\\]')
+    fail_msg: Change planning needs validated inventory, an output path and only literal, * or ? pattern characters.
+
+# Use NUL-separated paths so a Git filename cannot forge another entry.
+- name: change_plan-main | read the changed paths from git # noqa command-instead-of-module
+  ansible.builtin.command:
+    argv: [git, diff, --no-ext-diff, --no-textconv, --no-renames, --name-only, -z, "{{ ci_deployment_base }}", "{{ ci_deployment_sha }}", --]
+    chdir: "{{ ci_deployment_source }}"
+    strip_empty_ends: false
+  register: change_plan_diff
+  check_mode: false
+  changed_when: false
+  failed_when: change_plan_diff.rc != 0 and ci_deployment_event == 'pull_request'
+  when:
+    - ci_deployment_event in ['pull_request', 'push']
+    - ci_deployment_base is not match('^0*\Z')
+
+- name: change_plan-main | compute matching inputs from the comparison
+  ansible.builtin.set_fact:
+    change_plan_files: >-
+      {{ (change_plan_diff.stdout | ansible.builtin.split(change_plan_separator) | reject('equalto', '') | list)
+         if change_plan_diff.rc | default(1) == 0 else [] }}
+    change_plan_globs: >-
+      {{ change_plan_paths.splitlines() | map('trim') | reject('equalto', '') | map('ansible.builtin.regex_escape')
+         | map('replace', '\*', '.*') | map('replace', '\?', '.') | list }}
+
+- name: change_plan-main | compute whether the technology gate is required
+  ansible.builtin.set_fact:
+    change_plan_run: >-
+      {{ not change_plan_files or
+         change_plan_files | select('search', change_plan_replacement_character) | list | length > 0 or
+         change_plan_files | select('match', change_plan_ci_file) | list | length > 0 or
+         (change_plan_files | select('match', '(?s)^(?:' ~ change_plan_globs | join('|') ~ change_plan_pattern_end) | list | length > 0
+          if change_plan_globs else change_plan_files | reject('match', change_plan_doc_file) | list | length > 0) }}
+
+- name: change_plan-main | write the technology gate result
+  ansible.builtin.copy:
+    dest: "{{ change_plan_output }}"
+    mode: '0600'
+    content: |
+      run={{ change_plan_run | ternary('true', 'false') }}

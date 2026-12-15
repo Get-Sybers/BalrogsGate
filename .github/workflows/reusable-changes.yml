@@ -1,0 +1,206 @@
+---
+# Decide whether a change needs the caller's technology gate.
+#
+# Pull requests compare the proposed merge commit with its base; pushes compare
+# the pushed range. Schedules, manual runs, merge queues, an unknown base, and
+# any change to workflow or action definitions run everything. A gate is never
+# skipped on an event whose purpose is drift detection.
+name: Reusable | Changes
+
+on:
+  workflow_call:
+    inputs:
+      paths:
+        description: >-
+          Newline-separated shell globs for files the technology gate depends on;
+          `*` also matches `/`. Empty means any file outside the documentation set.
+          With ansible-plan, only `*` and `?` wildcards are supported.
+        type: string
+        default: ""
+      ansible-plan:
+        description: Use the Ansible planner pinned in .github/ci-deployment/requirements.yml on the caller's default branch or PR base.
+        type: boolean
+        default: false
+    secrets:
+      ANSIBLE_VAULT_PASSWORD:
+        description: Unlocks .github/ci-deployment/vault.yml (ansible-vault) when the caller keeps sensitive controller inputs.
+        required: false
+    outputs:
+      run:
+        description: "'true' when the technology gate must run"
+        value: ${{ jobs.plan.outputs.run }}
+
+permissions: {}
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      run: ${{ steps.ansible-plan.outputs.run || steps.plan.outputs.run }}
+    steps:
+      - name: Checkout the reviewed controller
+        if: inputs.ansible-plan
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Never load Ansible code/config/dependencies from a PR's merge tree.
+          ref: >-
+            ${{ github.event_name == 'pull_request' &&
+                github.event.pull_request.base.ref == github.event.repository.default_branch &&
+                github.event.pull_request.base.sha ||
+                github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.sha ||
+                format('refs/heads/{0}', github.event.repository.default_branch) }}
+          path: ci-controller
+          persist-credentials: false
+          sparse-checkout: .github/ci-deployment
+      - name: Checkout the candidate as data
+        if: inputs.ansible-plan
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: ci-source
+          persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
+      - name: Set up the Ansible controller
+        if: inputs.ansible-plan
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install pinned Ansible
+        if: inputs.ansible-plan
+        working-directory: ci-controller/.github/ci-deployment
+        run: pip install -r requirements.txt
+      - name: Require GitHub commit pins in the Ansible manifest
+        if: inputs.ansible-plan
+        working-directory: ci-controller/.github/ci-deployment
+        # Only git+https://github.com sources at full commit SHAs; no Galaxy server.
+        run: |
+          yq -e '
+            ([.collections[]? | select(.name == "git+https://github.com/Get-Sybers/BalrogsGate.git#/.github/ci-deployment/ansible_collections/get_sybers/ci_deployment/")] | length) == 1 and
+            ([.collections[]? | select(.type != "git" or ((.name // "") | test("^git\+https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git(#/[A-Za-z0-9_./-]*)?$") | not) or ((.version // "") | test("^([0-9a-f]{40}|[0-9a-f]{64})$") | not))] | length) == 0 and
+            ([.roles[]? | select(((.name // "") | test("^[a-z0-9_.]+$") | not) or ((.src // "") | test("^git\+https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git$") | not) or ((.version // "") | test("^([0-9a-f]{40}|[0-9a-f]{64})$") | not))] | length) == 0
+          ' requirements.yml
+      - name: Install the controller from its GitHub manifest
+        if: inputs.ansible-plan
+        working-directory: ci-controller/.github/ci-deployment
+        env:
+          ANSIBLE_HOME: ${{ runner.temp }}/ansible
+        run: |
+          ansible-galaxy collection install --offline -r requirements.yml -p "$ANSIBLE_HOME/collections"
+          ansible-galaxy role install -r requirements.yml -p "$ANSIBLE_HOME/roles"
+      - name: Decide with Ansible
+        if: inputs.ansible-plan
+        id: ansible-plan
+        working-directory: ${{ runner.temp }}/ansible
+        env:
+          # Fixed runtime: no ansible.cfg, fact cache, retry files or syslog; log only changes and errors.
+          ANSIBLE_HOME: ${{ runner.temp }}/ansible
+          ANSIBLE_LOCAL_TEMP: ${{ runner.temp }}/ansible/tmp
+          ANSIBLE_COLLECTIONS_PATH: ${{ runner.temp }}/ansible/collections
+          ANSIBLE_ROLES_PATH: ${{ runner.temp }}/ansible/roles
+          ANSIBLE_COLLECTIONS_SCAN_SYS_PATH: "false"
+          ANSIBLE_GATHERING: explicit
+          ANSIBLE_CACHE_PLUGIN: memory
+          ANSIBLE_RETRY_FILES_ENABLED: "false"
+          ANSIBLE_NO_TARGET_SYSLOG: "true"
+          ANSIBLE_DISPLAY_OK_HOSTS: "false"
+          ANSIBLE_DISPLAY_SKIPPED_HOSTS: "false"
+          VAULT_PASSWORD: ${{ secrets.ANSIBLE_VAULT_PASSWORD }}
+          CI_SOURCE: ${{ github.workspace }}/ci-source
+          CI_BEFORE: ${{ github.event.before }}
+          CI_PR_NUMBER: ${{ github.event.pull_request.number }}
+          CI_PR_BASE: ${{ github.event.pull_request.base.sha }}
+          CI_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          CI_PLAN_PATHS: ${{ inputs.paths }}
+          CI_VAULT_FILE: ${{ github.workspace }}/ci-controller/.github/ci-deployment/vault.yml
+        run: |
+          args=()
+          if [[ -n $VAULT_PASSWORD ]]; then
+            (umask 077 && printf '%s' "$VAULT_PASSWORD" > "$ANSIBLE_HOME/vault-pass")
+            args=(--vault-password-file "$ANSIBLE_HOME/vault-pass")
+          fi
+          unset VAULT_PASSWORD
+          ansible-playbook "${args[@]}" -i localhost, get_sybers.ci_deployment.plan
+      - name: Remove the Ansible controller
+        if: always() && inputs.ansible-plan
+        run: rm -rf -- "$RUNNER_TEMP/ansible" ci-controller ci-source
+
+      - name: Checkout
+        if: ${{ !inputs.ansible-plan && (github.event_name == 'pull_request' || github.event_name == 'push') }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The merge commit and its base parent; a push needs its whole range.
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
+
+      - name: Decide
+        if: ${{ !inputs.ansible-plan }}
+        id: plan
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          PATHS: ${{ inputs.paths }}
+        run: |
+          set -euo pipefail
+          emit() {
+            echo "run=$1" >> "$GITHUB_OUTPUT"
+            echo "Technology gate: $1 ($2)" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          }
+
+          patterns=()
+          while IFS= read -r line; do
+            line="${line#"${line%%[![:space:]]*}"}"
+            line="${line%"${line##*[![:space:]]}"}"
+            [[ -n "$line" ]] && patterns+=("$line")
+          done <<< "$PATHS"
+
+          case "$EVENT" in
+            pull_request) base=HEAD^1 ;;
+            push) base="$BEFORE" ;;
+            *) emit true "$EVENT runs every gate"; exit 0 ;;
+          esac
+          if [[ -z "$base" || "$base" =~ ^0+$ ]] || ! git rev-parse -q --verify "$base^{commit}" > /dev/null; then
+            emit true "no comparable base commit"
+            exit 0
+          fi
+
+          changed="$(mktemp)"
+          trap 'rm -f -- "$changed"' EXIT
+          # --no-renames lists both sides of a rename.
+          git diff --no-renames --name-only -z "$base" HEAD -- > "$changed"
+          if [[ ! -s "$changed" ]]; then
+            emit true "no changed files listed"
+            exit 0
+          fi
+
+          documentation() {
+            case "$1" in
+              *.md | *.markdown | *.rst | *.adoc | docs/* | doc/* | LICENSE | LICENSE.* | COPYING | COPYING.* \
+                | AUTHORS | MAINTAINERS | NOTICE | .lycheeignore | lychee.toml | .markdownlint-cli2.yaml \
+                | .github/CODEOWNERS | .github/ISSUE_TEMPLATE/*) return 0 ;;
+            esac
+            return 1
+          }
+
+          while IFS= read -r -d '' file; do
+            case "$file" in
+              .github/workflows/* | .github/actions/*) emit true "CI definition changed: $file"; exit 0 ;;
+            esac
+            if (( ${#patterns[@]} )); then
+              for pattern in "${patterns[@]}"; do
+                # shellcheck disable=SC2053 # the pattern is a glob on purpose
+                if [[ "$file" == $pattern ]]; then
+                  emit true "$file matches $pattern"
+                  exit 0
+                fi
+              done
+            elif ! documentation "$file"; then
+              emit true "$file is not documentation"
+              exit 0
+            fi
+          done < "$changed"
+          emit false "no changed file needs the gate"

@@ -1,0 +1,109 @@
+---
+# Weekly pin raise (handbook §6, from LXC and FGNW): `prek update` with a
+# 7-day cooldown, plus an optional repository command such as
+# `make upgrade` or `python3 scripts/upgrade_pins.py`, then one pull request
+# refreshed in place. A bot GitHub App token is required: a PR opened with
+# GITHUB_TOKEN does not trigger CI. Dependabot raises action, module, pip and
+# base-image pins.
+name: Reusable | Update pins
+
+on:
+  workflow_call:
+    inputs:
+      command:
+        description: Extra repository command that raises pins (empty for none)
+        type: string
+        default: ""
+      branch:
+        description: Branch the update is pushed to
+        type: string
+        default: automation/update-pins
+    secrets:
+      BOT_APP_ID:
+        required: true
+      BOT_APP_PRIVATE_KEY:
+        required: true
+
+permissions: {}
+
+env:
+  PREK_VERSION: "0.5.5"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  update:
+    name: Raise pins
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Mint a bot App token
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.BOT_APP_ID }}
+          private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          token: ${{ steps.token.outputs.token }}
+      - name: Install prek
+        run: |
+          cat > "$RUNNER_TEMP/prek-requirements.txt" <<EOF
+          prek==$PREK_VERSION \
+            --hash=sha256:50fbceb0f728b504023f6e6c9037ac0656436949d94f7a85bac5542e6c1a4a75 \
+            --hash=sha256:2f610927b95e84b28173a4c810892a7b5d5bb55bee792ddf97178fa97654633e \
+            --hash=sha256:120ef7d4b6bb58155e74827743c266e48501efb0e4c37ff726b14fe6e86a126b \
+            --hash=sha256:2f6c453a12c21757b23bbbc97415aef78527841ad3f9e61f52cb35cf012f93e5 \
+            --hash=sha256:73d509c0d9556171de2502bada4962be7a25871e7b23e782549074e1416dc850 \
+            --hash=sha256:76c867fdbd4e4f19e6b6b2988bd1e1407d1324170ebcf1428e4e34f8f0751a99 \
+            --hash=sha256:c69f60c2b3b4d481e38d0eab3b97ac05ec05d7648ae690925ae95ca9d22c7643 \
+            --hash=sha256:15bff9039349466ea9bf6b0c173b822ff08f8ae4cfbfdea782492e519c06d874 \
+            --hash=sha256:3db3191d2509830c75438e20956a47c2259867d18a4106064ed75088b968a0c6
+          EOF
+          python3 -m pip install --user --require-hashes \
+            -r "$RUNNER_TEMP/prek-requirements.txt"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Raise pre-commit hook revisions
+        run: prek update --cooldown-days 7
+      - name: Raise repository pins
+        if: inputs.command != ''
+        env:
+          COMMAND: ${{ inputs.command }}
+        run: bash -c "$COMMAND"
+      - name: Open or refresh the pull request
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          APP_SLUG: ${{ steps.token.outputs.app-slug }}
+          BASE: ${{ github.ref_name }}
+          BRANCH: ${{ inputs.branch }}
+          TITLE: "build(deps): raise pinned tool versions"
+          COMMAND: ${{ inputs.command }}
+        run: |
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Every pin is current."
+            exit 0
+          fi
+          bot="${APP_SLUG}[bot]"
+          bot_id="$(gh api "users/$bot" --jq .id)"
+          git config user.name "$bot"
+          git config user.email "$bot_id+$bot@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git commit --quiet --message "$TITLE"
+          gh auth setup-git
+          git push --force origin "$BRANCH"
+          body="Automated weekly pin raise: \`prek update --cooldown-days 7\`${COMMAND:+ and \`$COMMAND\`}. CI on this PR is the gate."
+          number="$(gh pr list --head "$BRANCH" --base "$BASE" --state open --json number --jq '.[0].number // empty')"
+          if [[ -n "$number" ]]; then
+            gh pr edit "$number" --title "$TITLE" --body "$body"
+          else
+            gh pr create --head "$BRANCH" --base "$BASE" --title "$TITLE" --body "$body"
+          fi

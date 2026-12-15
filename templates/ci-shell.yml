@@ -1,0 +1,64 @@
+---
+# CI for a shell-script repository (handbook template 103-github-shell).
+#
+# Order: `changes` and `lint` run first; `shell` runs only after lint
+# passes and only when `changes` finds a file it depends on; `all_green` is the
+# one status check the ruleset requires (a deliberately skipped gate is green).
+# Replace REPLACE_WITH_FULL_COMMIT_SHA with a reviewed BalrogsGate commit.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+  schedule:
+    - cron: "20 6 * * 1"
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-changes.yml@REPLACE_WITH_FULL_COMMIT_SHA
+    permissions:
+      contents: read
+    # Default scope: any change outside documentation (including extensionless scripts).
+
+  lint:
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-lint.yml@REPLACE_WITH_FULL_COMMIT_SHA
+    permissions:
+      contents: read
+    with:
+      must-have: ".shellcheckrc Makefile"
+
+  shell:
+    needs: [changes, lint]
+    if: needs.changes.outputs.run == 'true'
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-shell.yml@REPLACE_WITH_FULL_COMMIT_SHA
+    permissions:
+      contents: read
+
+  all_green:
+    name: all_green
+    if: ${{ always() }}
+    needs: [changes, lint, shell]
+    runs-on: ubuntu-24.04
+    permissions: {}
+    timeout-minutes: 2
+    steps:
+      - name: Every required job succeeded
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS"
+          if jq -e '[.[] | .result] | any(. == "failure" or . == "cancelled")' <<< "$RESULTS" > /dev/null; then
+            echo "::error::a required job failed or was cancelled"
+            exit 1
+          fi

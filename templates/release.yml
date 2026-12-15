@@ -1,0 +1,21 @@
+---
+# Staged release: a protected `v*` tag on main runs lint -> test -> build once
+# -> `staging` -> `production` with the same checksum-verified artifact.
+# Pre-create both environments with selected-tag deployment rules (docs/secure-release.md).
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+jobs:
+  release:
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-release.yml@REPLACE_WITH_FULL_COMMIT_SHA
+    permissions:
+      contents: read
+      id-token: write # OIDC for the staging and production deployment jobs only
+    with:
+      artifact-path: dist/
+      ansible-preflight: true

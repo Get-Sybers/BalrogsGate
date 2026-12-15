@@ -1,2 +1,18 @@
 # BalrogsGate
-Centralised CI
+
+Centralised CI for Get-Sybers repositories: reusable, lint-first GitHub Actions
+workflows, thin caller templates, and the `get_sybers.ci_deployment` Ansible
+controller that plans which gates run and checks release prerequisites.
+
+BalrogsGate is public. It holds only CI definitions: no secrets, security
+reports, inventories or caches. Every caller, private or public, pins a
+reviewed commit SHA.
+
+- [`.github/workflows/`](.github/workflows/): `reusable-*.yml` workflows and this repository's own `ci.yml`.
+- [`templates/`](templates/): thin callers per stack (`ci-go.yml`, `ci-shell.yml`, `ci-ansible.yml`, `ci-container.yml`, `ci-conform.yml`), release and schedule callers, and the `ci-deployment/` Ansible manifest.
+- [`.github/ci-deployment/`](.github/ci-deployment/): the `get_sybers.ci_deployment` collection, installed by callers from GitHub through their manifest.
+- [`docs/`](docs/): the [CI workflow standard](docs/ci-workflow-standard.md), [caller implementation guide](docs/caller-implementation.md) and [secure release design](docs/secure-release.md).
+
+Run the checks locally with `bash .github/scripts/lint.sh` and
+`bash .github/scripts/test.sh` (needs Go, Ruby, Git, `jq`, `yq` and the pinned
+Ansible from `.github/ci-deployment/ansible_collections/get_sybers/ci_deployment/requirements.txt`).

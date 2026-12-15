@@ -1,0 +1,19 @@
+---
+namespace: get_sybers
+name: ci_deployment
+version: 1.0.0
+readme: README.md
+license:
+  - MIT
+authors:
+  - Get-Sybers
+description: Read-only CI planning and staged release preflight for BalrogsGate.
+tags: [tools]
+dependencies: {}
+repository: https://github.com/Get-Sybers/BalrogsGate
+build_ignore:
+  - .ansible
+  - .ansible-lint
+  - requirements.txt
+  - roles/*/molecule
+  - tests/output

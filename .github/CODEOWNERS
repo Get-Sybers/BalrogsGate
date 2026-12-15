@@ -1,0 +1,6 @@
+# Code owners for BalrogsGate.
+# Each line is a file pattern followed by one or more owners.
+# The last matching pattern takes precedence.
+
+# Default owners for everything in the repository.
+* @Get-Sybers 99623331+Get-Sybers@users.noreply.github.com

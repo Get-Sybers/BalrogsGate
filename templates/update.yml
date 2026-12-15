@@ -1,0 +1,23 @@
+---
+# Weekly pin raise: pre-commit hook revisions (and an optional repository
+# command) move to the newest release at least 7 days old in one pull request.
+# Needs a bot GitHub App (BOT_APP_ID, BOT_APP_PRIVATE_KEY) so the PR runs CI.
+name: Update pins
+
+on:
+  schedule:
+    - cron: "15 19 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  update:
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-update.yml@REPLACE_WITH_FULL_COMMIT_SHA
+    permissions:
+      contents: read
+    # with:
+    #   command: make upgrade
+    secrets:
+      BOT_APP_ID: ${{ secrets.BOT_APP_ID }}
+      BOT_APP_PRIVATE_KEY: ${{ secrets.BOT_APP_PRIVATE_KEY }}

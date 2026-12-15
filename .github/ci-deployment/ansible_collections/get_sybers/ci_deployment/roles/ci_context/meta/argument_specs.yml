@@ -1,0 +1,35 @@
+---
+argument_specs:
+  main:
+    short_description: Build a local candidate inventory after validating CI metadata.
+    options:
+      ci_context_source:
+        type: path
+        description: Absolute path to the candidate Git checkout, defaulting to CI_SOURCE.
+      ci_context_event:
+        type: str
+        description: GitHub event name, defaulting to GITHUB_EVENT_NAME.
+      ci_context_ref:
+        type: str
+        description: GitHub event ref, defaulting to GITHUB_REF.
+      ci_context_sha:
+        type: str
+        description: GitHub event commit ID, defaulting to GITHUB_SHA.
+      ci_context_pr_number:
+        type: str
+        description: Pull request number, defaulting to CI_PR_NUMBER.
+      ci_context_pr_base:
+        type: str
+        description: Pull request base commit ID, defaulting to CI_PR_BASE.
+      ci_context_pr_head:
+        type: str
+        description: Pull request head commit ID, defaulting to CI_PR_HEAD.
+      ci_context_before:
+        type: str
+        description: Push range start commit ID if available, defaulting to CI_BEFORE.
+      ci_context_vault_file:
+        type: str
+        description: >-
+          Optional absolute path to an ansible-vault encrypted variables file, defaulting
+          to CI_VAULT_FILE. A missing file is skipped; a plaintext file fails. Its keys are
+          exposed only as the no_log host variable ci_deployment_secrets.
