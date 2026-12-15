@@ -5,7 +5,7 @@ boolean `run` to a step-owned GitHub output file.
 `get_sybers.ci_deployment.release_preflight` checks the release event, tag,
 ancestry and staged release adapter files without deploying anything.
 
-Install from GitHub through a manifest pinned to a full BalrogsGate commit SHA
+Install from GitHub through a manifest pinned to an immutable BalrogsGate `vX.Y.Z` release tag
 (see `templates/ci-deployment/requirements.yml`):
 `ansible-galaxy collection install --offline -r requirements.yml -p <path>`.
 Both entry points can be statically imported with `ansible.builtin.import_playbook`

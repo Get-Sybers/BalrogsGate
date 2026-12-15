@@ -56,14 +56,15 @@ jobs:
         if: inputs.ansible-preflight
         working-directory: .github/ci-deployment
         run: pip install -r requirements.txt
-      - name: Require GitHub commit pins in the Ansible manifest
+      - name: Require GitHub pins in the Ansible manifest
         if: inputs.ansible-preflight
         working-directory: .github/ci-deployment
-        # Only git+https://github.com sources at full commit SHAs; no Galaxy server.
         run: |
           yq -e '
             ([.collections[]? | select(.name == "git+https://github.com/Get-Sybers/BalrogsGate.git#/.github/ci-deployment/ansible_collections/get_sybers/ci_deployment/")] | length) == 1 and
-            ([.collections[]? | select(.type != "git" or ((.name // "") | test("^git\+https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git(#/[A-Za-z0-9_./-]*)?$") | not) or ((.version // "") | test("^([0-9a-f]{40}|[0-9a-f]{64})$") | not))] | length) == 0 and
+            ([.collections[]? | select(.type != "git" or ((.name // "") | test("^git\+https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git(#/[A-Za-z0-9_./-]*)?$") | not))] | length) == 0 and
+            ([.collections[]? | select(.name == "git+https://github.com/Get-Sybers/BalrogsGate.git#/.github/ci-deployment/ansible_collections/get_sybers/ci_deployment/") | select((.version // "") | test("^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$"))] | length) == 1 and
+            ([.collections[]? | select(.name != "git+https://github.com/Get-Sybers/BalrogsGate.git#/.github/ci-deployment/ansible_collections/get_sybers/ci_deployment/") | select((.version // "") | test("^([0-9a-f]{40}|[0-9a-f]{64})$") | not)] | length) == 0 and
             ([.roles[]? | select(((.name // "") | test("^[a-z0-9_.]+$") | not) or ((.src // "") | test("^git\+https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git$") | not) or ((.version // "") | test("^([0-9a-f]{40}|[0-9a-f]{64})$") | not))] | length) == 0
           ' requirements.yml
       - name: Install the controller from its GitHub manifest

@@ -10,16 +10,22 @@ adapters `lint.sh`, `test.sh`, `build.sh` and `deploy.sh`. Use the same `staging
 
 | Caller | Distribution | Trust boundary |
 |---|---|---|
-| Private and public | Thin caller uses `Get-Sybers/BalrogsGate/.github/workflows/<file>@<full-commit-SHA>`. No access setting or token is needed because BalrogsGate is public. | Review BalrogsGate changes and pin bumps. BalrogsGate holds no secrets; its workflow definitions and logs are public. |
+| Private and public | Thin caller uses `Get-Sybers/BalrogsGate/.github/workflows/<file>@vX.Y.Z`. No access setting or token is needed because BalrogsGate is public. | Pin an exact, immutable release and review version bumps. BalrogsGate holds no secrets; its workflow definitions and logs are public. |
 
 Copy the matching `templates/ci-*.yml` and, where needed, `release.yml`,
 `links.yml`, `update.yml` and `scorecard.yml`, replacing
-`REPLACE_WITH_FULL_COMMIT_SHA` with a reviewed BalrogsGate commit on `main`.
+`REPLACE_WITH_BALROGSGATE_VERSION` with a published BalrogsGate release tag,
+for example `v1.0.0`. Do not pin `main` or use rolling tags such as `v1`.
 The Ansible CI and staged release templates also need
 `templates/ci-deployment/requirements.{yml,txt}` in
-`.github/ci-deployment/`, pinned to the same SHA. Promote pin bumps through
+`.github/ci-deployment/`, pinned to the same release tag. Promote pin bumps through
 reviewed PRs; review all transitive actions and dependencies for public
 availability.
+
+Before publishing the first BalrogsGate release, enable **Release immutability**
+in its settings. Publish each exact version from a reviewed commit on `main`
+after CI passes. Never move or reuse a published version; publish a new patch
+release for fixes.
 
 [GitHub reusable workflow access rules](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#access-to-reusable-workflows)
 

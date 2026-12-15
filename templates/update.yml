@@ -13,7 +13,7 @@ permissions: {}
 
 jobs:
   update:
-    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-update.yml@REPLACE_WITH_FULL_COMMIT_SHA
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-update.yml@REPLACE_WITH_BALROGSGATE_VERSION
     permissions:
       contents: read
     # with:

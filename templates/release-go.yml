@@ -11,7 +11,7 @@ permissions: {}
 
 jobs:
   release:
-    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-release-go.yml@REPLACE_WITH_FULL_COMMIT_SHA
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-release-go.yml@REPLACE_WITH_BALROGSGATE_VERSION
     permissions:
       contents: write # upload release assets
       id-token: write # Sigstore identity for the attestation

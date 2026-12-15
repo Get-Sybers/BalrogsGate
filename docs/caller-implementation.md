@@ -12,8 +12,7 @@ use BalrogsGate.**
 
 | Need | Credential | Where it is configured |
 |---|---|---|
-| Any caller, private or public, calls BalrogsGate's reusable workflows | None. BalrogsGate is public, so callers reference it by SHA. | Not applicable |
-| Dependabot raises the BalrogsGate SHA pin | None. | Not applicable |
+| Any caller, private or public, calls BalrogsGate's reusable workflows | None. BalrogsGate is public, so callers reference an exact release tag. | Not applicable |
 | Lint, technology gates, nightly links, Go releases, container publishing | The automatic `GITHUB_TOKEN`, scoped by each job's `permissions` | No credential to configure; private Go releases and container publishing have an attestation plan prerequisite (see [Environments](#environments-only-for-repositories-using-releaseyml)) |
 | `update.yml`: a weekly pin-raise PR that triggers CI | A **GitHub App** with a short-lived token. A PR opened with `GITHUB_TOKEN` does not run CI. | `BOT_APP_ID` and `BOT_APP_PRIVATE_KEY` repository secrets |
 | `release.yml`: deploy to `staging` and `production` | **OIDC** federation; no stored cloud keys | Cloud trust policy plus environment variables |
@@ -45,7 +44,7 @@ Configure these in the caller repository's **Settings**. "Private" and
 | Setting | Value | Private | Public |
 |---|---|---|---|
 | Actions permissions | **Allow Get-Sybers, and select non-Get-Sybers, actions and reusable workflows**, with **Allow actions created by GitHub** enabled. Under specified actions, list: `docker/setup-buildx-action@*, docker/setup-qemu-action@*, docker/login-action@*, docker/metadata-action@*, docker/build-push-action@*, ossf/scorecard-action@*`. Omit Docker for non-container repositories and Scorecard for private ones. | ✓ | ✓ |
-| Require actions to be pinned to a full-length commit SHA | Enabled. Every BalrogsGate action and call is SHA-pinned. | ✓ | ✓ |
+| Require actions to be pinned to a full-length commit SHA | Enabled. Action pins stay SHA-based; [this setting still permits reusable workflow tags](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#allowing-select-actions-and-reusable-workflows-to-run). | ✓ | ✓ |
 | Workflow permissions | **Read repository contents and packages permissions**. Each job requests anything more itself. | ✓ | ✓ |
 | Allow GitHub Actions to create and approve pull requests | **Off**. The update workflow uses the GitHub App. | ✓ | ✓ |
 | Fork pull request workflows from outside collaborators | **Require approval for all external contributors** | — | ✓ |
@@ -123,8 +122,8 @@ repository support requires organization ownership and GitHub Secret
 Protection on an eligible plan. The existing gitleaks CI gate detects secrets
 in Git history after a push; it is not equivalent to push protection.
 Commit `.github/dependabot.yml` from the handbook template, keeping the
-`github-actions` ecosystem. It raises third-party action pins and, in private
-and public callers, the BalrogsGate SHA pin.
+`github-actions` ecosystem. Review action updates and update all BalrogsGate
+workflow references and the Ansible manifest together in one PR.
 
 ### Releases and packages
 
@@ -149,8 +148,8 @@ and public callers, the BalrogsGate SHA pin.
 | `.github/workflows/release.yml` with `.github/scripts/{lint,test,build,deploy}.sh` | `templates/release.yml` | Staged releases |
 | `.github/workflows/release.yml` with `.goreleaser.yaml` | `templates/release-go.yml` | Go releases |
 
-Every caller replaces `REPLACE_WITH_FULL_COMMIT_SHA` with a reviewed BalrogsGate
-commit on `main`; see [How callers consume CI](secure-release.md#how-callers-consume-ci).
+Every caller replaces `REPLACE_WITH_BALROGSGATE_VERSION` with an exact,
+published `vX.Y.Z` release tag; see [How callers consume CI](secure-release.md#how-callers-consume-ci).
 
 ### Ansible deployment controller
 
@@ -163,16 +162,18 @@ The collection is not vendored. Each caller keeps a two-file manifest in
 | `requirements.txt` | Exact pip pins for the Ansible runtime (`ansible-core` and its dependencies) |
 | `requirements.yml` | The `get_sybers.ci_deployment` collection, plus any other collections or roles, pulled from GitHub |
 
-Replace `REPLACE_WITH_FULL_COMMIT_SHA` in `requirements.yml` with the same
-reviewed BalrogsGate SHA used in the caller's `uses:` lines. Before installing,
-CI fails unless every entry is a `git+https://github.com/<owner>/<repo>.git`
-source pinned to a full commit SHA (40 hex characters; 64 in SHA-256 repositories such as BalrogsGate):
+Replace `REPLACE_WITH_BALROGSGATE_VERSION` in `requirements.yml` with the same
+exact release tag used in the caller's `uses:` lines. The BalrogsGate collection
+entry requires `vX.Y.Z`. All other entries must use a
+`git+https://github.com/<owner>/<repo>.git` source pinned to a full commit SHA
+(40 or 64 hex characters):
 
 - **Collections:** `type: git`, `version: <SHA>`, optionally with a
   `#/<subdirectory>/` suffix.
 - **Roles:** `name`, `src` and `version: <SHA>`.
 
-Tags, version ranges, branches, Galaxy names and other hosts are rejected.
+The installer rejects branches, version ranges, rolling tags, Galaxy names
+and other hosts. Only BalrogsGate can use an exact release tag.
 `ansible-galaxy collection install --offline` and `ansible-galaxy role install`
 then clone each source into `$RUNNER_TEMP/ansible`, so no Galaxy server is
 contacted. That directory is removed when the job finishes, even after a

@@ -6,7 +6,7 @@ controller that plans which gates run and checks release prerequisites.
 
 BalrogsGate is public. It holds only CI definitions: no secrets, security
 reports, inventories or caches. Every caller, private or public, pins a
-reviewed commit SHA.
+reviewed, immutable `vX.Y.Z` release tag.
 
 - [`.github/workflows/`](.github/workflows/): `reusable-*.yml` workflows and this repository's own `ci.yml`.
 - [`templates/`](templates/): thin callers per stack (`ci-go.yml`, `ci-shell.yml`, `ci-ansible.yml`, `ci-container.yml`, `ci-conform.yml`), release and schedule callers, and the `ci-deployment/` Ansible manifest.

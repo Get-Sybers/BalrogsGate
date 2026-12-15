@@ -5,7 +5,7 @@ BalrogsGate implements the reusable workflows that the
 expects its thin callers to call. Each repository keeps a thin caller and the
 mandatory configuration files that drive the tools; BalrogsGate owns the jobs, their
 order, and the pins of every third-party action and tool. Consume BalrogsGate from a
-reviewed SHA through a [pinned thin caller](secure-release.md#how-callers-consume-ci).
+reviewed release tag through a [pinned thin caller](secure-release.md#how-callers-consume-ci).
 
 ## Catalogue
 
@@ -108,7 +108,7 @@ Instead, `reusable-changes.yml` decides inside the run:
 
 | Handbook | BalrogsGate | Reason |
 |---|---|---|
-| Reusable workflows in public `get-sybers/.github`, called `@main` | Public BalrogsGate; private and public callers pin a reviewed SHA | SHA pins match the security baseline. Update callers through reviewed PRs. |
+| Reusable workflows in public `get-sybers/.github`, called `@main` | Public BalrogsGate; private and public callers pin an immutable `vX.Y.Z` release tag | Callers opt into upgrades through reviewed PRs. |
 | Lint and technology gate run in parallel | Technology gate `needs` lint and is planned by `changes` | Lint-first hierarchy; the gate runs only when relevant files change |
 | `lychee-action`, `trivy-action`, cosign and syft | Checksum-pinned binaries; BuildKit SBOM and provenance plus a GitHub attestation | The Actions allowlist admits Get-Sybers, GitHub and Marketplace-verified creators only (LXC precedent) |
 | Trivy SARIF upload | Table gate only | Code scanning upload requires it to be enabled per repository |
@@ -128,7 +128,7 @@ Instead, `reusable-changes.yml` decides inside the run:
 1. Apply the repository settings in the [caller implementation guide](caller-implementation.md).
    Add the handbook's mandatory files (`repository/template/000-git` plus the
    stack template) and a `Makefile` with `conform`.
-2. Copy the matching `ci-*.yml` and pin the SHA.
+2. Copy the matching `ci-*.yml` and pin an exact release tag.
 3. Pilot a documentation-only PR (gate skipped, `all_green` green), a code PR
    (gate runs after lint), and a failing lint PR (gate never starts, `all_green`
    red). Then require `all_green` in the branch ruleset.

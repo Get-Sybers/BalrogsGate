@@ -4,7 +4,7 @@
 # Order: `changes` and `lint` run first; `go` runs only after lint
 # passes and only when `changes` finds a file it depends on; `all_green` is the
 # one status check the ruleset requires (a deliberately skipped gate is green).
-# Replace REPLACE_WITH_FULL_COMMIT_SHA with a reviewed BalrogsGate commit.
+# Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
 name: CI
 
 on:
@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   changes:
-    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-changes.yml@REPLACE_WITH_FULL_COMMIT_SHA
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-changes.yml@REPLACE_WITH_BALROGSGATE_VERSION
     permissions:
       contents: read
     with:
@@ -47,7 +47,7 @@ jobs:
         *testdata/*
 
   lint:
-    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-lint.yml@REPLACE_WITH_FULL_COMMIT_SHA
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-lint.yml@REPLACE_WITH_BALROGSGATE_VERSION
     permissions:
       contents: read
     with:
@@ -56,7 +56,7 @@ jobs:
   go:
     needs: [changes, lint]
     if: needs.changes.outputs.run == 'true'
-    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-go.yml@REPLACE_WITH_FULL_COMMIT_SHA
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-go.yml@REPLACE_WITH_BALROGSGATE_VERSION
     permissions:
       contents: read
     # Arm runners are free for public repositories; private repositories may need:

@@ -69,11 +69,12 @@ def run!(env, *cmd, chdir:)
   out
 end
 
-# Every dependency manifest pulls only from GitHub at a full commit SHA.
+# Only the BalrogsGate controller uses a release tag; other sources use full SHAs.
 def github_pinned!(path, manifest)
   Array(manifest["collections"]).each do |dep|
-    raise "#{path}: #{dep['name']} must be a git+https://github.com source at a full SHA" unless
-      dep["type"] == "git" && dep["name"].to_s.match?(GITHUB) && dep["version"].to_s.match?(SHA)
+    pin = dep["name"] == HUB_COLLECTION ? /\Av(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\z/ : SHA
+    raise "#{path}: #{dep['name']} must be a pinned git+https://github.com source" unless
+      dep["type"] == "git" && dep["name"].to_s.match?(GITHUB) && dep["version"].to_s.match?(pin)
   end
   Array(manifest["roles"]).each do |dep|
     raise "#{path}: role #{dep['name']} must be a git+https://github.com source at a full SHA" unless
@@ -85,7 +86,9 @@ end
 collection_dir = ".github/ci-deployment/ansible_collections/get_sybers/ci_deployment"
 github_pinned!("collection requirements.yml", load_yaml("#{collection_dir}/requirements.yml"))
 template_text = File.read(File.join(ROOT, "templates/ci-deployment/requirements.yml"))
-template = YAML.safe_load(template_text.gsub("REPLACE_WITH_FULL_COMMIT_SHA", "a" * 40))
+release_tag = "v1.2.3"
+caller_manifest = template_text.sub("version: REPLACE_WITH_BALROGSGATE_VERSION", "version: #{release_tag}")
+template = YAML.safe_load(caller_manifest)
 github_pinned!("caller template", template)
 raise "caller template must pin the BalrogsGate collection" unless template["collections"].count { |dep| dep["name"] == HUB_COLLECTION } == 1
 raise "caller pip pins drifted from the collection" unless
@@ -94,7 +97,7 @@ raise "caller pip pins drifted from the collection" unless
 manifest_steps = {}
 { "reusable-changes.yml" => "plan", "reusable-release.yml" => "lint" }.each do |file, job|
   steps = load_yaml(".github/workflows/#{file}").dig("jobs", job, "steps")
-  check = steps.find { |step| step["name"] == "Require GitHub commit pins in the Ansible manifest" }
+  check = steps.find { |step| step["name"] == "Require GitHub pins in the Ansible manifest" }
   install = steps.find { |step| step["name"] == "Install the controller from its GitHub manifest" }
   cleanup = steps.find { |step| step["name"] == "Remove the Ansible controller" }
   raise "#{file}: manifest must be validated then installed" unless check && install && steps.index(check) < steps.index(install)
@@ -131,12 +134,15 @@ Dir.mktmpdir("ci-manifest-") do |dir|
     _, _, status = Open3.capture3("yq", "-e", yq_expr, "requirements.yml", chdir: dir)
     status.success?
   end
-  good = template_text.gsub("REPLACE_WITH_FULL_COMMIT_SHA", "a" * 40)
+  good = caller_manifest
   raise "workflow rejected the caller template" unless check.call(good)
   role = "\n  - name: demo\n    src: git+https://github.com/example/demo.git\n    version: #{'b' * 40}\n"
   raise "workflow rejected a GitHub role" unless check.call(good.sub("roles: []\n", "roles:#{role}"))
   {
-    "tag pin" => good.sub("version: #{'a' * 40}", "version: v1.0.0"),
+    "controller branch" => good.sub("version: #{release_tag}", "version: main"),
+    "controller rolling tag" => good.sub("version: #{release_tag}", "version: v1"),
+    "controller commit pin" => good.sub("version: #{release_tag}", "version: #{'a' * 64}"),
+    "third-party tag" => good.sub("# Roles", "  - name: git+https://github.com/example/demo.git\n    type: git\n    version: #{release_tag}\n# Roles"),
     "Galaxy collection" => good.sub("# Roles", "  - name: community.general\n    version: 10.0.0\n# Roles"),
     "non-GitHub collection" => good.sub("# Roles", "  - name: git+https://gitlab.com/a/b.git\n    type: git\n    version: #{'a' * 40}\n# Roles"),
     "Galaxy role" => good.sub("roles: []\n", "roles:\n  - name: geerlingguy.docker\n    version: 7.0.0\n"),
@@ -152,7 +158,7 @@ raise "Ansible caller must opt into the planner" unless load_yaml("templates/ci-
 raise "release caller must opt into preflight" unless load_yaml("templates/release.yml").dig("jobs", "release", "with", "ansible-preflight")
 release_lint = load_yaml(".github/workflows/reusable-release.yml").dig("jobs", "lint")
 steps = release_lint.fetch("steps").map { |step| step["name"] }
-order = ["Require the tagged commit on main", "Install pinned Ansible", "Require GitHub commit pins in the Ansible manifest",
+order = ["Require the tagged commit on main", "Install pinned Ansible", "Require GitHub pins in the Ansible manifest",
          "Install the controller from its GitHub manifest", "Check release prerequisites with Ansible", "Project lint"]
 positions = order.map { |name| steps.index(name) }
 raise "preflight ran outside the release trust boundary" unless release_lint.fetch("if").include?("github.event_name == 'push'") &&
@@ -178,14 +184,17 @@ begin
     git(dir, "config", "user.name", "CI test")
     git(dir, "config", "user.email", "ci-test@example.invalid")
   end
-  hub_sha = commit(hub, {})
+  commit(hub, {})
+  git(hub, "tag", release_tag)
+  # A newer default-branch commit must not replace the pinned release.
+  git(hub, "rm", "-q", "#{collection_dir}/playbooks/plan.yml")
+  commit(hub, {})
   role_sha = commit(role, { "meta/main.yml" => "---\ngalaxy_info:\n  author: CI test\n  description: fixture\n  license: MIT\n" \
                                                 "  min_ansible_version: \"2.19\"\n  platforms: []\ndependencies: []\n",
                             "tasks/main.yml" => "---\n- name: Fixture | Report\n  ansible.builtin.debug:\n    msg: fixture\n" })
   manifest = File.join(work, "requirements.yml")
-  File.write(manifest, template_text.gsub("REPLACE_WITH_FULL_COMMIT_SHA", hub_sha)
-                                    .sub("git+https://github.com/Get-Sybers/BalrogsGate.git", "git+file://#{hub}/.git")
-                                    .sub("roles: []\n", "roles:\n  - name: fixture_role\n    src: git+file://#{role}/.git\n    version: #{role_sha}\n"))
+  File.write(manifest, caller_manifest.sub("git+https://github.com/Get-Sybers/BalrogsGate.git", "git+file://#{hub}/.git")
+                                      .sub("roles: []\n", "roles:\n  - name: fixture_role\n    src: git+file://#{role}/.git\n    version: #{role_sha}\n"))
   installed = File.join(work, "installed")
   2.times do
     run!(galaxy_env, "ansible-galaxy", "collection", "install", "--offline", "-r", manifest, "-p", File.join(installed, "collections"), chdir: work)

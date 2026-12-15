@@ -52,13 +52,13 @@ end
   fail!("reusable-release.yml: #{job} must not get OIDC") if release.dig(job, "permissions", "id-token")
 end
 
-# Pinning: third-party actions by full SHA with a version comment; BalrogsGate by placeholder.
+# Pinning: third-party actions by full SHA with a version comment; BalrogsGate by release tag placeholder.
 files = Dir[File.join(ROOT, ".github/workflows/*.yml")] + Dir[File.join(ROOT, "templates/*.yml")]
 files.each do |file|
   File.readlines(file).each_with_index do |line, index|
     next unless (ref = line[/^\s*(?:-\s*)?uses:\s*(\S+)/, 1])
     ok = ref.start_with?("./.github/workflows/") ||
-         ref.match?(%r{\AGet-Sybers/BalrogsGate/\.github/workflows/reusable-[a-z0-9-]+\.yml@REPLACE_WITH_FULL_COMMIT_SHA\z}) ||
+         ref.match?(%r{\AGet-Sybers/BalrogsGate/\.github/workflows/reusable-[a-z0-9-]+\.yml@REPLACE_WITH_BALROGSGATE_VERSION\z}) ||
          (ref.match?(/@[0-9a-f]{40}\z/) && line.match?(/# v\d+\.\d+\.\d+\s*$/))
     fail!("#{file}:#{index + 1}: unpinned or unexpected uses: #{ref}") unless ok
   end

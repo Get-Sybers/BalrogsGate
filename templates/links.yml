@@ -12,7 +12,7 @@ permissions: {}
 
 jobs:
   links:
-    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-links.yml@REPLACE_WITH_FULL_COMMIT_SHA
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-links.yml@REPLACE_WITH_BALROGSGATE_VERSION
     permissions:
       contents: read
       issues: write # open / update the "Link checker report" issue
