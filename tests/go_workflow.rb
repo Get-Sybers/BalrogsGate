@@ -1,4 +1,8 @@
-# Go workflow toolchain, workspace, release ancestry and attestation safeguards.
+# Native Go gate (modules, toolchain, lint, test) and Go release ancestry and attestation safeguards.
+require "fileutils"
+require "json"
+require "open3"
+require "tmpdir"
 require "yaml"
 
 ROOT = File.expand_path("..", __dir__)
@@ -10,23 +14,58 @@ end
 def fail!(message) = raise(message)
 
 go_workflow = load_workflow(".github/workflows/reusable-go.yml")
-conform = go_workflow.dig("jobs", "conform")
-install_linter = conform.fetch("steps").find { |step| step["name"].to_s.start_with?("Install golangci-lint") }
-fail!("reusable-go.yml: tool installation must allow automatic Go toolchains") unless install_linter.dig("env", "GOTOOLCHAIN") == "auto"
+jobs = go_workflow.fetch("jobs")
+step = ->(job, name) { jobs.dig(job, "steps").find { |item| item["name"].to_s.start_with?(name) } || fail!("#{job}: missing step #{name}") }
 
-%w[conform standalone vuln].each do |job|
-  fail!("reusable-go.yml: #{job} must use the installed Go toolchain") unless go_workflow.dig("jobs", job, "env", "GOTOOLCHAIN") == "local"
-  setup = go_workflow.dig("jobs", job, "steps").find { |step| step["uses"].to_s.start_with?("actions/setup-go@") }
-  fail!("reusable-go.yml: #{job} must prefer go.work") unless
-    setup.dig("with", "go-version-file") == "${{ hashFiles('go.work') != '' && 'go.work' || 'go.mod' }}"
+# Native: the gate runs the Go toolchain itself; callers need no Makefile or go.work.
+text = File.read(File.join(ROOT, ".github/workflows/reusable-go.yml"))
+fail!("reusable-go.yml: the Go gate must not run make") if text.match?(/^\s*(run: |)make\b/) || text.include?("make conform")
+fail!("reusable-go.yml: the Go gate must not require go.work") if text.include?("hashFiles('go.work')")
+
+%w[lint test vuln].each do |job|
+  fail!("reusable-go.yml: #{job} must use the installed Go toolchain") unless jobs.dig(job, "env", "GOTOOLCHAIN") == "local"
+  fail!("reusable-go.yml: #{job} must build each module on its own") unless jobs.dig(job, "env", "GOWORK") == "off"
+  fail!("reusable-go.yml: #{job} must run in each module's directory") unless jobs.dig(job, "defaults", "run", "working-directory") == "${{ matrix.module }}"
+  fail!("reusable-go.yml: #{job} must run every discovered module") unless
+    jobs.dig(job, "strategy", "matrix", "module") == "${{ fromJSON(needs.modules.outputs.modules) }}"
+  setup = jobs.dig(job, "steps").find { |item| item["uses"].to_s.start_with?("actions/setup-go@") }
+  fail!("reusable-go.yml: #{job} must take Go from the module's go.mod") unless setup.dig("with", "go-version-file") == "${{ matrix.module }}/go.mod"
 end
+{ "lint" => "Install golangci-lint", "vuln" => "Install govulncheck" }.each do |job, name|
+  install = step.call(job, name)
+  fail!("reusable-go.yml: #{name} must allow automatic Go toolchains") unless install.dig("env", "GOTOOLCHAIN") == "auto"
+  fail!("reusable-go.yml: #{name} must use go install") unless install["run"].include?("go install ")
+end
+fail!("reusable-go.yml: golangci-lint must come from the caller pre-commit pin") unless
+  step.call("lint", "Install golangci-lint")["run"].include?('select(.repo == "https://github.com/golangci/golangci-lint")')
+{ "gofmt" => "gofmt -l", "go vet" => "go vet ./...", "go mod tidy" => "go mod tidy -diff",
+  "golangci-lint" => "golangci-lint run ./..." }.each do |name, command|
+  fail!("reusable-go.yml: lint must run #{command}") unless step.call("lint", name)["run"].include?(command)
+end
+fail!("reusable-go.yml: golangci-lint must verify its config") unless step.call("lint", "golangci-lint")["run"].include?("golangci-lint config verify")
+fail!("reusable-go.yml: tests must be uncached and shuffled") unless step.call("test", "Test")["run"] == "go test -count=1 -shuffle=on ./..."
+fail!("reusable-go.yml: test must cover every platform") unless jobs.dig("test", "strategy", "matrix", "os") == "${{ fromJSON(inputs.platforms) }}"
 
-standalone = go_workflow.dig("jobs", "standalone")
-fail!("reusable-go.yml: standalone must not disable go.work") if standalone.dig("env", "GOWORK") == "off"
-%w[Build Test].each do |name|
-  step = standalone.fetch("steps").find { |item| item["name"] == name }
-  fail!("reusable-go.yml: #{name} must enumerate workspace modules") unless step.dig("run").include?("go list -m -f '{{if .Main}}{{.Dir}}{{end}}'")
-  fail!("reusable-go.yml: #{name} must run each member independently") unless step.dig("run").include?("GOWORK=off go ")
+# Discovery: every tracked go.mod outside testdata/vendor, root included, safe names only.
+find = step.call("modules", "Every tracked go.mod")["run"]
+Dir.mktmpdir("go-modules-") do |dir|
+  run = lambda do |files|
+    FileUtils.rm_rf(dir)
+    FileUtils.mkdir_p(dir)
+    files.each do |path|
+      FileUtils.mkdir_p(File.join(dir, File.dirname(path)))
+      File.write(File.join(dir, path), "module example\n")
+    end
+    system("git", "init", "-q", dir, exception: true)
+    system("git", "-C", dir, "add", "-A", exception: true)
+    output = File.join(dir, ".output")
+    _, _, status = Open3.capture3({ "GITHUB_OUTPUT" => output }, "bash", "-e", "-o", "pipefail", "-c", find, chdir: dir)
+    status.success? ? JSON.parse(File.read(output)[/^modules=(.*)$/, 1]) : nil
+  end
+  found = run.call(%w[go.mod go/go.mod go/l1physical/go.mod pkg/testdata/go.mod vendor/x/go.mod third_party/y/go.mod])
+  fail!("module discovery found #{found.inspect}") unless found&.sort == %w[. go go/l1physical]
+  fail!("a repository without go.mod passed") unless run.call(%w[README.md]).nil?
+  fail!("an unsafe module directory was accepted") unless run.call(["bad dir/go.mod"]).nil?
 end
 
 go_release = load_workflow(".github/workflows/reusable-release-go.yml")

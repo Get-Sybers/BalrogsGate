@@ -1,7 +1,7 @@
 ---
-# BalrogsGate's own CI, built from its reusable planner: changes -> lint -> test ->
-# all_green. Reports and documentation need no checks; any workflow change runs
-# everything.
+# BalrogsGate's own CI, built from its reusable planner and docs tier:
+# changes, docs -> lint -> test -> all_green. Documentation runs only the docs
+# tier; any workflow change runs everything.
 name: CI
 
 on:
@@ -27,6 +27,11 @@ jobs:
         tests/*
         .github/scripts/*
         .github/ci-deployment/*
+
+  docs:
+    uses: ./.github/workflows/reusable-docs.yml
+    permissions:
+      contents: read
 
   lint:
     name: Lint
@@ -62,7 +67,7 @@ jobs:
 
   test:
     name: Test
-    needs: [changes, lint]
+    needs: [changes, lint, docs]
     if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -85,7 +90,7 @@ jobs:
   all_green:
     name: all_green
     if: ${{ always() }}
-    needs: [changes, lint, test]
+    needs: [changes, docs, lint, test]
     runs-on: ubuntu-24.04
     permissions: {}
     timeout-minutes: 2

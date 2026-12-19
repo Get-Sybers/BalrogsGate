@@ -1,9 +1,10 @@
 ---
 # CI for any other stack (Swift, PowerShell, Python...): `make conform`.
 #
-# Order: `changes` and `lint` run first; `conform` runs only after lint
-# passes and only when `changes` finds a file it depends on; `all_green` is the
-# one status check the ruleset requires (a deliberately skipped gate is green).
+# Order: `changes`, `lint` and `docs` run first; `conform` runs only after lint
+# and docs pass and only when `changes` finds a file it depends on; `all_green`
+# is the one status check the ruleset requires (a deliberately skipped gate is
+# green).
 # Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
 name: CI
 
@@ -38,8 +39,13 @@ jobs:
     with:
       must-have: "Makefile"
 
+  docs:
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-docs.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      contents: read
+
   conform:
-    needs: [changes, lint]
+    needs: [changes, lint, docs]
     if: needs.changes.outputs.run == 'true'
     uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-conform.yml@REPLACE_WITH_BALROGSGATE_VERSION
     permissions:
@@ -50,7 +56,7 @@ jobs:
   all_green:
     name: all_green
     if: ${{ always() }}
-    needs: [changes, lint, conform]
+    needs: [changes, lint, docs, conform]
     runs-on: ubuntu-24.04
     permissions: {}
     timeout-minutes: 2

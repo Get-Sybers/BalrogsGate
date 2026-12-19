@@ -1,0 +1,15 @@
+---
+# prek (https://prek.j178.dev) hooks for BalrogsGate's own documentation.
+# reusable-docs.yml reads the markdownlint-cli2 pin below when this repository
+# runs its own docs tier; workflows, scripts and the collection are checked by
+# .github/scripts/lint.sh.
+#
+# Install : uv tool install prek      (or: pipx install prek)
+# Run all : prek run --all-files
+minimum_pre_commit_version: "4.0.0"
+
+repos:
+  - repo: https://github.com/DavidAnson/markdownlint-cli2
+    rev: v0.23.3
+    hooks:
+      - id: markdownlint-cli2

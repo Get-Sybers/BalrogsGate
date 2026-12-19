@@ -1,9 +1,11 @@
 ---
-# CI for a Go module (handbook template 101-github-go).
+# CI for Go modules (handbook template 101-github-go). The Go gate finds every
+# go.mod and lints, builds and tests each natively; no Makefile is needed.
 #
-# Order: `changes` and `lint` run first; `go` runs only after lint
-# passes and only when `changes` finds a file it depends on; `all_green` is the
-# one status check the ruleset requires (a deliberately skipped gate is green).
+# Order: `changes`, `lint` and `docs` run first; `go` runs only after lint and
+# docs pass and only when `changes` finds a file it depends on; `all_green` is
+# the one status check the ruleset requires (a deliberately skipped gate is
+# green).
 # Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
 name: CI
 
@@ -54,13 +56,9 @@ jobs:
         go.sum
         */go.mod
         */go.sum
-        go.work
-        go.work.sum
-        Makefile
         .golangci.yml
         .pre-commit-config.yaml
         .goreleaser.yaml
-        scripts/*
         *testdata/*
 
   lint:
@@ -68,10 +66,15 @@ jobs:
     permissions:
       contents: read
     with:
-      must-have: "go.mod .golangci.yml Makefile scripts/structlint.sh"
+      must-have: ".golangci.yml"
+
+  docs:
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-docs.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      contents: read
 
   go:
-    needs: [changes, lint]
+    needs: [changes, lint, docs]
     if: needs.changes.outputs.run == 'true'
     uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-go.yml@REPLACE_WITH_BALROGSGATE_VERSION
     permissions:
@@ -83,7 +86,7 @@ jobs:
   all_green:
     name: all_green
     if: ${{ always() }}
-    needs: [changes, lint, go]
+    needs: [changes, lint, docs, go]
     runs-on: ubuntu-24.04
     permissions: {}
     timeout-minutes: 2

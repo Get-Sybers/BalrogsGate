@@ -223,7 +223,7 @@ begin
   base = commit(candidate, adapters.merge("src/base.go" => "base\n"))
   git(candidate, "update-ref", "refs/remotes/origin/main", base)
 
-  docs = merge_candidate(candidate, base, { "README.md" => "docs\n", "docs/new guide.txt" => "guide\n" })
+  docs = merge_candidate(candidate, base, { "README.md" => "docs\n", "docs/new guide.txt" => "guide\n", ".typos.toml" => "[default]\n" })
   plan(work, common.merge(docs), false, repeat: true)
   plan(work, common.merge(docs).merge("CI_PLAN_PATHS" => "docs/*"), true)
 

@@ -6,6 +6,8 @@
 # Third-party tools are installed from release archives verified against the
 # SHA-256 pinned here: the Actions allowlist admits only Get-Sybers, GitHub and
 # Marketplace-verified creators. Raise a version and its checksum together.
+# Go tools use `go install`, which verifies them against the Go checksum database.
+# Documentation (Markdown, links, spelling) is linted by reusable-docs.yml.
 name: Reusable | Lint
 
 on:
@@ -16,17 +18,25 @@ on:
         type: string
         default: ""
       skip-hooks:
-        description: Comma-separated prek hook ids to skip (for hooks a later tier runs)
+        description: Comma-separated prek hook ids to skip (for hooks a later tier runs; reusable-docs.yml runs markdownlint-cli2)
         type: string
-        default: no-commit-to-branch
+        default: no-commit-to-branch,markdownlint-cli2
       structure:
         description: Require the common mandatory files and a CHANGELOG [Unreleased] section
         type: boolean
         default: true
-      links:
-        description: Check repository-internal links offline with lychee
-        type: boolean
-        default: true
+      comment-budget:
+        description: Most comment lines a file may hold, as a percentage of its comment and code lines; 0 turns the check off
+        type: number
+        default: 40
+      comment-budget-total:
+        description: Most comment lines the repository may hold, as a percentage of its comment and code lines
+        type: number
+        default: 25
+      comment-budget-min-lines:
+        description: Comment and code lines a file needs before its own share is judged (it always counts towards the total)
+        type: number
+        default: 50
 
 permissions: {}
 
@@ -34,8 +44,7 @@ env:
   PREK_VERSION: "0.5.5"
   GITLEAKS_VERSION: "8.30.1"
   GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
-  LYCHEE_VERSION: "0.24.2"
-  LYCHEE_SHA256: "1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a"
+  SCC_VERSION: "3.7.0"
 
 defaults:
   run:
@@ -137,9 +146,9 @@ jobs:
           [[ -f .gitleaks.toml ]] && config=(--config .gitleaks.toml)
           gitleaks git --redact --no-banner --verbose "${config[@]}" .
 
-  links:
-    name: Links (offline)
-    if: inputs.links
+  comments:
+    name: Comments (budget)
+    if: inputs.comment-budget > 0
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -149,16 +158,59 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install lychee (checksum pinned)
-        working-directory: ${{ runner.temp }}
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - name: Install scc
+        # `go install` verifies the module against the Go checksum database.
+        env:
+          GOTOOLCHAIN: auto
+        run: go install "github.com/boyter/scc/v3@v$SCC_VERSION"
+      - name: Count comment and code lines
+        # scc honours .gitignore, .ignore and .sccignore; --no-min-gen skips
+        # generated ("do not edit") and minified files.
+        run: scc --by-file --format json --no-cocomo --no-min-gen . > "$RUNNER_TEMP/scc.json"
+      - name: Hold every file and the repository to the budget
+        env:
+          FILE_BUDGET: ${{ inputs.comment-budget }}
+          TOTAL_BUDGET: ${{ inputs.comment-budget-total }}
+          MIN_LINES: ${{ inputs.comment-budget-min-lines }}
         run: |
-          tarball="lychee-x86_64-unknown-linux-gnu.tar.gz"
-          curl -fsSLO "https://github.com/lycheeverse/lychee/releases/download/lychee-v$LYCHEE_VERSION/$tarball"
-          echo "$LYCHEE_SHA256  $tarball" | sha256sum -c -
-          tar xzf "$tarball" "${tarball%.tar.gz}/lychee"
-          sudo install "${tarball%.tar.gz}/lychee" /usr/local/bin/lychee
-      - name: Relative links and anchors
-        run: lychee --offline --include-fragments --no-progress .
+          set -euo pipefail
+          report="$RUNNER_TEMP/comment-budget.json"
+          # Prose and data formats have no comments to budget; counting them would dilute the total.
+          jq --argjson file_max "$FILE_BUDGET" --argjson min_lines "$MIN_LINES" '
+            def share: if .code + .comment == 0 then 0 else (1000 * .comment / (.code + .comment) | floor) / 10 end;
+            def over($max): 100 * .comment > $max * (.code + .comment);
+            [.[] | .Name as $language
+             | select($language | IN("Markdown", "AsciiDoc", "ReStructuredText", "Org", "Textile", "TeX",
+                                     "Plain Text", "License", "CSV", "JSON", "JSONL", "SVG") | not)
+             | .Files[] | {path: .Location, language: $language, code: .Code, comment: .Comment}
+             | . + {share: share}] as $files
+            | {files: ($files | length),
+               code: ($files | map(.code) | add // 0),
+               comment: ($files | map(.comment) | add // 0),
+               over: ($files | map(select(.code + .comment >= $min_lines and over($file_max))) | sort_by(-.share, .path))}
+            | . + {share: share}' "$RUNNER_TEMP/scc.json" > "$report"
+          # File names come from the change under test: escape them before they reach a workflow command.
+          jq -r --argjson file_max "$FILE_BUDGET" '
+            def property: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A") | gsub(":"; "%3A") | gsub(","; "%2C");
+            def data: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
+            .over[] | "::error file=\(.path | property)::\(.path | data) is \(.share)% comments (\(.comment) comment and \(.code) code lines); the budget is \($file_max)%"
+          ' "$report"
+          over="$(jq '.over | length' "$report")"
+          printf 'Comment budget: %s%% of %s files is comments (budget %s%%); %s file(s) over %s%%\n' \
+            "$(jq -r .share "$report")" "$(jq -r .files "$report")" "$TOTAL_BUDGET" "$over" "$FILE_BUDGET" \
+            | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          status=0
+          (( over == 0 )) || status=1
+          if jq -e --argjson total_max "$TOTAL_BUDGET" '100 * .comment > $total_max * (.code + .comment)' "$report" > /dev/null; then
+            echo "::error::the repository is $(jq -r .share "$report")% comments; the budget is ${TOTAL_BUDGET}%"
+            status=1
+          fi
+          exit "$status"
 
   pr-title:
     name: PR title

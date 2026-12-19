@@ -1,0 +1,136 @@
+---
+# The documentation tier, beside the lint tier: Markdown style at the caller's
+# markdownlint-cli2 pin, repository-internal links and anchors (lychee,
+# offline) and spelling (typos) over Markdown, reStructuredText and AsciiDoc.
+# Every job is fast, runs on every event, and reads its configuration from the
+# caller's files (.markdownlint-cli2.yaml, lychee.toml, _typos.toml).
+#
+# Third-party tools are installed from release archives verified against the
+# SHA-256 pinned here, or by prek from the caller's .pre-commit-config.yaml.
+# Raise a version and its checksum together.
+name: Reusable | Docs
+
+on:
+  workflow_call:
+    inputs:
+      markdown:
+        description: Lint Markdown with the markdownlint-cli2 hook pinned in .pre-commit-config.yaml
+        type: boolean
+        default: true
+      links:
+        description: Check repository-internal links and anchors offline with lychee
+        type: boolean
+        default: true
+      spelling:
+        description: Spell-check documentation with typos (reads _typos.toml, .typos.toml or typos.toml)
+        type: boolean
+        default: true
+
+permissions: {}
+
+env:
+  PREK_VERSION: "0.5.5"
+  LYCHEE_VERSION: "0.24.2"
+  LYCHEE_SHA256: "1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a"
+  TYPOS_VERSION: "1.53.0"
+  TYPOS_SHA256: "e9f7ad767336661a22b4977e929bdb8fef3d3d1ddb630e0cace651058e762681"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  markdown:
+    name: Markdown (markdownlint-cli2)
+    if: inputs.markdown
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require the markdownlint-cli2 hook in .pre-commit-config.yaml
+        run: |
+          rev="$(yq -r '.repos[] | select(.repo == "https://github.com/DavidAnson/markdownlint-cli2") | .rev' .pre-commit-config.yaml)"
+          if [[ ! "$rev" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::.pre-commit-config.yaml must pin markdownlint-cli2 to a vX.Y.Z rev (got '$rev')"
+            exit 1
+          fi
+      - name: Cache hook environments
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/prek
+          key: prek-docs-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
+          restore-keys: |
+            prek-docs-${{ runner.os }}-
+      - name: Install prek
+        run: |
+          cat > "$RUNNER_TEMP/prek-requirements.txt" <<EOF
+          prek==$PREK_VERSION \
+            --hash=sha256:50fbceb0f728b504023f6e6c9037ac0656436949d94f7a85bac5542e6c1a4a75 \
+            --hash=sha256:2f610927b95e84b28173a4c810892a7b5d5bb55bee792ddf97178fa97654633e \
+            --hash=sha256:120ef7d4b6bb58155e74827743c266e48501efb0e4c37ff726b14fe6e86a126b \
+            --hash=sha256:2f6c453a12c21757b23bbbc97415aef78527841ad3f9e61f52cb35cf012f93e5 \
+            --hash=sha256:73d509c0d9556171de2502bada4962be7a25871e7b23e782549074e1416dc850 \
+            --hash=sha256:76c867fdbd4e4f19e6b6b2988bd1e1407d1324170ebcf1428e4e34f8f0751a99 \
+            --hash=sha256:c69f60c2b3b4d481e38d0eab3b97ac05ec05d7648ae690925ae95ca9d22c7643 \
+            --hash=sha256:15bff9039349466ea9bf6b0c173b822ff08f8ae4cfbfdea782492e519c06d874 \
+            --hash=sha256:3db3191d2509830c75438e20956a47c2259867d18a4106064ed75088b968a0c6
+          EOF
+          python3 -m pip install --user --require-hashes \
+            -r "$RUNNER_TEMP/prek-requirements.txt"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Markdown style
+        run: prek run --all-files --show-diff-on-failure markdownlint-cli2
+
+  links:
+    name: Links (offline)
+    if: inputs.links
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install lychee (checksum pinned)
+        working-directory: ${{ runner.temp }}
+        run: |
+          tarball="lychee-x86_64-unknown-linux-gnu.tar.gz"
+          curl -fsSLO "https://github.com/lycheeverse/lychee/releases/download/lychee-v$LYCHEE_VERSION/$tarball"
+          echo "$LYCHEE_SHA256  $tarball" | sha256sum -c -
+          tar xzf "$tarball" "${tarball%.tar.gz}/lychee"
+          sudo install "${tarball%.tar.gz}/lychee" /usr/local/bin/lychee
+      - name: Relative links and anchors
+        run: lychee --offline --include-fragments --no-progress .
+
+  spelling:
+    name: Spelling (typos)
+    if: inputs.spelling
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install typos (checksum pinned)
+        working-directory: ${{ runner.temp }}
+        run: |
+          tarball="typos-v$TYPOS_VERSION-x86_64-unknown-linux-musl.tar.gz"
+          curl -fsSLO "https://github.com/crate-ci/typos/releases/download/v$TYPOS_VERSION/$tarball"
+          echo "$TYPOS_SHA256  $tarball" | sha256sum -c -
+          tar xzf "$tarball" ./typos
+          sudo install typos /usr/local/bin/typos
+      - name: Spelling in documentation
+        # --force-exclude applies the caller's [files] extend-exclude to these paths.
+        run: |
+          git ls-files -z -- '*.md' '*.markdown' '*.rst' '*.adoc' \
+            | xargs -0 -r typos --format brief --force-exclude --
