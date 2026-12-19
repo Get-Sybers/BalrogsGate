@@ -3,7 +3,9 @@
 # DX_DFIR's checks do: no Makefile or go.work is needed. Every go.mod tracked in
 # the repository is a module; each is linted in its own directory first, then
 # built and tested on every platform and checked with govulncheck.
-# Reads each go.mod, .golangci.yml and the golangci-lint pin in .pre-commit-config.yaml.
+# Reads each go.mod, .golangci.yml and the golangci-lint pin in
+# .pre-commit-config.yaml; the two configuration files sit under .github/ or at
+# the root (.github/ wins).
 name: Reusable | Go
 
 on:
@@ -91,7 +93,9 @@ jobs:
         env:
           GOTOOLCHAIN: auto
         run: |
-          rev="$(yq -r '.repos[] | select(.repo == "https://github.com/golangci/golangci-lint") | .rev' .pre-commit-config.yaml)"
+          config=.pre-commit-config.yaml
+          [[ -f .github/.pre-commit-config.yaml ]] && config=.github/.pre-commit-config.yaml
+          rev="$(yq -r '.repos[] | select(.repo == "https://github.com/golangci/golangci-lint") | .rev' "$config")"
           if [[ ! "$rev" =~ ^v2\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::.pre-commit-config.yaml must pin golangci-lint to a v2.x.y rev (got '$rev')"
             exit 1
@@ -110,9 +114,14 @@ jobs:
       - name: go mod tidy
         run: go mod tidy -diff
       - name: golangci-lint (.golangci.yml, config verified)
+        # At the root, golangci-lint finds .golangci.yml from the module directory itself.
         run: |
-          golangci-lint config verify
-          golangci-lint run ./...
+          config=()
+          for file in .golangci.yml .golangci.yaml .golangci.toml .golangci.json; do
+            if [[ -f "$GITHUB_WORKSPACE/.github/$file" ]]; then config=(--config "$GITHUB_WORKSPACE/.github/$file"); break; fi
+          done
+          golangci-lint config verify "${config[@]}"
+          golangci-lint run "${config[@]}" ./...
 
   test:
     name: Build and test (${{ matrix.module }}, ${{ matrix.os }})

@@ -58,7 +58,9 @@ jobs:
         env:
           CORE: ${{ inputs.ansible-core }}
         run: |
-          rev="$(yq -r '.repos[] | select(.repo == "https://github.com/ansible/ansible-lint") | .rev' .pre-commit-config.yaml)"
+          config=.pre-commit-config.yaml
+          [[ -f .github/.pre-commit-config.yaml ]] && config=.github/.pre-commit-config.yaml
+          rev="$(yq -r '.repos[] | select(.repo == "https://github.com/ansible/ansible-lint") | .rev' "$config")"
           if [[ ! "$rev" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::.pre-commit-config.yaml must pin ansible-lint to a semantic version (got '$rev')"
             exit 1

@@ -72,7 +72,10 @@ jobs:
             -r "$RUNNER_TEMP/prek-requirements.txt"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Raise pre-commit hook revisions
-        run: prek update --cooldown-days 7
+        run: |
+          config=.pre-commit-config.yaml
+          [[ -f .github/.pre-commit-config.yaml ]] && config=.github/.pre-commit-config.yaml
+          prek update --config "$config" --cooldown-days 7
       - name: Raise repository pins
         if: inputs.command != ''
         env:

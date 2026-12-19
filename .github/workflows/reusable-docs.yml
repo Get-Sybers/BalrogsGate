@@ -3,7 +3,8 @@
 # markdownlint-cli2 pin, repository-internal links and anchors (lychee,
 # offline) and spelling (typos) over Markdown, reStructuredText and AsciiDoc.
 # Every job is fast, runs on every event, and reads its configuration from the
-# caller's files (.markdownlint-cli2.yaml, lychee.toml, _typos.toml).
+# caller's files (.markdownlint-cli2.yaml, lychee.toml, _typos.toml), kept under
+# .github/ or at the root with the same name; .github/ wins.
 #
 # Third-party tools are installed from release archives verified against the
 # SHA-256 pinned here, or by prek from the caller's .pre-commit-config.yaml.
@@ -54,7 +55,10 @@ jobs:
           persist-credentials: false
       - name: Require the markdownlint-cli2 hook in .pre-commit-config.yaml
         run: |
-          rev="$(yq -r '.repos[] | select(.repo == "https://github.com/DavidAnson/markdownlint-cli2") | .rev' .pre-commit-config.yaml)"
+          config=.pre-commit-config.yaml
+          [[ -f .github/.pre-commit-config.yaml ]] && config=.github/.pre-commit-config.yaml
+          echo "PRE_COMMIT_CONFIG=$config" >> "$GITHUB_ENV"
+          rev="$(yq -r '.repos[] | select(.repo == "https://github.com/DavidAnson/markdownlint-cli2") | .rev' "$config")"
           if [[ ! "$rev" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::.pre-commit-config.yaml must pin markdownlint-cli2 to a vX.Y.Z rev (got '$rev')"
             exit 1
@@ -63,7 +67,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/prek
-          key: prek-docs-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
+          key: prek-docs-${{ runner.os }}-${{ hashFiles('.github/.pre-commit-config.yaml', '.pre-commit-config.yaml') }}
           restore-keys: |
             prek-docs-${{ runner.os }}-
       - name: Install prek
@@ -84,7 +88,7 @@ jobs:
             -r "$RUNNER_TEMP/prek-requirements.txt"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Markdown style
-        run: prek run --all-files --show-diff-on-failure markdownlint-cli2
+        run: prek run --config "$PRE_COMMIT_CONFIG" --all-files --show-diff-on-failure markdownlint-cli2
 
   links:
     name: Links (offline)
@@ -107,7 +111,10 @@ jobs:
           tar xzf "$tarball" "${tarball%.tar.gz}/lychee"
           sudo install "${tarball%.tar.gz}/lychee" /usr/local/bin/lychee
       - name: Relative links and anchors
-        run: lychee --offline --include-fragments --no-progress .
+        run: |
+          config=()
+          [[ -f .github/lychee.toml ]] && config=(--config .github/lychee.toml)
+          lychee --offline --include-fragments --no-progress "${config[@]}" .
 
   spelling:
     name: Spelling (typos)
@@ -130,7 +137,12 @@ jobs:
           tar xzf "$tarball" ./typos
           sudo install typos /usr/local/bin/typos
       - name: Spelling in documentation
+        # typos finds _typos.toml, .typos.toml or typos.toml at the root itself;
         # --force-exclude applies the caller's [files] extend-exclude to these paths.
         run: |
+          config=()
+          for file in .github/_typos.toml .github/.typos.toml .github/typos.toml; do
+            if [[ -f "$file" ]]; then config=(--config "$file"); break; fi
+          done
           git ls-files -z -- '*.md' '*.markdown' '*.rst' '*.adoc' \
-            | xargs -0 -r typos --format brief --force-exclude --
+            | xargs -0 -r typos --format brief --force-exclude "${config[@]}" --

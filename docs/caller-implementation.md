@@ -138,9 +138,23 @@ workflow references and the Ansible manifest together in one PR.
 
 ## Files in the calling repository
 
+Keep CI configuration in `.github/` or, as the handbook lays it out, at the
+root, under the same file name; when both exist, `.github/` wins. That covers
+`.pre-commit-config.yaml`, `.yamllint`, `.markdownlint-cli2.yaml`,
+`lychee.toml`, `.lycheeignore`, `.gitleaks.toml`, the typos file and
+`.golangci.yml`, plus any `must-have` file. Hooks that read a moved file need
+its path in `args` (for example
+`args: [--config, .github/.markdownlint-cli2.yaml]` on markdownlint-cli2, and
+`-c .github/.yamllint` on yamllint); run prek locally with
+`prek run --config .github/.pre-commit-config.yaml`. `.editorconfig`,
+`.gitattributes` and `.gitignore` stay at the root, where git and editors read
+them; `SECURITY.md` may sit at the root, in `.github/` or in `docs/`. lychee
+reads `.lycheeignore` from the working directory only, so with
+`.github/lychee.toml` put exclusions in its `exclude` list instead.
+
 | File | Source | Required for |
 | --- | --- | --- |
-| Mandatory files: `.pre-commit-config.yaml`, `.editorconfig`, `.gitattributes`, `.gitignore`, `.yamllint`, `.markdownlint-cli2.yaml`, `lychee.toml`, `.gitleaks.toml`, `.github/CODEOWNERS`, `.github/dependabot.yml`, `LICENSE`, `README.md`, `CHANGELOG.md` with `## [Unreleased]`, `SECURITY.md` | Handbook `repository/template/000-git` and `100-github` | `reusable-lint.yml` (the Structure job); `.pre-commit-config.yaml` must pin the `markdownlint-cli2` hook for `reusable-docs.yml` |
+| Mandatory files: `.pre-commit-config.yaml`, `.editorconfig`, `.gitattributes`, `.gitignore`, `.yamllint`, `.markdownlint-cli2.yaml`, `lychee.toml`, `.gitleaks.toml`, `.github/CODEOWNERS`, `.github/dependabot.yml`, `LICENSE`, `README.md`, `CHANGELOG.md` with `## [Unreleased]`, `SECURITY.md` (any of these may sit under `.github/` as described above) | Handbook `repository/template/000-git` and `100-github` | `reusable-lint.yml` (the Structure job); `.pre-commit-config.yaml` must pin the `markdownlint-cli2` hook for `reusable-docs.yml` |
 | Optional: `_typos.toml` (or `.typos.toml`, `typos.toml`) | The repository | `reusable-docs.yml` spelling: accepted words, `[files] extend-exclude` |
 | Optional: `.sccignore` | The repository | `reusable-lint.yml` comment budget: files exempted, one per line, each with a comment saying why |
 | Stack files: for Go, each module's `go.mod` and `.golangci.yml` (with golangci-lint pinned in `.pre-commit-config.yaml`); for shell and other stacks, a `Makefile` with `conform` | Handbook stack template | The technology gate |

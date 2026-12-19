@@ -1,6 +1,7 @@
 ---
 # markdownlint-cli2 — https://github.com/DavidAnson/markdownlint-cli2
-# Read by the pre-commit hook and by CI (same tool, same file).
+# Read by the pre-commit hook and by CI (same tool, same file), through
+# the hook's --config .github/.markdownlint-cli2.yaml.
 config:
   default: true
   # Headings
