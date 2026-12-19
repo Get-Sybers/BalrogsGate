@@ -2,9 +2,10 @@
 # CI/CD for a container image (handbook template 104-github-container).
 # Pull requests build and scan; main, tags and the weekly rebuild also publish.
 #
-# Order: `changes` and `lint` run first; `image` runs only after lint
-# passes and only when `changes` finds a file it depends on; `all_green` is the
-# one status check the ruleset requires (a deliberately skipped gate is green).
+# Order: `changes`, `lint` and `docs` run first; `image` runs only after lint
+# and docs pass and only when `changes` finds a file it depends on; `all_green`
+# is the one status check the ruleset requires (a deliberately skipped gate is
+# green).
 # Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
 name: CI
 
@@ -42,8 +43,13 @@ jobs:
     with:
       must-have: "docker-bake.hcl .hadolint.yaml .dockerignore"
 
+  docs:
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-docs.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      contents: read
+
   image:
-    needs: [changes, lint]
+    needs: [changes, lint, docs]
     if: needs.changes.outputs.run == 'true'
     uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-container.yml@REPLACE_WITH_BALROGSGATE_VERSION
     permissions:
@@ -61,7 +67,7 @@ jobs:
   all_green:
     name: all_green
     if: ${{ always() }}
-    needs: [changes, lint, image]
+    needs: [changes, lint, docs, image]
     runs-on: ubuntu-24.04
     permissions: {}
     timeout-minutes: 2

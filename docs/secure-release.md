@@ -9,7 +9,7 @@ adapters `lint.sh`, `test.sh`, `build.sh` and `deploy.sh`. Use the same `staging
 ## How callers consume CI
 
 | Caller | Distribution | Trust boundary |
-|---|---|---|
+| --- | --- | --- |
 | Private and public | Thin caller uses `Get-Sybers/BalrogsGate/.github/workflows/<file>@vX.Y.Z`. No access setting or token is needed because BalrogsGate is public. | Pin an exact, immutable release and review version bumps. BalrogsGate holds no secrets; its workflow definitions and logs are public. |
 
 Copy the matching `templates/ci-*.yml` and, where needed, `release.yml`,
@@ -61,7 +61,7 @@ release for fixes.
 ## Configure before enabling release
 
 | Control | `staging` | `production` |
-|---|---|---|
+| --- | --- | --- |
 | Allowed deployment refs | Explicit selected **tag** policy `v*` | Same selected tag policy |
 | Approval | Automated smoke tests | Independent approval; prevent self-review and administrator bypass where supported |
 | Deployment identity | Staging-only, short-lived OIDC role | Separate production role; bind to the expected repository ID, environment, release refs and workflow identity where the provider supports those claims |

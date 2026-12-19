@@ -11,7 +11,7 @@ says which workflows need credentials. Use it with the
 use BalrogsGate.**
 
 | Need | Credential | Where it is configured |
-|---|---|---|
+| --- | --- | --- |
 | Any caller, private or public, calls BalrogsGate's reusable workflows | None. BalrogsGate is public, so callers reference an exact release tag. | Not applicable |
 | Lint, technology gates, nightly links, Go releases, container publishing | The automatic `GITHUB_TOKEN`, scoped by each job's `permissions` | No credential to configure; private Go releases and container publishing have an attestation plan prerequisite (see [Environments](#environments-only-for-repositories-using-releaseyml)) |
 | `update.yml`: a weekly pin-raise PR that triggers CI | A **GitHub App** with a short-lived token. A PR opened with `GITHUB_TOKEN` does not run CI. | `BOT_APP_ID` and `BOT_APP_PRIVATE_KEY` repository secrets |
@@ -42,7 +42,7 @@ Configure these in the caller repository's **Settings**. "Private" and
 ### Actions → General
 
 | Setting | Value | Private | Public |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Actions permissions | **Allow Get-Sybers, and select non-Get-Sybers, actions and reusable workflows**, with **Allow actions created by GitHub** enabled. Under specified actions, list: `docker/setup-buildx-action@*, docker/setup-qemu-action@*, docker/login-action@*, docker/metadata-action@*, docker/build-push-action@*, ossf/scorecard-action@*`. Omit Docker for non-container repositories and Scorecard for private ones. | ✓ | ✓ |
 | Require actions to be pinned to a full-length commit SHA | Enabled. Action pins stay SHA-based; [this setting still permits reusable workflow tags](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#allowing-select-actions-and-reusable-workflows-to-run). | ✓ | ✓ |
 | Workflow permissions | **Read repository contents and packages permissions**. Each job requests anything more itself. | ✓ | ✓ |
@@ -58,7 +58,7 @@ Apply both with `scripts/apply-rulesets.sh` from the
 or import them through the UI.
 
 | Ruleset | Target | Rules |
-|---|---|---|
+| --- | --- | --- |
 | `main` | `~DEFAULT_BRANCH`, no bypass actors | Pull request with 1 code-owner approval; dismiss stale reviews; last push approved; threads resolved; squash only. Required status check **`all_green`** from GitHub Actions (integration 15368), strict. Signed commits, linear history, no deletion, no force-push. |
 | `tags` | `refs/tags/v*` | No update and no deletion. If releases are cut by pushing a tag, also restrict creation to the maintainer. |
 
@@ -69,7 +69,7 @@ CI template also runs on `merge_group`.
 ### Environments (only for repositories using `release.yml`)
 
 | Setting | `staging` | `production` |
-|---|---|---|
+| --- | --- | --- |
 | Deployment branches and tags | **Selected branches and tags**: tag rule `v*` | Same |
 | Required reviewers | Not needed | Independent reviewer, with **Prevent self-review** |
 | Allow administrators to bypass | Off | Off |
@@ -96,7 +96,7 @@ therefore cannot use these publishing workflows unchanged.
 ### Secrets and variables
 
 | Name | Scope | Used by | Notes |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `BOT_APP_ID` | Repository secret | `update.yml` | GitHub App ID |
 | `BOT_APP_PRIVATE_KEY` | Repository secret | `update.yml` | Install the App only on repositories that use it, with **Contents: write** and **Pull requests: write**. Rotate the key yearly and delete old keys. |
 | Cloud identifiers | `staging` / `production` environment variables | `release.yml` deploy script | Non-secret |
@@ -139,8 +139,10 @@ workflow references and the Ansible manifest together in one PR.
 ## Files in the calling repository
 
 | File | Source | Required for |
-|---|---|---|
-| Mandatory files: `.pre-commit-config.yaml`, `.editorconfig`, `.gitattributes`, `.gitignore`, `.yamllint`, `.markdownlint-cli2.yaml`, `lychee.toml`, `.gitleaks.toml`, `.github/CODEOWNERS`, `.github/dependabot.yml`, `LICENSE`, `README.md`, `CHANGELOG.md` with `## [Unreleased]`, `SECURITY.md` | Handbook `repository/template/000-git` and `100-github` | `reusable-lint.yml` (the Structure job) |
+| --- | --- | --- |
+| Mandatory files: `.pre-commit-config.yaml`, `.editorconfig`, `.gitattributes`, `.gitignore`, `.yamllint`, `.markdownlint-cli2.yaml`, `lychee.toml`, `.gitleaks.toml`, `.github/CODEOWNERS`, `.github/dependabot.yml`, `LICENSE`, `README.md`, `CHANGELOG.md` with `## [Unreleased]`, `SECURITY.md` | Handbook `repository/template/000-git` and `100-github` | `reusable-lint.yml` (the Structure job); `.pre-commit-config.yaml` must pin the `markdownlint-cli2` hook for `reusable-docs.yml` |
+| Optional: `_typos.toml` (or `.typos.toml`, `typos.toml`) | The repository | `reusable-docs.yml` spelling: accepted words, `[files] extend-exclude` |
+| Optional: `.sccignore` | The repository | `reusable-lint.yml` comment budget: files exempted, one per line, each with a comment saying why |
 | Stack files: for example `go.mod`, `.golangci.yml`, `Makefile` with `conform` | Handbook stack template | The technology gate |
 | `.github/workflows/ci.yml` | `templates/ci-<stack>.yml` | Every repository |
 | `.github/workflows/links.yml`, `update.yml` | `templates/` | Recommended for private and public callers |
@@ -158,7 +160,7 @@ The collection is not vendored. Each caller keeps a two-file manifest in
 `.github/ci-deployment/`, copied from `templates/ci-deployment/`:
 
 | File | Contents |
-|---|---|
+| --- | --- |
 | `requirements.txt` | Exact pip pins for the Ansible runtime (`ansible-core` and its dependencies) |
 | `requirements.yml` | The `get_sybers.ci_deployment` collection, plus any other collections or roles, pulled from GitHub |
 
@@ -230,9 +232,9 @@ its sole output is the `run=true|false` decision.
 
 ## Verification checklist
 
-1. Open a documentation-only PR. Expected: lint passes, the technology gate is
+1. Open a documentation-only PR. Expected: lint and docs pass, the technology gate is
    skipped and `all_green` passes.
-2. Open a code PR. Expected: the gate starts only after lint passes.
+2. Open a code PR. Expected: the gate starts only after lint and docs pass.
 3. Open a PR that fails lint. Expected: the gate never starts and `all_green`
    fails.
 4. In a public repository, open a fork PR. Expected: it waits for approval and

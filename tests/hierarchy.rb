@@ -5,13 +5,14 @@ require "open3"
 require "yaml"
 
 ROOT = File.expand_path("..", __dir__)
-TIER_ONE = %w[changes lint].freeze
+TIER_ONE = %w[changes lint docs].freeze
 
 def load(path) = YAML.safe_load_file(File.join(ROOT, path))
 def needs(job) = Array(job["needs"])
 def fail!(message) = raise(message)
+def waits_for?(jobs, job, tier) = needs(job).include?(tier) || needs(job).any? { |n| needs(jobs[n] || {}).include?(tier) }
 
-# Callers: changes and lint first, technology gate after both, all_green last.
+# Callers: changes, lint and docs first, technology gate after lint and docs, all_green last.
 callers = Dir[File.join(ROOT, "templates/ci-*.yml")].map { |p| p.delete_prefix("#{ROOT}/") }
 fail!("no CI templates") if callers.empty?
 (callers + [".github/workflows/ci.yml"]).each do |path|
@@ -22,11 +23,15 @@ fail!("no CI templates") if callers.empty?
   others = jobs.keys - ["all_green"]
   fail!("#{path}: all_green must need #{others}") unless needs(gate).sort == others.sort
   fail!("#{path}: changes must not wait for another job") unless needs(jobs.fetch("changes")).empty?
+  # Documentation is linted on every event, so the docs tier is never planned away.
+  docs = jobs.fetch("docs") { fail!("#{path}: no docs job") }
+  fail!("#{path}: docs must not wait for another job") unless needs(docs).empty? && docs["if"].nil?
+  fail!("#{path}: docs must call reusable-docs.yml") unless docs["uses"].to_s.match?(%r{(\A\./|/)\.github/workflows/reusable-docs\.yml(@|\z)})
   later = others - TIER_ONE
   fail!("#{path}: no gate after lint") if later.empty?
   later.each do |name|
     job = jobs.fetch(name)
-    fail!("#{path}: #{name} must wait for lint") unless needs(job).include?("lint") || needs(job).any? { |n| needs(jobs[n] || {}).include?("lint") }
+    %w[lint docs].each { |tier| fail!("#{path}: #{name} must wait for #{tier}") unless waits_for?(jobs, job, tier) }
     fail!("#{path}: #{name} must be planned by changes") unless job["if"].to_s.include?("needs.changes.outputs.run == 'true'")
   end
 end

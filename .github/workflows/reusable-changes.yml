@@ -182,6 +182,7 @@ jobs:
             case "$1" in
               *.md | *.markdown | *.rst | *.adoc | docs/* | doc/* | LICENSE | LICENSE.* | COPYING | COPYING.* \
                 | AUTHORS | MAINTAINERS | NOTICE | .lycheeignore | lychee.toml | .markdownlint-cli2.yaml \
+                | _typos.toml | .typos.toml | typos.toml \
                 | .github/CODEOWNERS | .github/ISSUE_TEMPLATE/*) return 0 ;;
             esac
             return 1

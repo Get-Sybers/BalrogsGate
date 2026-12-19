@@ -49,7 +49,7 @@ Dir.mktmpdir("ci-changes-") do |dir|
     plan(true) # No base commit: run everything.
     %w[schedule workflow_dispatch merge_group].each { |event| plan(true, event: event) }
 
-    commit({ "README.md" => "docs\n", "docs/guide.txt" => "guide\n", "LICENSE" => "MIT\n" })
+    commit({ "README.md" => "docs\n", "docs/guide.txt" => "guide\n", "LICENSE" => "MIT\n", "_typos.toml" => "[default]\n" })
     plan(false) # Documentation only: skip the gate by default.
     plan(false, paths: "*.go\ngo.mod")
     plan(true, paths: CONTAINER_PATHS)
