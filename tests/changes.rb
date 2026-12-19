@@ -49,7 +49,8 @@ Dir.mktmpdir("ci-changes-") do |dir|
     plan(true) # No base commit: run everything.
     %w[schedule workflow_dispatch merge_group].each { |event| plan(true, event: event) }
 
-    commit({ "README.md" => "docs\n", "docs/guide.txt" => "guide\n", "LICENSE" => "MIT\n", "_typos.toml" => "[default]\n" })
+    commit({ "README.md" => "docs\n", "docs/guide.txt" => "guide\n", "LICENSE" => "MIT\n", "_typos.toml" => "[default]\n",
+             ".github/lychee.toml" => "offline = true\n", ".github/.markdownlint-cli2.yaml" => "---\n" })
     plan(false) # Documentation only: skip the gate by default.
     plan(false, paths: "*.go\ngo.mod")
     plan(true, paths: CONTAINER_PATHS)
@@ -58,6 +59,9 @@ Dir.mktmpdir("ci-changes-") do |dir|
     plan(true)
     plan(true, paths: "  *.go  \n\ngo.mod\n") # `*` crosses `/`; whitespace is trimmed.
     plan(false, paths: "bin/*\n*.sh")
+
+    commit({ ".github/.pre-commit-config.yaml" => "repos: []\n" })
+    plan(true) # Lint configuration under .github/ is not documentation.
 
     commit({ "tools/report.py" => "print()\n" })
     plan(true) # Not documentation.

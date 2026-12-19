@@ -49,12 +49,12 @@ pin = names.index("Require the markdownlint-cli2 hook in .pre-commit-config.yaml
 install = names.index("Install prek")
 fail!("reusable-docs.yml: check the markdownlint-cli2 pin before installing prek") unless pin && install && pin < install
 fail!("reusable-docs.yml: run only the markdownlint-cli2 hook") unless
-  step(markdown, "Markdown style")["run"] == "prek run --all-files --show-diff-on-failure markdownlint-cli2"
+  step(markdown, "Markdown style")["run"] == 'prek run --config "$PRE_COMMIT_CONFIG" --all-files --show-diff-on-failure markdownlint-cli2'
 check = step(markdown, "Require the markdownlint-cli2 hook in .pre-commit-config.yaml")["run"]
 Dir.mktmpdir("docs-pin-") do |dir|
   pinned = lambda do |config|
     File.write(File.join(dir, ".pre-commit-config.yaml"), config)
-    Open3.capture3("bash", "-e", "-o", "pipefail", "-c", check, chdir: dir).last.success?
+    Open3.capture3({ "GITHUB_ENV" => File::NULL }, "bash", "-e", "-o", "pipefail", "-c", check, chdir: dir).last.success?
   end
   hook = ->(rev) { "repos:\n  - repo: https://github.com/DavidAnson/markdownlint-cli2\n    rev: #{rev}\n    hooks:\n      - id: markdownlint-cli2\n" }
   fail!("markdownlint-cli2 pin rejected") unless pinned.call(hook.call("v0.23.3"))
@@ -65,7 +65,7 @@ end
 
 # Links: offline, with anchors.
 fail!("reusable-docs.yml: links must stay offline") unless
-  step(jobs.fetch("links"), "Relative links and anchors")["run"] == "lychee --offline --include-fragments --no-progress ."
+  step(jobs.fetch("links"), "Relative links and anchors")["run"].include?('lychee --offline --include-fragments --no-progress "${config[@]}" .')
 
 # Spelling: the archive is verified before install, and only documentation is read.
 spelling = jobs.fetch("spelling")

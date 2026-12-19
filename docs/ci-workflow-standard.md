@@ -117,7 +117,9 @@ code, moving design notes into `docs/`, or splitting the file.
   out with `persist-credentials: false`. Only publishing and deployment jobs
   get write scopes or OIDC.
 - Linter versions come from the repository's `.pre-commit-config.yaml`; BalrogsGate
-  pins only the runner-side tools. The docs tier runs the caller's
+  pins only the runner-side tools. Callers keep that file and every other tool
+  configuration in `.github/` or at the root (`.github/` wins); see
+  [Files in the calling repository](caller-implementation.md#files-in-the-calling-repository). The docs tier runs the caller's
   `markdownlint-cli2` hook, so the lint tier skips it by default
   (`skip-hooks: no-commit-to-branch,markdownlint-cli2`); a caller that sets
   `skip-hooks` keeps `markdownlint-cli2` in its list.

@@ -45,7 +45,9 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           code=0
-          lychee --no-progress --cache --max-cache-age 1d --format markdown --output lychee-report.md . || code=$?
+          config=()
+          [[ -f .github/lychee.toml ]] && config=(--config .github/lychee.toml)
+          lychee --no-progress --cache --max-cache-age 1d --format markdown --output lychee-report.md "${config[@]}" . || code=$?
           echo "exit_code=$code" >> "$GITHUB_OUTPUT"
           [[ "$code" -eq 0 || "$code" -eq 2 ]]
       - name: Open or update the report issue

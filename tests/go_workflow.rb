@@ -39,10 +39,10 @@ end
 fail!("reusable-go.yml: golangci-lint must come from the caller pre-commit pin") unless
   step.call("lint", "Install golangci-lint")["run"].include?('select(.repo == "https://github.com/golangci/golangci-lint")')
 { "gofmt" => "gofmt -l", "go vet" => "go vet ./...", "go mod tidy" => "go mod tidy -diff",
-  "golangci-lint" => "golangci-lint run ./..." }.each do |name, command|
+  "golangci-lint" => 'golangci-lint run "${config[@]}" ./...' }.each do |name, command|
   fail!("reusable-go.yml: lint must run #{command}") unless step.call("lint", name)["run"].include?(command)
 end
-fail!("reusable-go.yml: golangci-lint must verify its config") unless step.call("lint", "golangci-lint")["run"].include?("golangci-lint config verify")
+fail!("reusable-go.yml: golangci-lint must verify its config") unless step.call("lint", "golangci-lint")["run"].include?('golangci-lint config verify "${config[@]}"')
 fail!("reusable-go.yml: tests must be uncached and shuffled") unless step.call("test", "Test")["run"] == "go test -count=1 -shuffle=on ./..."
 fail!("reusable-go.yml: test must cover every platform") unless jobs.dig("test", "strategy", "matrix", "os") == "${{ fromJSON(inputs.platforms) }}"
 

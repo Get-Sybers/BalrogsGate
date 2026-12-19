@@ -5,7 +5,7 @@
 # .github/scripts/lint.sh.
 #
 # Install : uv tool install prek      (or: pipx install prek)
-# Run all : prek run --all-files
+# Run all : prek run --config .github/.pre-commit-config.yaml --all-files
 minimum_pre_commit_version: "4.0.0"
 
 repos:
@@ -13,3 +13,4 @@ repos:
     rev: v0.23.3
     hooks:
       - id: markdownlint-cli2
+        args: [--config, .github/.markdownlint-cli2.yaml]

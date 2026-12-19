@@ -8,13 +8,15 @@
 # Marketplace-verified creators. Raise a version and its checksum together.
 # Go tools use `go install`, which verifies them against the Go checksum database.
 # Documentation (Markdown, links, spelling) is linted by reusable-docs.yml.
+# A caller keeps each tool's configuration under .github/ or, as the handbook
+# lays it out, at the root, with the same file name; .github/ wins.
 name: Reusable | Lint
 
 on:
   workflow_call:
     inputs:
       must-have:
-        description: Space-separated files required in addition to the common set
+        description: Space-separated files required in addition to the common set (each may also sit under .github/)
         type: string
         default: ""
       skip-hooks:
@@ -69,11 +71,20 @@ jobs:
         run: |
           missing=0
           read -r -a extra <<< "$EXTRA"
-          for f in .pre-commit-config.yaml .editorconfig .gitattributes .gitignore .yamllint \
-                   .markdownlint-cli2.yaml lychee.toml .gitleaks.toml .github/CODEOWNERS \
-                   .github/dependabot.yml LICENSE README.md CHANGELOG.md SECURITY.md "${extra[@]}"; do
+          # git and editors read these only at the root; GitHub reads these only in .github/.
+          for f in .editorconfig .gitattributes .gitignore LICENSE README.md CHANGELOG.md \
+                   .github/CODEOWNERS .github/dependabot.yml; do
             if [[ ! -e "$f" ]]; then echo "::error::missing must-have file: $f"; missing=1; fi
           done
+          # Tool configuration sits under .github/ or at the root.
+          for f in .pre-commit-config.yaml .yamllint .markdownlint-cli2.yaml lychee.toml .gitleaks.toml "${extra[@]}"; do
+            if [[ ! -e "$f" && ! -e ".github/$f" ]]; then echo "::error::missing must-have file: .github/$f (or $f)"; missing=1; fi
+          done
+          # GitHub shows a security policy from the root, .github/ or docs/.
+          if [[ ! -e SECURITY.md && ! -e .github/SECURITY.md && ! -e docs/SECURITY.md ]]; then
+            echo "::error::missing must-have file: SECURITY.md (root, .github/ or docs/)"
+            missing=1
+          fi
           if [[ -f CHANGELOG.md ]] && ! grep -q '^## \[Unreleased\]' CHANGELOG.md; then
             echo "::error::CHANGELOG.md has no ## [Unreleased] section"
             missing=1
@@ -95,7 +106,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/prek
-          key: prek-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
+          key: prek-${{ runner.os }}-${{ hashFiles('.github/.pre-commit-config.yaml', '.pre-commit-config.yaml') }}
           restore-keys: |
             prek-${{ runner.os }}-
       - name: Install prek
@@ -118,7 +129,10 @@ jobs:
       - name: Every hook over every file
         env:
           SKIP: ${{ inputs.skip-hooks }}
-        run: prek run --all-files --show-diff-on-failure
+        run: |
+          config=.pre-commit-config.yaml
+          [[ -f .github/.pre-commit-config.yaml ]] && config=.github/.pre-commit-config.yaml
+          prek run --config "$config" --all-files --show-diff-on-failure
 
   secrets:
     name: Secrets (gitleaks history)
@@ -143,7 +157,9 @@ jobs:
       - name: Scan every commit
         run: |
           config=()
-          [[ -f .gitleaks.toml ]] && config=(--config .gitleaks.toml)
+          for file in .github/.gitleaks.toml .gitleaks.toml; do
+            if [[ -f "$file" ]]; then config=(--config "$file"); break; fi
+          done
           gitleaks git --redact --no-banner --verbose "${config[@]}" .
 
   comments:

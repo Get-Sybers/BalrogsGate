@@ -5,4 +5,5 @@ change_plan_replacement_character: "\uFFFD"
 change_plan_pattern_end: ')\Z'
 change_plan_doc_file: >-
   (?sx)^(.*\.(md|markdown|rst|adoc)|docs/.*|doc/.*|LICENSE(\..*)?|COPYING(\..*)?|AUTHORS|MAINTAINERS|NOTICE|
-  \.lycheeignore|lychee\.toml|\.markdownlint-cli2\.yaml|_typos\.toml|\.typos\.toml|typos\.toml|\.github/(CODEOWNERS|ISSUE_TEMPLATE/.*))\Z
+  (\.github/)?(\.lycheeignore|lychee\.toml|\.markdownlint-cli2\.yaml|_typos\.toml|\.typos\.toml|typos\.toml)|
+  \.github/(CODEOWNERS|ISSUE_TEMPLATE/.*))\Z
