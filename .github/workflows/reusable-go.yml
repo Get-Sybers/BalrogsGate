@@ -1,18 +1,20 @@
 ---
-# Go technology gate (handbook §3.2). `make conform` comes first; the
-# workspace-member build/test matrix and govulncheck run only once it passes.
-# Reads go.mod, .golangci.yml, Makefile and .pre-commit-config.yaml.
+# Go technology gate (handbook §3.2), run natively with the Go toolchain as
+# DX_DFIR's checks do: no Makefile or go.work is needed. Every go.mod tracked in
+# the repository is a module; each is linted in its own directory first, then
+# built and tested on every platform and checked with govulncheck.
+# Reads each go.mod, .golangci.yml and the golangci-lint pin in .pre-commit-config.yaml.
 name: Reusable | Go
 
 on:
   workflow_call:
     inputs:
       platforms:
-        description: JSON list of runners for the root module and each go.work member
+        description: JSON list of runners every module is built and tested on
         type: string
         default: '["ubuntu-24.04", "ubuntu-24.04-arm"]'
       vuln:
-        description: Run govulncheck (make vuln)
+        description: Run govulncheck on every module
         type: boolean
         default: true
 
@@ -23,14 +25,56 @@ defaults:
     shell: bash
 
 jobs:
-  conform:
-    name: make conform
+  modules:
+    name: Find Go modules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      modules: ${{ steps.find.outputs.modules }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Every tracked go.mod outside testdata, vendor and third_party
+        id: find
+        run: |
+          set -euo pipefail
+          modules="$(git ls-files -z -- ':(glob)**/go.mod' | jq -R -s -c '
+            split("\u0000") | map(select(length > 0)
+              | select(test("(^|/)(testdata|vendor|third_party|node_modules)/") | not)
+              | split("/")[:-1] | join("/") | if . == "" then "." else . end)')"
+          if [[ "$modules" == "[]" ]]; then
+            echo "::error::No go.mod is tracked in this repository"
+            exit 1
+          fi
+          # Module directories become matrix values and working directories.
+          if ! jq -e 'all(.[]; test("^[A-Za-z0-9._/-]+$"))' <<< "$modules" > /dev/null; then
+            echo "::error::Go module directories must use only letters, digits, '.', '_', '-' and '/'"
+            exit 1
+          fi
+          echo "modules=$modules" >> "$GITHUB_OUTPUT"
+          jq -r '"Go modules: " + join(", ")' <<< "$modules" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+
+  lint:
+    name: Lint (${{ matrix.module }})
+    needs: modules
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        module: ${{ fromJSON(needs.modules.outputs.modules) }}
     env:
       GOTOOLCHAIN: local
+      GOWORK: "off"
+    defaults:
+      run:
+        working-directory: ${{ matrix.module }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -39,9 +83,11 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: ${{ hashFiles('go.work') != '' && 'go.work' || 'go.mod' }}
+          go-version-file: ${{ matrix.module }}/go.mod
+          cache: false
       - name: Install golangci-lint at the .pre-commit-config.yaml pin
         # `go install` verifies the module against the Go checksum database.
+        working-directory: .
         env:
           GOTOOLCHAIN: auto
         run: |
@@ -51,12 +97,26 @@ jobs:
             exit 1
           fi
           go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$rev"
-      - name: Gate
-        run: make conform
+      - name: gofmt
+        run: |
+          unformatted="$(git ls-files -z -- '*.go' ':(exclude,glob)**/testdata/**' ':(exclude,glob)**/vendor/**' | xargs -0 -r gofmt -l)"
+          if [[ -n "$unformatted" ]]; then
+            echo "::error::gofmt needed (run: gofmt -w on these files)"
+            printf '%s\n' "$unformatted"
+            exit 1
+          fi
+      - name: go vet
+        run: go vet ./...
+      - name: go mod tidy
+        run: go mod tidy -diff
+      - name: golangci-lint (.golangci.yml, config verified)
+        run: |
+          golangci-lint config verify
+          golangci-lint run ./...
 
-  standalone:
-    name: Build and test (${{ matrix.os }})
-    needs: conform
+  test:
+    name: Build and test (${{ matrix.module }}, ${{ matrix.os }})
+    needs: [modules, lint]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     permissions:
@@ -64,9 +124,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        module: ${{ fromJSON(needs.modules.outputs.modules) }}
         os: ${{ fromJSON(inputs.platforms) }}
     env:
       GOTOOLCHAIN: local
+      GOWORK: "off"
+    defaults:
+      run:
+        working-directory: ${{ matrix.module }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -75,40 +140,31 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: ${{ hashFiles('go.work') != '' && 'go.work' || 'go.mod' }}
+          go-version-file: ${{ matrix.module }}/go.mod
+          cache: false
       - name: Build
-        run: |
-          modules="$(go list -m -f '{{if .Main}}{{.Dir}}{{end}}' | sed '/^$/d')"
-          if [[ -z "$modules" ]]; then
-            echo "::error::No Go modules found in the repository or workspace"
-            exit 1
-          fi
-          while IFS= read -r module_dir; do
-            echo "Building $module_dir"
-            (cd "$module_dir" && GOWORK=off go build ./...)
-          done <<< "$modules"
+        run: go build ./...
       - name: Test
-        run: |
-          modules="$(go list -m -f '{{if .Main}}{{.Dir}}{{end}}' | sed '/^$/d')"
-          if [[ -z "$modules" ]]; then
-            echo "::error::No Go modules found in the repository or workspace"
-            exit 1
-          fi
-          while IFS= read -r module_dir; do
-            echo "Testing $module_dir"
-            (cd "$module_dir" && GOWORK=off go test -count=1 -shuffle=on ./...)
-          done <<< "$modules"
+        run: go test -count=1 -shuffle=on ./...
 
   vuln:
-    name: govulncheck
-    needs: conform
+    name: govulncheck (${{ matrix.module }})
+    needs: [modules, lint]
     if: inputs.vuln
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        module: ${{ fromJSON(needs.modules.outputs.modules) }}
     env:
       GOTOOLCHAIN: local
+      GOWORK: "off"
+    defaults:
+      run:
+        working-directory: ${{ matrix.module }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -117,6 +173,15 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: ${{ hashFiles('go.work') != '' && 'go.work' || 'go.mod' }}
+          go-version-file: ${{ matrix.module }}/go.mod
+          cache: false
+      - name: Install govulncheck
+        # Deliberately @latest: a vulnerability checker's value is the freshness
+        # of its database (handbook build-and-test §8.6). `go install` verifies
+        # it against the Go checksum database.
+        working-directory: .
+        env:
+          GOTOOLCHAIN: auto
+        run: go install golang.org/x/vuln/cmd/govulncheck@latest
       - name: Known vulnerabilities
-        run: make vuln
+        run: govulncheck ./...

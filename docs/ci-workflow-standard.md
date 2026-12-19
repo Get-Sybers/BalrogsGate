@@ -17,7 +17,7 @@ template is named after the workflow file it becomes.
 | Plan | `reusable-changes.yml` | Plan whether the technology gate is needed | All `ci-*.yml` |
 | 1 Lint | `reusable-lint.yml` | Structure, hooks (prek), secrets (gitleaks history), comment budget (scc), PR title; run in parallel | All `ci-*.yml` |
 | 1 Docs | `reusable-docs.yml` | Markdown (markdownlint-cli2 at the caller's pin), offline links and anchors (lychee), spelling (typos); run in parallel | All `ci-*.yml` |
-| 2 Go | `reusable-go.yml` | `make conform` -> build/test every go.work member with GOWORK=off on each platform and govulncheck | `ci-go.yml` |
+| 2 Go | `reusable-go.yml` | find every `go.mod` -> per module, natively: gofmt, `go vet`, `go mod tidy -diff`, golangci-lint at the caller's pin -> build and test on each platform, govulncheck | `ci-go.yml` |
 | 2 Shell | `reusable-shell.yml` | `make conform` (shfmt, shellcheck, bats) | `ci-shell.yml` |
 | 2 Ansible | `reusable-ansible.yml` | caller-pinned ansible-lint, pins, changelog, build -> tox-ansible sanity/unit matrices from `tox-ansible.ini` -> molecule, integration matrix | `ci-ansible.yml` |
 | 2 Container | `reusable-container.yml` | hadolint -> build caller's Bake target -> scan each publish-candidate platform digest -> promote unchanged digests to GHCR (never on PRs) | `ci-container.yml` |
@@ -98,14 +98,15 @@ code, moving design notes into `docs/`, or splitting the file.
 - Third-party actions are pinned to a full commit SHA with a `# vX.Y.Z`
   comment. Tools from outside the Actions allowlist (gitleaks, lychee, typos,
   shellcheck, shfmt, bats, hadolint, trivy) are installed from release archives
-  checked against a SHA-256 pinned in the reusable workflow. Go tools (scc,
+  checked against a SHA-256 pinned in the reusable workflow. Go tools (scc, govulncheck,
   golangci-lint, goreleaser) use
   `go install`, which verifies them against the Go checksum database; only
   those installation steps allow automatic Go toolchain downloads. Build,
   test and release commands use the Go version installed by setup-go. The Go
-  gate uses `go.work` when present, otherwise `go.mod`, to select that version. Workspace
-  build/test matrices enumerate every main module reported by `go list -m`, then
-  run each member independently with `GOWORK=off`.
+  gate runs the Go toolchain natively, as DX_DFIR's checks do: it needs no
+  `Makefile` or `go.work`. Every tracked `go.mod` outside `testdata/`,
+  `vendor/` and `third_party/` is a module; each is linted, built and tested in
+  its own directory with `GOWORK=off`, on the Go version its `go.mod` names.
 - The Go release workflow verifies the tag is reachable from `origin/main`
   before running GoReleaser and requires an explicitly configured SHA-256
   `checksums.txt` manifest (enabled and unsplit) before publishing and using it
@@ -151,13 +152,15 @@ code, moving design notes into `docs/`, or splitting the file.
 | LXC `ci.yml`, `links.yml`, `update.yml` | prek lint job, change planning, checksum-pinned lychee, report issue, App-token update PR, ansible-test cache key |
 | proxmaxxing, FGNW | Collection gate order, immutable `v*` tag ruleset |
 | slopMop `ci.yml`, `release.yml` | `make conform` first, platform matrix, checksum-verified artifact promotion |
+| DX_DFIR `checks.yml` | Native Go checks (gofmt, `go vet`, build, test) in the module directory, no Makefile |
 | GoDFIR-toolz `build-container.yml` | Buildx with the GHA cache and GHCR login for publishing |
 
 ## Adopting
 
 1. Apply the repository settings in the [caller implementation guide](caller-implementation.md).
    Add the handbook's mandatory files (`repository/template/000-git` plus the
-   stack template) and a `Makefile` with `conform`.
+   stack template). Shell and other stacks also need a `Makefile` with
+   `conform`; Go needs only its `go.mod` files and `.golangci.yml`.
 2. Copy the matching `ci-*.yml` and pin an exact release tag.
 3. Pilot a documentation-only PR (docs runs, gate skipped, `all_green` green),
    a code PR (gate runs after lint and docs), and a failing lint PR (gate never

@@ -143,7 +143,7 @@ workflow references and the Ansible manifest together in one PR.
 | Mandatory files: `.pre-commit-config.yaml`, `.editorconfig`, `.gitattributes`, `.gitignore`, `.yamllint`, `.markdownlint-cli2.yaml`, `lychee.toml`, `.gitleaks.toml`, `.github/CODEOWNERS`, `.github/dependabot.yml`, `LICENSE`, `README.md`, `CHANGELOG.md` with `## [Unreleased]`, `SECURITY.md` | Handbook `repository/template/000-git` and `100-github` | `reusable-lint.yml` (the Structure job); `.pre-commit-config.yaml` must pin the `markdownlint-cli2` hook for `reusable-docs.yml` |
 | Optional: `_typos.toml` (or `.typos.toml`, `typos.toml`) | The repository | `reusable-docs.yml` spelling: accepted words, `[files] extend-exclude` |
 | Optional: `.sccignore` | The repository | `reusable-lint.yml` comment budget: files exempted, one per line, each with a comment saying why |
-| Stack files: for example `go.mod`, `.golangci.yml`, `Makefile` with `conform` | Handbook stack template | The technology gate |
+| Stack files: for Go, each module's `go.mod` and `.golangci.yml` (with golangci-lint pinned in `.pre-commit-config.yaml`); for shell and other stacks, a `Makefile` with `conform` | Handbook stack template | The technology gate |
 | `.github/workflows/ci.yml` | `templates/ci-<stack>.yml` | Every repository |
 | `.github/workflows/links.yml`, `update.yml` | `templates/` | Recommended for private and public callers |
 | `.github/workflows/scorecard.yml` (public only) | `templates/` | Recommended |

@@ -1,5 +1,6 @@
 ---
-# CI for a Go module (handbook template 101-github-go).
+# CI for Go modules (handbook template 101-github-go). The Go gate finds every
+# go.mod and lints, builds and tests each natively; no Makefile is needed.
 #
 # Order: `changes`, `lint` and `docs` run first; `go` runs only after lint and
 # docs pass and only when `changes` finds a file it depends on; `all_green` is
@@ -55,13 +56,9 @@ jobs:
         go.sum
         */go.mod
         */go.sum
-        go.work
-        go.work.sum
-        Makefile
         .golangci.yml
         .pre-commit-config.yaml
         .goreleaser.yaml
-        scripts/*
         *testdata/*
 
   lint:
@@ -69,7 +66,7 @@ jobs:
     permissions:
       contents: read
     with:
-      must-have: "go.mod .golangci.yml Makefile scripts/structlint.sh"
+      must-have: ".golangci.yml"
 
   docs:
     uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-docs.yml@REPLACE_WITH_BALROGSGATE_VERSION

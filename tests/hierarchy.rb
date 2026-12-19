@@ -38,7 +38,7 @@ end
 
 # Reusable workflows: within each, every job after the first waits for an earlier one.
 ORDER = {
-  "reusable-go.yml" => { "standalone" => "conform", "vuln" => "conform" },
+  "reusable-go.yml" => { "lint" => "modules", "test" => %w[modules lint], "vuln" => %w[modules lint] },
   "reusable-ansible.yml" => { "sanity" => "collection", "unit" => %w[collection sanity], "molecule" => "unit", "integration" => %w[collection unit] },
   "reusable-container.yml" => { "scan" => "hadolint", "publish" => "scan" },
   "reusable-release.yml" => { "test" => "lint", "build" => "test", "deploy-staging" => "build", "deploy-production" => "deploy-staging" }
