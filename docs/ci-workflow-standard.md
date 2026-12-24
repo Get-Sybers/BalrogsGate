@@ -75,12 +75,24 @@ Instead, `reusable-changes.yml` decides inside the run:
   Documentation is Markdown, reStructuredText, AsciiDoc, `docs/`, `doc/`,
   licence and authorship files, link-checker, markdownlint and typos config,
   `CODEOWNERS` and issue templates. Lint and docs still run for documentation.
+- **Set aside:** `not-needed` lists globs for files the gate does not depend
+  on and that are not documentation: tool configuration the lint and docs
+  tiers read on every event, and files nothing runs. It is the only way,
+  beside documentation, that a changed file leaves the gate out.
 - **Explicit scope:** `paths` lists shell globs where `*` also matches `/`
   (`*.go`, `scripts/*`). `ci-go.yml` sets an explicit scope. The container
   template includes all files by default because documentation can be part of
   the build context; narrow it only when files are excluded from every target.
   The shell, Ansible and conform templates keep the default scope. List every
   input of a narrowed gate, such as `go:embed` assets.
+- **Every file has a rule.** "Not needed" is never the answer given by
+  default. With `paths` set, each tracked file has to be placed by `paths`, by
+  `not-needed` or as documentation. The plan fails on one that is not and
+  names it, on every event and whether or not the change touches it: a file
+  no rule places is one somebody has to decide about, in the caller. A changed
+  file that is gone from the tree runs the gate.
+- **A plan has to decide.** The plan job fails when it ends without having
+  said `true` or `false`.
 - **Always run:** changes to `.github/workflows/` or `.github/actions/`,
   schedules, manual runs, merge queues, the first commit, and an unknown base.
 - Superseded PR runs are cancelled; runs on `main` are not.

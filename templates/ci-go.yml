@@ -40,7 +40,9 @@ jobs:
     permissions:
       contents: read
     with:
-      # Every input of build and test; add go:embed asset directories.
+      # Every input of build and test; add go:embed asset directories. With
+      # paths set, the plan fails on a tracked file that neither list places
+      # and that is not documentation.
       paths: |
         *.go
         *.s
@@ -65,9 +67,24 @@ jobs:
         */go.mod
         */go.sum
         .golangci.yml
+        .github/.golangci.yml
         .pre-commit-config.yaml
+        .github/.pre-commit-config.yaml
         .goreleaser.yaml
         *testdata/*
+      # What the Go gate does not depend on: configuration the lint tier
+      # reads on every event, and files nothing runs.
+      not-needed: |
+        .editorconfig
+        .gitattributes
+        .gitignore
+        .gitleaks.toml
+        .github/.gitleaks.toml
+        .gitleaksignore
+        .sccignore
+        .yamllint
+        .github/.yamllint
+        .github/dependabot.yml
 
   lint:
     uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-lint.yml@REPLACE_WITH_BALROGSGATE_VERSION

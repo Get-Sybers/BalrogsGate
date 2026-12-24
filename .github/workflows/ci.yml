@@ -29,6 +29,11 @@ jobs:
         tests/*
         .github/scripts/*
         .github/ci-deployment/*
+      # The docs tier, which runs on every event, reads the one pin in the
+      # hook configuration. Nothing runs .gitignore.
+      not-needed: |
+        .gitignore
+        .github/.pre-commit-config.yaml
 
   docs:
     uses: ./.github/workflows/reusable-docs.yml

@@ -210,9 +210,12 @@ ref, SHA and both merge parents before creating an in-memory localhost-only
 inventory target.
 
 The opt-in planner supports newline-separated literal, `*` and `?` patterns
-(`*` can span directories). With no patterns, documentation-only changes
-skip the technology gate; workflow, action and controller changes always run
-it. Missing push history and drift events run it conservatively. Invalid PR metadata or a
+(`*` can span directories), for `paths` and for `not-needed`. With no `paths`,
+a change skips the technology gate only when every changed file is
+documentation or matches `not-needed`; workflow, action and controller changes
+always run it. With `paths`, a tracked file that neither list places and that
+is not documentation fails the plan, as in the shell planner. Missing push
+history and drift events run the gate conservatively. Invalid PR metadata or a
 failed PR comparison fails CI. The controller needs Git, `yq` (preinstalled
 on GitHub-hosted Ubuntu runners), Python 3.12, pip access for the runtime, and
 anonymous HTTPS access to every GitHub source in the manifest. No deploy key or
