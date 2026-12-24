@@ -2,24 +2,32 @@
 # CI for an Ansible collection (handbook template 102-github-ansible).
 #
 # Order: `changes`, `lint` and `docs` run first; `ansible` runs only after lint
-# and docs pass and only when `changes` finds a file it depends on; `all_green`
-# is the one status check the ruleset requires (a deliberately skipped gate is
-# green).
+# and docs pass, unless `changes` said that nothing it depends on changed;
+# `verdict` holds every job to what the plan asked of it, so a skipped gate
+# passes only where the plan said it is not needed; `all_green`, the one
+# status check the ruleset requires, passes on that verdict.
 # Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
 name: CI
 
 on:
   pull_request:
-    branches: [main]
-    types: [opened, synchronize, reopened, edited]
+    branches:
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - edited
   push:
-    branches: [main]
+    branches:
+      - main
   merge_group:
   workflow_dispatch:
   schedule:
     - cron: "30 15 * * *"
 
-permissions: {}
+permissions:
+  contents: none
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -47,8 +55,12 @@ jobs:
       contents: read
 
   ansible:
-    needs: [changes, lint, docs]
-    if: needs.changes.outputs.run == 'true'
+    needs:
+      - changes
+      - lint
+      - docs
+    # Runs unless the plan said in so many words that it is not needed.
+    if: needs.changes.outputs.run != 'false'
     uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-ansible.yml@REPLACE_WITH_BALROGSGATE_VERSION
     permissions:
       contents: read
@@ -56,20 +68,32 @@ jobs:
       molecule: true
       integration: true
 
+  verdict:
+    if: ${{ always() }}
+    needs:
+      - changes
+      - lint
+      - docs
+      - ansible
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-all-green.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      contents: none
+    with:
+      results: ${{ toJSON(needs) }}
+      # Only a plan that said `false` lets the gate off.
+      not-needed: ${{ needs.changes.outputs.run == 'false' && 'ansible' || '' }}
+
   all_green:
     name: all_green
     if: ${{ always() }}
-    needs: [changes, lint, docs, ansible]
+    needs:
+      - verdict
     runs-on: ubuntu-24.04
-    permissions: {}
+    permissions:
+      contents: none
     timeout-minutes: 2
     steps:
-      - name: Every required job succeeded
+      - name: The verdict passed
         env:
-          RESULTS: ${{ toJSON(needs) }}
-        run: |
-          echo "$RESULTS"
-          if jq -e '[.[] | .result] | any(. == "failure" or . == "cancelled")' <<< "$RESULTS" > /dev/null; then
-            echo "::error::a required job failed or was cancelled"
-            exit 1
-          fi
+          VERDICT: ${{ needs.verdict.result }}
+        run: test "$VERDICT" = success

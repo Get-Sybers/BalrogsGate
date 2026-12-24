@@ -63,8 +63,11 @@ or import them through the UI.
 | `tags` | `refs/tags/v*` | No update and no deletion. If releases are cut by pushing a tag, also restrict creation to the maintainer. |
 
 Require only `all_green`; never require individual jobs, which are skipped
-when the change planner finds nothing to run. Merge queue is optional; every
-CI template also runs on `merge_group`.
+when the change planner finds nothing to run. `all_green` passes on the
+result of `verdict`, which is BalrogsGate's `reusable-all-green.yml`: a caller
+that adds a job of its own adds it to `verdict`'s `needs`, and to its
+`not-needed` expression if the plan decides whether that job runs. Merge
+queue is optional; every CI template also runs on `merge_group`.
 
 ### Environments (only for repositories using `release.yml`)
 
@@ -251,13 +254,16 @@ its sole output is the `run=true|false` decision.
 2. Open a code PR. Expected: the gate starts only after lint and docs pass.
 3. Open a PR that fails lint. Expected: the gate never starts and `all_green`
    fails.
-4. In a public repository, open a fork PR. Expected: it waits for approval and
+4. On a throwaway branch, give the technology gate `if: false` and change a
+   file it depends on. Expected: `verdict` names the gate as skipped and
+   `all_green` fails. Close the PR without merging it.
+5. In a public repository, open a fork PR. Expected: it waits for approval and
    has a read-only token.
-5. Staged releases only:
+6. Staged releases only:
    - As an authorized tag creator, push a `v*` tag off `main`. Expected: the
      push succeeds, but the staged workflow fails its ancestry check. The tag
      ruleset restricts who can create tags, not which commits they reference.
    - Make staging fail. Expected: production does not run.
    - Try to deploy to production without approval. Expected: it is blocked by
      the configured environment or deployment-target protection.
-6. Then add `all_green` to the `main` ruleset.
+7. Then add `all_green` to the `main` ruleset.
