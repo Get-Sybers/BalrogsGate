@@ -28,7 +28,7 @@ jobs.each do |name, job|
 end
 
 # One prek and one lychee pin across BalrogsGate: raise them together.
-prek_installs = [lint.dig("jobs", "hooks"), jobs.fetch("markdown"), update.dig("jobs", "update")].map { |job| step(job, "Install prek")["run"] }
+prek_installs = [lint.dig("jobs", "hooks"), jobs.fetch("markdown"), update.dig("jobs", "find")].map { |job| step(job, "Install prek")["run"] }
 fail!("prek installation differs between workflows") unless prek_installs.uniq.size == 1
 fail!("prek version differs between workflows") unless [docs, lint, update].map { |w| w.dig("env", "PREK_VERSION") }.uniq.size == 1
 %w[LYCHEE_VERSION LYCHEE_SHA256].each do |key|
