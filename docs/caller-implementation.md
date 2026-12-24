@@ -7,14 +7,15 @@ says which workflows need credentials. Use it with the
 
 ## Credentials at a glance
 
-**No deploy key or personal access token (classic or fine-grained) is needed to
-use BalrogsGate.**
+**CI needs no credential: no deploy key and no personal access token.** One
+scheduled workflow, `update.yml`, needs a token, because a pull request has to
+be opened by someone for its checks to start.
 
 | Need | Credential | Where it is configured |
 | --- | --- | --- |
 | Any caller, private or public, calls BalrogsGate's reusable workflows | None. BalrogsGate is public, so callers reference an exact release tag. | Not applicable |
 | Lint, technology gates, nightly links, Go releases, container publishing | The automatic `GITHUB_TOKEN`, scoped by each job's `permissions` | No credential to configure; private Go releases and container publishing have an attestation plan prerequisite (see [Environments](#environments-only-for-repositories-using-releaseyml)) |
-| `update.yml`: a weekly pin-raise PR that triggers CI | A **GitHub App** with a short-lived token. A PR opened with `GITHUB_TOKEN` does not run CI. | `BOT_APP_ID` and `BOT_APP_PRIVATE_KEY` repository secrets |
+| `update.yml`: a weekly pin-raise PR that triggers CI | A **fine-grained personal access token** of the repository's owner. A PR opened with `GITHUB_TOKEN` does not run CI. | `UPDATE_PINS_TOKEN`, a secret of the [environment `update-pins`](#environment-update-pins-for-repositories-using-updateyml) |
 | `release.yml`: deploy to `staging` and `production` | **OIDC** federation; no stored cloud keys | Cloud trust policy plus environment variables |
 
 The Go and Ansible gates may need to read a private Get-Sybers dependency, such
@@ -46,7 +47,7 @@ Configure these in the caller repository's **Settings**. "Private" and
 | Actions permissions | **Allow Get-Sybers, and select non-Get-Sybers, actions and reusable workflows**, with **Allow actions created by GitHub** enabled. Under specified actions, list: `docker/setup-buildx-action@*, docker/setup-qemu-action@*, docker/login-action@*, docker/metadata-action@*, docker/build-push-action@*, ossf/scorecard-action@*`. Omit Docker for non-container repositories and Scorecard for private ones. | ✓ | ✓ |
 | Require actions to be pinned to a full-length commit SHA | Enabled. Action pins stay SHA-based; [this setting still permits reusable workflow tags](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#allowing-select-actions-and-reusable-workflows-to-run). | ✓ | ✓ |
 | Workflow permissions | **Read repository contents and packages permissions**. Each job requests anything more itself. | ✓ | ✓ |
-| Allow GitHub Actions to create and approve pull requests | **Off**. The update workflow uses the GitHub App. | ✓ | ✓ |
+| Allow GitHub Actions to create and approve pull requests | **Off**. The update workflow opens its pull request with the owner's token. | ✓ | ✓ |
 | Fork pull request workflows from outside collaborators | **Require approval for all external contributors** | — | ✓ |
 | Fork pull request workflows in private repositories | Leave **Send write tokens** and **Send secrets** off | ✓ | — |
 | Access (sharing this repository's workflows) | **Not accessible**. Only BalrogsGate shares workflows. | ✓ | — |
@@ -96,17 +97,47 @@ Both unconditionally generate artifact attestations, which require **GitHub
 Enterprise Cloud** for private repositories. Private personal-account callers
 therefore cannot use these publishing workflows unchanged.
 
+### Environment `update-pins` (for repositories using `update.yml`)
+
+| Setting | Value |
+| --- | --- |
+| Deployment branches and tags | **Selected branches and tags**: the default branch and nothing else |
+| Allow administrators to bypass | Off |
+| Required reviewers | None: the run is a schedule |
+| Environment secrets | `UPDATE_PINS_TOKEN` |
+
+The token is a fine-grained personal access token of the repository's owner
+with **Contents: read and write** and **Pull requests: read and write** on the
+repositories that use `update.yml`. It gets no **Workflows** permission, so a
+raise can never change a workflow. The workflow warns thirty days before the
+token runs out.
+
+Keep it as a secret of this environment and never as a secret of the whole
+repository: a workflow on any other branch is refused the environment, and the
+token with it. `reusable-update.yml` adds the second half. The job that
+installs and runs the updaters is never given the token, and the job that is
+given it has no checkout and runs only the runner's own `gh` and `jq`. It
+takes the changed files from the first job as text, holds them to the files
+the caller named, and commits them through GitHub's API, which signs the
+commit.
+
+A GitHub App would keep the owner's name off the pull request. Its private
+key exists only as a file that GitHub lets a browser download once, and
+BalrogsGate carries no App path because none could be tried. Where that file
+can be brought to the secret, an App token can take the token's place by
+changing the steps that are given it.
+
 ### Secrets and variables
 
 | Name | Scope | Used by | Notes |
 | --- | --- | --- | --- |
-| `BOT_APP_ID` | Repository secret | `update.yml` | GitHub App ID |
-| `BOT_APP_PRIVATE_KEY` | Repository secret | `update.yml` | Install the App only on repositories that use it, with **Contents: write** and **Pull requests: write**. Rotate the key yearly and delete old keys. |
+| `UPDATE_PINS_TOKEN` | Secret of the environment `update-pins` | `update.yml` | The owner's fine-grained token, as described above. Never a repository secret. |
 | Cloud identifiers | `staging` / `production` environment variables | `release.yml` deploy script | Non-secret |
 
-Personal accounts have no organization-level secrets, so set the App secrets
-in each repository that uses `update.yml`. Never use `secrets: inherit`.
-BalrogsGate passes only the two named App secrets.
+Personal accounts have no organization-level secrets, so set up the
+environment and its secret in each repository that uses `update.yml`. Never
+use `secrets: inherit`. The caller passes the one token by name, and its value
+reaches only the job that sets the environment.
 
 Configuration variables are available through the `vars` context, not
 automatically as shell environment variables. Before `deploy.sh` can use cloud
@@ -210,9 +241,12 @@ ref, SHA and both merge parents before creating an in-memory localhost-only
 inventory target.
 
 The opt-in planner supports newline-separated literal, `*` and `?` patterns
-(`*` can span directories). With no patterns, documentation-only changes
-skip the technology gate; workflow, action and controller changes always run
-it. Missing push history and drift events run it conservatively. Invalid PR metadata or a
+(`*` can span directories), for `paths` and for `not-needed`. With no `paths`,
+a change skips the technology gate only when every changed file is
+documentation or matches `not-needed`; workflow, action and controller changes
+always run it. With `paths`, a tracked file that neither list places and that
+is not documentation fails the plan, as in the shell planner. Missing push
+history and drift events run the gate conservatively. Invalid PR metadata or a
 failed PR comparison fails CI. The controller needs Git, `yq` (preinstalled
 on GitHub-hosted Ubuntu runners), Python 3.12, pip access for the runtime, and
 anonymous HTTPS access to every GitHub source in the manifest. No deploy key or
@@ -259,11 +293,20 @@ its sole output is the `run=true|false` decision.
    `all_green` fails. Close the PR without merging it.
 5. In a public repository, open a fork PR. Expected: it waits for approval and
    has a read-only token.
-6. Staged releases only:
+6. `update.yml` only:
+   - Open a PR that changes `update.yml`. Expected: the job that runs the
+     updaters runs, and the job that opens the pull request is skipped.
+   - Start the workflow by hand from a branch other than the default one.
+     Expected: the job that opens the pull request is refused the environment
+     before any of its steps runs.
+   - Start it by hand from the default branch. Expected: one pull request,
+     opened or refreshed, whose one commit GitHub shows as verified and whose
+     checks start by themselves.
+7. Staged releases only:
    - As an authorized tag creator, push a `v*` tag off `main`. Expected: the
      push succeeds, but the staged workflow fails its ancestry check. The tag
      ruleset restricts who can create tags, not which commits they reference.
    - Make staging fail. Expected: production does not run.
    - Try to deploy to production without approval. Expected: it is blocked by
      the configured environment or deployment-target protection.
-7. Then add `all_green` to the `main` ruleset.
+8. Then add `all_green` to the `main` ruleset.

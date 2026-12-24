@@ -2,7 +2,10 @@
 change_plan_ci_file: '^\.github/(workflows|actions|ci-deployment)/'
 change_plan_separator: "\0"
 change_plan_replacement_character: "\uFFFD"
+change_plan_pattern_start: '(?s)^(?:'
 change_plan_pattern_end: ')\Z'
+# Matches no file: what an empty list of patterns comes to.
+change_plan_no_file: '(?!)'
 change_plan_doc_file: >-
   (?sx)^(.*\.(md|markdown|rst|adoc)|docs/.*|doc/.*|LICENSE(\..*)?|COPYING(\..*)?|AUTHORS|MAINTAINERS|NOTICE|
   (\.github/)?(\.lycheeignore|lychee\.toml|\.markdownlint-cli2\.yaml|_typos\.toml|\.typos\.toml|typos\.toml)|
