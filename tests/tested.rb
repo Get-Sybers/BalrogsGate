@@ -69,3 +69,4 @@ fail!("injected workflow command:\n#{out}") unless
 fail!("a hostile name must stay inside its row of the table:\n#{summary}") unless
   summary.lines.count { |line| line.start_with?("| ") } == 3 && summary.include?("| `src/ ::add-mask::secret,a:b%c\\|d'e.go` | why ::warning::x\\|y |")
 puts "tested: ok"
+# SCRATCH: one more line in a file the test job runs.
