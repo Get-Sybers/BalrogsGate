@@ -8,6 +8,7 @@ on:
   pull_request:
     branches:
       - main
+      - scratch/gate-base # SCRATCH: lets a pull request against this throwaway base start CI
   merge_group:
   workflow_dispatch:
 
