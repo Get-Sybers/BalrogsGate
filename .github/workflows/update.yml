@@ -21,5 +21,8 @@ jobs:
     uses: ./.github/workflows/reusable-update.yml
     permissions:
       contents: read
+    with:
+      # SCRATCH: a command that changes a file the caller did not name.
+      command: echo stray >> README.md
     secrets:
       UPDATE_PINS_TOKEN: ${{ secrets.UPDATE_PINS_TOKEN }}
