@@ -40,7 +40,8 @@ jobs:
     permissions:
       contents: read
     outputs:
-      run: ${{ steps.ansible-plan.outputs.run || steps.plan.outputs.run }}
+      # SCRATCH: the plan job ends green and hands on no decision.
+      run: ${{ steps.plan.outputs.nothing }}
     steps:
       - name: Checkout the reviewed controller
         if: inputs.ansible-plan
@@ -148,7 +149,7 @@ jobs:
         run: |
           set -euo pipefail
           emit() {
-            # SCRATCH: the plan gives no decision at all.
+            echo "run=$1" >> "$GITHUB_OUTPUT"
             printf 'Technology gate: %s (%q)\n' "$1" "$2" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
           }
 
