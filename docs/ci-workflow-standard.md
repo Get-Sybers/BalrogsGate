@@ -23,6 +23,7 @@ template is named after the workflow file it becomes.
 | 2 Container | `reusable-container.yml` | hadolint -> build caller's Bake target -> scan each publish-candidate platform digest -> promote unchanged digests to GHCR (never on PRs) | `ci-container.yml` |
 | 2 Other | `reusable-conform.yml` | `make conform` on chosen runners (Swift, PowerShell, Python...) | `ci-conform.yml` |
 | Verdict | `reusable-all-green.yml` | Hold every job to what the plan asked of it; the caller's `all_green` passes the result on | All `ci-*.yml` |
+| Beside | `reusable-tested.yml` | Name each changed file that no CI job runs; fails on one and blocks nothing | BalrogsGate's own `ci.yml`; a caller [adds the job](caller-implementation.md#naming-what-ci-cannot-run) |
 | Release | `reusable-release.yml` | lint -> test -> build once -> `staging` -> `production` | `release.yml` |
 | Release | `reusable-release-go.yml` | tag ancestry check -> goreleaser -> verified-checksum build-provenance attestation | `release-go.yml` |
 | Schedule | `reusable-links.yml` | Nightly external links into one report issue | `links.yml` |
@@ -61,6 +62,13 @@ docs ────┘
   verdict succeeded. It is the one status check the ruleset requires, so
   adding a job never changes the ruleset: add it to `verdict`'s `needs`. A
   job left out of that list is not judged at all.
+- `tested` stands beside the others. It needs `changes` alone and nothing
+  needs it. It fails when a pull request changes a file that no CI job runs,
+  and names each with the reason. It does not block: CI has no means to run
+  those files, so a required check could never be met by a change to one. It
+  keeps a pull request from looking tested where it is not. A red `tested` is
+  work to do: say on the pull request how those files were proven, or give
+  them a test CI can run. Do not require it in a ruleset.
 - Releases repeat the order: lint, test and build, then promotion through
   `staging` and `production`.
 
@@ -94,6 +102,14 @@ Instead, `reusable-changes.yml` decides inside the run:
   file that is gone from the tree runs the gate.
 - **A plan has to decide.** The plan job fails when it ends without having
   said `true` or `false`.
+- **What CI cannot run:** `not-run` lists, one to a line, a glob and then the
+  reason: a play that needs a live machine, a script only a release runs. A
+  gate that runs proves nothing about such a file. On a pull request the plan
+  hands `tested` the changed ones, and with them any changed workflow that
+  does not start on a pull request, which it finds by reading the workflow. A
+  reusable workflow is run when a workflow calls it, which only the caller
+  knows: list the ones no job calls. The gate still runs for a `not-run` file,
+  and with `paths` set `not-run` gives the file its rule.
 - **Always run:** changes to `.github/workflows/` or `.github/actions/`,
   schedules, manual runs, merge queues, the first commit, and an unknown base.
 - Superseded PR runs are cancelled; runs on `main` are not.

@@ -4,6 +4,8 @@ change_plan_separator: "\0"
 change_plan_replacement_character: "\uFFFD"
 change_plan_pattern_start: '(?s)^(?:'
 change_plan_pattern_end: ')\Z'
+change_plan_workflow_file: '^\.github/workflows/[^/]+\.ya?ml\Z'
+change_plan_unrun_default: the caller lists it as a file no CI job runs
 # Matches no file: what an empty list of patterns comes to.
 change_plan_no_file: '(?!)'
 change_plan_doc_file: >-

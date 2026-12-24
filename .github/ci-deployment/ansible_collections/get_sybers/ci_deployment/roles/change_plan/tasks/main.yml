@@ -47,7 +47,7 @@
   register: change_plan_tree
   check_mode: false
   changed_when: false
-  when: change_plan_paths | trim | length > 0
+  when: change_plan_paths | trim | length > 0 or ci_deployment_event == 'pull_request'
 
 - name: change_plan-main | compute matching inputs from the comparison
   ansible.builtin.set_fact:
@@ -64,6 +64,23 @@
       {{ change_plan_not_needed.splitlines() | map('trim') | reject('equalto', '') | map('ansible.builtin.regex_escape')
          | map('replace', '\*', '.*') | map('replace', '\?', '.') | list }}
 
+# not-run: the first word of a line is the pattern, the rest is the reason.
+- name: change_plan-main | read what the caller says no CI job runs
+  ansible.builtin.set_fact:
+    change_plan_unrun: >-
+      {{ change_plan_unrun | default([]) + [{
+           'glob': item.split()[0] | ansible.builtin.regex_escape | replace('\*', '.*') | replace('\?', '.'),
+           'why': item.split(None, 1)[1] if item.split() | length > 1 else change_plan_unrun_default }] }}
+  loop: "{{ change_plan_not_run.splitlines() | map('trim') | reject('equalto', '') | list }}"
+
+- name: change_plan-main | require plain patterns for the files no CI job runs
+  ansible.builtin.assert:
+    that: >-
+      change_plan_not_run.splitlines() | map('trim') | reject('equalto', '') | map('split') | map('first')
+      | select('search', '[\[\]\\\\]') | list | length == 0
+    fail_msg: A pattern in not-run holds only literal, * or ? characters.
+    quiet: true
+
 - name: change_plan-main | compute what the gate depends on and what it does not
   ansible.builtin.set_fact:
     change_plan_gate: >-
@@ -72,6 +89,9 @@
     change_plan_light: >-
       {{ change_plan_pattern_start ~ change_plan_light_globs | join('|') ~ change_plan_pattern_end
          if change_plan_light_globs else change_plan_no_file }}
+    change_plan_unrun_any: >-
+      {{ change_plan_pattern_start ~ change_plan_unrun | default([]) | map(attribute='glob') | join('|') ~ change_plan_pattern_end
+         if change_plan_unrun | default([]) else change_plan_no_file }}
 
 # "Not needed" is never the answer given by default: a file that neither list
 # places and that is not documentation is one somebody has to decide about.
@@ -84,8 +104,9 @@
     quiet: true
   vars:
     change_plan_unplaced: >-
-      {{ change_plan_tracked | reject('match', change_plan_ci_file) | reject('match', change_plan_gate)
-         | reject('match', change_plan_light) | reject('match', change_plan_doc_file) | list }}
+      {{ (change_plan_tracked | reject('match', change_plan_ci_file) | reject('match', change_plan_gate)
+          | reject('match', change_plan_light) | reject('match', change_plan_doc_file)
+          | reject('match', change_plan_unrun_any) | list) if change_plan_globs else [] }}
 
 - name: change_plan-main | compute whether the technology gate is required
   ansible.builtin.set_fact:
@@ -96,9 +117,70 @@
          change_plan_files | select('match', change_plan_gate) | list | length > 0 or
          change_plan_files | reject('match', change_plan_light) | reject('match', change_plan_doc_file) | list | length > 0 }}
 
+# A gate that runs proves nothing about a file it cannot run. On a pull request
+# the changed files no CI job runs are named: first in the caller's own words.
+- name: change_plan-main | note the changed files the caller says no CI job runs
+  ansible.builtin.set_fact:
+    change_plan_untested: "{{ change_plan_untested | default({}) | ansible.builtin.combine({item.0: item.1.why}) }}"
+  loop: "{{ change_plan_files | ansible.builtin.product(change_plan_unrun | default([])) | list }}"
+  loop_control:
+    label: "{{ item.1.glob }}"
+  when:
+    - ci_deployment_event == 'pull_request'
+    - item.0 not in change_plan_untested | default({})
+    - item.0 is match(change_plan_pattern_start ~ item.1.glob ~ change_plan_pattern_end)
+
+# A workflow that does not start on a pull request is not run by one. A reusable
+# workflow is run when a workflow calls it, which the caller knows and this does not.
+- name: change_plan-main | read the changed workflows from git # noqa command-instead-of-module
+  ansible.builtin.command:
+    argv:
+      - git
+      - show
+      - "{{ ci_deployment_sha }}:{{ item }}"
+    chdir: "{{ ci_deployment_source }}"
+  loop: >-
+    {{ change_plan_files | select('match', change_plan_workflow_file) | select('in', change_plan_tracked)
+       | reject('in', change_plan_untested | default({})) | list }}
+  register: change_plan_workflows
+  check_mode: false
+  changed_when: false
+  when: ci_deployment_event == 'pull_request'
+
+- name: change_plan-main | note the changed workflows that do not start on a pull request
+  block:
+    - name: change_plan-main | read each changed workflow's triggers
+      ansible.builtin.set_fact:
+        change_plan_untested: >-
+          {{ change_plan_untested | default({}) | ansible.builtin.combine({item.item: 'it starts on '
+             ~ (change_plan_events | join(' ') ~ ' ' if change_plan_events else 'nothing ') ~ 'and not on a pull request'}) }}
+      loop: "{{ change_plan_workflows.results | default([]) | selectattr('stdout', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: change_plan_events | intersect(['pull_request', 'pull_request_target', 'workflow_call']) | length == 0
+      vars:
+        change_plan_workflow: "{{ item.stdout | ansible.builtin.from_yaml }}"
+        # YAML 1.1 reads a bare `on` as the boolean true; a quoted one stays a word.
+        change_plan_on: >-
+          {{ (change_plan_workflow[true] if true in change_plan_workflow else change_plan_workflow['on'] | default(none))
+             if change_plan_workflow is mapping else none }}
+        change_plan_events: >-
+          {{ [change_plan_on] if change_plan_on is string else
+             (change_plan_on.keys() | sort if change_plan_on is mapping else
+              (change_plan_on if change_plan_on is sequence else [])) }}
+  rescue:
+    - name: change_plan-main | report a changed workflow that cannot be read
+      ansible.builtin.fail:
+        msg: A changed workflow cannot be read as YAML, so whether a pull request runs it is unknown.
+
 - name: change_plan-main | write the technology gate result
   ansible.builtin.copy:
     dest: "{{ change_plan_output }}"
     mode: '0600'
     content: |
       run={{ change_plan_run | ternary('true', 'false') }}
+      untested={{ change_plan_listed | ansible.builtin.to_json }}
+  vars:
+    change_plan_listed: >-
+      {{ change_plan_untested | default({}) | ansible.builtin.dict2items(key_name='path', value_name='why')
+         | sort(attribute='path') }}

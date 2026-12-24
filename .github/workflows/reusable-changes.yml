@@ -12,6 +12,11 @@
 # file has to be placed by `paths`, by `not-needed` or as documentation: the
 # plan fails on one that is not, on every event, and names it. The job fails
 # too when it ends without a decision.
+#
+# A gate that runs proves nothing about a file it cannot run. On a pull request
+# the plan also lists the changed files that no CI job runs: the ones the
+# caller names in `not-run`, each with the reason, and any changed workflow
+# that does not start on a pull request. reusable-tested.yml fails on that list.
 name: Reusable | Changes
 
 on:
@@ -36,6 +41,14 @@ on:
         description: Use the Ansible planner pinned in .github/ci-deployment/requirements.yml on the caller's default branch or PR base.
         type: boolean
         default: false
+      not-run:
+        description: >-
+          Files no CI job can run, one to a line: a glob, as for paths and with
+          no space in it, then the reason. A pull request that changes one is
+          named by the check `every changed file is tested`. The technology
+          gate still runs for such a file.
+        type: string
+        default: ""
     secrets:
       ANSIBLE_VAULT_PASSWORD:
         description: Unlocks .github/ci-deployment/vault.yml (ansible-vault) when the caller keeps sensitive controller inputs.
@@ -44,6 +57,9 @@ on:
       run:
         description: "'true' when the technology gate must run"
         value: ${{ jobs.plan.outputs.run }}
+      untested:
+        description: The changed files of a pull request that no CI job runs, as a JSON list of `path` and `why`
+        value: ${{ jobs.plan.outputs.untested }}
 
 permissions:
   contents: none
@@ -57,6 +73,7 @@ jobs:
       contents: read
     outputs:
       run: ${{ steps.ansible-plan.outputs.run || steps.plan.outputs.run }}
+      untested: ${{ steps.ansible-plan.outputs.untested || steps.plan.outputs.untested }}
     steps:
       - name: Checkout the reviewed controller
         if: inputs.ansible-plan
@@ -133,6 +150,7 @@ jobs:
           CI_PR_HEAD: ${{ github.event.pull_request.head.sha }}
           CI_PLAN_PATHS: ${{ inputs.paths }}
           CI_PLAN_NOT_NEEDED: ${{ inputs.not-needed }}
+          CI_PLAN_NOT_RUN: ${{ inputs.not-run }}
           CI_VAULT_FILE: ${{ github.workspace }}/ci-controller/.github/ci-deployment/vault.yml
         run: |
           args=()
@@ -164,10 +182,15 @@ jobs:
           BEFORE: ${{ github.event.before }}
           PATHS: ${{ inputs.paths }}
           NOT_NEEDED: ${{ inputs.not-needed }}
+          NOT_RUN: ${{ inputs.not-run }}
         run: |
           set -euo pipefail
+          untested='[]'
           emit() {
-            echo "run=$1" >> "$GITHUB_OUTPUT"
+            {
+              echo "run=$1"
+              echo "untested=$untested"
+            } >> "$GITHUB_OUTPUT"
             printf 'Technology gate: %s (%q)\n' "$1" "$2" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
           }
           # File names come from the change under test: escape them before they reach a workflow command.
@@ -194,6 +217,16 @@ jobs:
           light=()
           patterns gate "$PATHS"
           patterns light "$NOT_NEEDED"
+          # not-run: the first word of a line is the pattern, the rest is the reason.
+          unrun=()
+          reasons=()
+          patterns unrun "$NOT_RUN"
+          for index in "${!unrun[@]}"; do
+            pattern="${unrun[$index]%%[[:space:]]*}"
+            reason="${unrun[$index]#"$pattern"}"
+            reasons[index]="${reason#"${reason%%[![:space:]]*}"}"
+            unrun[index]="$pattern"
+          done
 
           matches() {
             local file="$1" pattern
@@ -227,10 +260,38 @@ jobs:
                 if matches "$1" "${gate[@]}"; then kind=gate
                 elif matches "$1" "${light[@]}"; then kind=light
                 elif documentation "$1"; then kind=docs
-                elif (( ${#gate[@]} == 0 )); then kind=gate
+                elif (( ${#gate[@]} == 0 )) || matches "$1" "${unrun[@]}"; then kind=gate
                 else kind=none
                 fi ;;
             esac
+          }
+
+          # Why no CI job runs a file, left in $why, or nothing when one does. The
+          # caller's own words come first. A workflow that does not start on a
+          # pull request is not run by one; a reusable workflow is run when a
+          # workflow calls it, which the caller knows and this does not.
+          unrun() {
+            local index events
+            why=""
+            for index in "${!unrun[@]}"; do
+              # shellcheck disable=SC2053 # the pattern is a glob on purpose
+              if [[ "$1" == ${unrun[$index]} ]]; then
+                why="${reasons[$index]:-the caller lists it as a file no CI job runs}"
+                return 0
+              fi
+            done
+            case "$1" in
+              .github/workflows/*.yml | .github/workflows/*.yaml)
+                [[ -f "$1" ]] || return 0
+                if ! events="$(yq -o=json '.on' "$1" 2> /dev/null | jq -r '
+                    if type == "string" then . elif type == "array" then .[] elif type == "object" then keys[] else empty end
+                  ' 2> /dev/null | tr '\n' ' ')"; then
+                  why="its triggers cannot be read"
+                elif [[ ! " $events" =~ \ (pull_request|pull_request_target|workflow_call)\  ]]; then
+                  why="it starts on ${events:-nothing }and not on a pull request"
+                fi ;;
+            esac
+            return 0
           }
 
           # A narrowed gate has to place every tracked file, whatever this change
@@ -275,6 +336,14 @@ jobs:
             printf '%-5s %q\n' "$kind" "$file"
             # A file no rule places is gone from the tree, or the check above had failed: it runs the gate.
             if [[ -z "$needed" && ( "$kind" == gate || "$kind" == none ) ]]; then needed="$file"; fi
+            # What the checks of a pull request do not prove is said on the pull request.
+            if [[ "$EVENT" == pull_request ]]; then
+              unrun "$file"
+              if [[ -n "$why" ]]; then
+                printf 'not run by CI: %q (%s)\n' "$file" "$why"
+                untested="$(jq -c --arg path "$file" --arg why "$why" '. + [{path: $path, why: $why}]' <<< "$untested")"
+              fi
+            fi
           done < "$changed"
           if [[ -n "$needed" ]]; then
             emit true "$needed needs the gate"
@@ -285,9 +354,14 @@ jobs:
       - name: The plan gave its decision
         env:
           RUN: ${{ steps.ansible-plan.outputs.run || steps.plan.outputs.run }}
+          UNTESTED: ${{ steps.ansible-plan.outputs.untested || steps.plan.outputs.untested }}
         run: |
           # A plan that ends without a decision has planned nothing.
           if [[ "$RUN" != true && "$RUN" != false ]]; then
             echo "::error::The plan ended without saying whether the technology gate is needed."
+            exit 1
+          fi
+          if ! jq -e 'type == "array"' <<< "$UNTESTED" > /dev/null 2>&1; then
+            echo "::error::The plan ended without saying which changed files no CI job runs."
             exit 1
           fi

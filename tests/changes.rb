@@ -1,6 +1,7 @@
 # Behaviour of the reusable change planner (.github/workflows/reusable-changes.yml):
 # what runs the gate, what does not, and that a file no rule places fails the plan.
 require "fileutils"
+require "json"
 require "open3"
 require "tmpdir"
 require "yaml"
@@ -30,18 +31,31 @@ def commit(files, message = "change")
   git("commit", "-qm", message)
 end
 
-# Runs the planner step as GitHub does; returns [passed, the decision it wrote, its output].
-def planner(event: "pull_request", paths: "", not_needed: "", before: "")
+# Runs the planner step as GitHub does; returns [passed, the decision it wrote, its output, the files it says no job runs].
+def planner(event: "pull_request", paths: "", not_needed: "", not_run: "", before: "")
   File.write("output", "")
-  env = { "EVENT" => event, "PATHS" => paths.to_s, "NOT_NEEDED" => not_needed.to_s, "BEFORE" => before, "GITHUB_OUTPUT" => "output" }
+  env = { "EVENT" => event, "PATHS" => paths.to_s, "NOT_NEEDED" => not_needed.to_s, "NOT_RUN" => not_run.to_s, "BEFORE" => before,
+          "GITHUB_OUTPUT" => "output" }
   out, err, status = Open3.capture3(env, "bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", PLAN)
-  [status.success?, File.read("output")[/^run=(\w+)$/, 1], out + err]
+  written = File.read("output")
+  raise "the planner wrote something that is no single line to a value:\n#{written}" unless written.lines.all? { |line| line.match?(/\A(run|untested)=.*\n\z/) }
+  untested = written[/^untested=(.*)$/, 1]
+  [status.success?, written[/^run=(\w+)$/, 1], out + err, untested && JSON.parse(untested)]
+end
+
+# The gate decision and, with it, the changed files the plan says no CI job runs.
+def untested(expected_run, expected, **given)
+  ok, decision, out, listed = planner(**given)
+  raise "planner failed: #{out}" unless ok
+  raise "expected run=#{expected_run}, got #{decision.inspect} (#{out.strip})" unless decision == expected_run.to_s
+  raise "expected #{expected.inspect} as not run by CI, got #{listed.inspect}\n#{out}" unless listed == expected.map { |path, why| { "path" => path, "why" => why } }
 end
 
 def plan(expected, **given)
-  ok, actual, out = planner(**given)
+  ok, actual, out, listed = planner(**given)
   raise "planner failed: #{out}" unless ok
   raise "expected run=#{expected}, got #{actual.inspect} (#{out.strip})" unless actual == expected.to_s
+  raise "a plan that decides must also say which changed files no job runs: #{listed.inspect}" unless listed.is_a?(Array)
 end
 
 # The plan must fail, name each file in `files` and give no decision.
@@ -103,7 +117,7 @@ repository do
   plan(true, event: "push", before: "")
 
   commit({ "src/\n::add-mask::true\nfile.go" => "unsafe name\n" })
-  ok, decision, out = planner
+  ok, decision, out, = planner
   raise "unsafe planner output: #{out}" unless ok && decision == "true" && out.lines.none? { |line| line.start_with?("::") }
   commit({ "scripts/run" => "#!/bin/sh\nexit 0\n" })
   plan(true, paths: SHELL_PATHS)
@@ -136,7 +150,7 @@ repository do
   git("commit", "-qm", "remove")
   plan(true, paths: "*.go", not_needed: "tools/*")
   commit({ "src/\n::add-mask::true" => "unsafe name\n" })
-  ok, decision, out = planner(paths: "*.go", not_needed: "tools/*")
+  ok, decision, out, = planner(paths: "*.go", not_needed: "tools/*")
   raise "a hostile file with no rule must fail without becoming a workflow command:\n#{out}" unless
     !ok && decision.nil? && out.lines.count { |line| line.start_with?("::add-mask") }.zero? && out.include?("::error file=src/%0A%3A%3Aadd-mask%3A%3Atrue,title=No rule::")
 end
@@ -181,12 +195,76 @@ repository do
   plan(false, paths: HUB["paths"], not_needed: HUB["not-needed"])
 end
 
+# A gate that runs proves nothing about a file it cannot run: on a pull request the plan names those.
+PLAY = "a play that needs a node"
+repository do
+  commit({ "main.go" => "package main\n", ".github/workflows/ci.yml" => "on:\n  pull_request:\n  push:\n" }, "root")
+  commit({ "pkg/util.go" => "package pkg\n" })
+  untested(true, [])
+  commit({ "playbooks/deploy.yml" => "- hosts: all\n", "pkg/util.go" => "package pkg // changed\n" })
+  untested(true, [])
+  untested(true, [["playbooks/deploy.yml", PLAY]], not_run: "playbooks/*   #{PLAY}  \n\nlychee.toml read by the nightly run\n")
+  untested(true, [["playbooks/deploy.yml", "the caller lists it as a file no CI job runs"]], not_run: "playbooks/*")
+  # The first pattern that matches gives the reason.
+  untested(true, [["playbooks/deploy.yml", "the first"]], not_run: "playbooks/deploy.yml the first\nplaybooks/* the second")
+  # The gate is not let off for a file CI cannot run, and with paths set such a file has its rule.
+  untested(true, [["playbooks/deploy.yml", PLAY]], paths: "*.go", not_run: "playbooks/* #{PLAY}")
+  unplaced(["playbooks/deploy.yml"], paths: "*.go")
+  # Only a pull request has checks that could be misread: nothing is listed on any other event.
+  before = `git rev-parse HEAD^`.strip
+  untested(true, [], event: "push", before: before, not_run: "playbooks/* #{PLAY}")
+  untested(true, [], event: "schedule", not_run: "playbooks/* #{PLAY}")
+
+  # A workflow that does not start on a pull request is not run by one. A reusable one is the caller's to list.
+  commit({ ".github/workflows/release.yml" => "on:\n  push:\n    tags:\n      - v*\n", ".github/workflows/links.yml" => "on:\n  schedule:\n    - cron: \"1 1 * * *\"\n  workflow_dispatch:\n",
+           ".github/workflows/one.yaml" => "on: push\n", ".github/workflows/list.yml" => "on: [push, pull_request]\n",
+           ".github/workflows/ci.yml" => "on:\n  pull_request:\n  push:\n  merge_group:\n", ".github/workflows/target.yml" => "on: pull_request_target\n",
+           ".github/workflows/reusable-x.yml" => "on:\n  workflow_call:\n", ".github/workflows/none.yml" => "name: x\n",
+           ".github/workflows/broken.yml" => "on: [\n", ".github/workflows/notes.md" => "# notes\n" })
+  untested(true, [[".github/workflows/broken.yml", "its triggers cannot be read"],
+                  [".github/workflows/links.yml", "it starts on schedule workflow_dispatch and not on a pull request"],
+                  [".github/workflows/none.yml", "it starts on nothing and not on a pull request"],
+                  [".github/workflows/one.yaml", "it starts on push and not on a pull request"],
+                  [".github/workflows/release.yml", "it starts on push and not on a pull request"]])
+  # The caller's word comes before the triggers, for a reusable workflow nothing calls and for one that does run.
+  untested(true, [[".github/workflows/broken.yml", "its triggers cannot be read"], [".github/workflows/links.yml", "the nightly check"],
+                  [".github/workflows/none.yml", "it starts on nothing and not on a pull request"],
+                  [".github/workflows/one.yaml", "it starts on push and not on a pull request"],
+                  [".github/workflows/release.yml", "it starts on push and not on a pull request"],
+                  [".github/workflows/reusable-x.yml", "no job here calls it"]],
+           not_run: ".github/workflows/links.yml the nightly check\n.github/workflows/reusable-x.yml no job here calls it")
+  git("rm", "-q", ".github/workflows/release.yml")
+  git("commit", "-qm", "remove a workflow")
+  untested(true, []) # A workflow that is gone has nothing left to run.
+  commit({ "src/\n::add-mask::true" => "unsafe name\n" })
+  ok, _, out, listed = planner(not_run: "src/* cannot be run")
+  raise "a hostile file name must be listed as data and never become a workflow command:\n#{out}" unless
+    ok && listed == [{ "path" => "src/\n::add-mask::true", "why" => "cannot be run" }] && out.lines.none? { |line| line.start_with?("::") }
+end
+# BalrogsGate says of itself what its own CI cannot run: a caller template, and a reusable workflow no job here calls.
+repository do
+  commit(`git -C #{ROOT} ls-files`.lines.map(&:chomp).to_h { |file| [file, File.read(File.join(ROOT, file))] }, "root")
+  commit({ "templates/ci-go.yml" => "name: CI\n", ".github/workflows/reusable-go.yml" => "on:\n  workflow_call:\n", "tests/changes.rb" => "# changed\n",
+           ".github/workflows/reusable-changes.yml" => "on:\n  workflow_call:\n", "docs/secure-release.md" => "# changed\n" })
+  ok, decision, out, listed = planner(paths: HUB["paths"], not_needed: HUB["not-needed"], not_run: HUB["not-run"])
+  raise "BalrogsGate's own plan failed:\n#{out}" unless ok && decision == "true"
+  raise "BalrogsGate must name the template and the uncalled workflow, and only those: #{listed}" unless
+    listed.map { |item| item["path"] } == [".github/workflows/reusable-go.yml", "templates/ci-go.yml"] && listed.all? { |item| item["why"].length > 20 }
+end
+
 # The job fails when it ends without a decision, whichever planner ran.
 raise "the decision must be read from whichever planner ran" unless DECIDED.dig("env", "RUN") == "${{ steps.ansible-plan.outputs.run || steps.plan.outputs.run }}"
 raise "the decision must be the plan job's last word" unless JOB["steps"].last == DECIDED
+raise "the list of untested files must be read from whichever planner ran" unless
+  DECIDED.dig("env", "UNTESTED") == "${{ steps.ansible-plan.outputs.untested || steps.plan.outputs.untested }}"
 { "true" => true, "false" => true, "" => false, "True" => false, "maybe" => false, "true\nfalse" => false }.each do |decision, passes|
-  out, err, status = Open3.capture3({ "RUN" => decision }, "bash", "-e", "-c", DECIDED.fetch("run"))
+  out, err, status = Open3.capture3({ "RUN" => decision, "UNTESTED" => "[]" }, "bash", "-e", "-c", DECIDED.fetch("run"))
   raise "a plan that said #{decision.inspect} must #{passes ? 'pass' : 'fail'}: #{out}#{err}" unless status.success? == passes
   raise "a plan with no decision must say so: #{out}" unless passes || out.include?("::error::The plan ended without saying whether the technology gate is needed.")
+end
+{ "[]" => true, '[{"path":"a","why":"b"}]' => true, "" => false, "{}" => false, "not JSON" => false, "null" => false }.each do |listed, passes|
+  out, err, status = Open3.capture3({ "RUN" => "true", "UNTESTED" => listed }, "bash", "-e", "-c", DECIDED.fetch("run"))
+  raise "a plan that listed #{listed.inspect} must #{passes ? 'pass' : 'fail'}: #{out}#{err}" unless status.success? == passes
+  raise "a plan with no list must say so: #{out}" unless passes || out.include?("::error::The plan ended without saying which changed files no CI job runs.")
 end
 puts "changes: ok"

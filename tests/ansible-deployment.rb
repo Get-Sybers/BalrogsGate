@@ -1,4 +1,5 @@
 require "fileutils"
+require "json"
 require "open3"
 require "securerandom"
 require "tmpdir"
@@ -48,13 +49,17 @@ def play(work, entry, env, failure: nil, args: ["-v"])
   out
 end
 
-def plan(work, env, expected, repeat: false)
+# `untested` is what the plan has to say no CI job runs: pairs of a path and the reason.
+def plan(work, env, expected, repeat: false, untested: [])
   output = File.join(work, "output")
   FileUtils.rm_f(output)
   env = env.merge("GITHUB_OUTPUT" => output)
   out = play(work, "plan", env)
   raise "missing PR localhost inventory target:\n#{out}" if env["CI_PR_NUMBER"] == "42" && !out.include?("[pr-42]")
-  raise "expected run=#{expected}:\n#{out}" unless File.read(output) == "run=#{expected}\n"
+  written = File.read(output).lines
+  raise "expected run=#{expected}:\n#{out}" unless written.size == 2 && written[0] == "run=#{expected}\n"
+  listed = JSON.parse(written[1][/\Auntested=(.*)\n\z/, 1])
+  raise "expected #{untested.inspect} as not run by CI, got #{listed.inspect}:\n#{out}" unless listed == untested.map { |path, why| { "path" => path, "why" => why } }
   return unless repeat
 
   out = play(work, "plan", env)
@@ -225,7 +230,7 @@ begin
              "ANSIBLE_ROLES_PATH" => File.join(installed, "roles"),
              "ANSIBLE_HOME" => File.join(work, "ansible"), "ANSIBLE_REMOTE_TEMP" => File.join(work, "remote"),
              "TMPDIR" => work, "CI_SOURCE" => candidate,
-             "CI_PLAN_PATHS" => "", "CI_PLAN_NOT_NEEDED" => "", "CI_BEFORE" => "", "CI_PR_NUMBER" => "" }
+             "CI_PLAN_PATHS" => "", "CI_PLAN_NOT_NEEDED" => "", "CI_PLAN_NOT_RUN" => "", "CI_BEFORE" => "", "CI_PR_NUMBER" => "" }
   imports = File.join(work, "imports.yml")
   File.write(imports, <<~YAML)
     ---
@@ -266,6 +271,39 @@ begin
   raise "a plan with an unplaced file wrote a decision" if File.exist?(untold.fetch("GITHUB_OUTPUT"))
   play(work, "plan", untold.merge(code).merge("CI_PLAN_NOT_NEEDED" => "src/[a-z]*"), failure: "only literal, * or ? pattern characters")
 
+  # A gate that runs proves nothing about a file it cannot run: on a pull request the plan names those,
+  # in the caller's words, and only there.
+  cannot = "src/deep/*   nothing here can run it  \n\ndocs/line?break\n"
+  plan(work, common.merge(code).merge("CI_PLAN_NOT_RUN" => cannot), true,
+       untested: [["docs/line\nbreak", "the caller lists it as a file no CI job runs"], ["src/deep/change.go", "nothing here can run it"]])
+  plan(work, common.merge(code).merge("CI_PLAN_NOT_RUN" => "src/* the first\nsrc/deep/* the second"), true, untested: [["src/deep/change.go", "the first"]])
+  # The gate is not let off for such a file, and with paths set it has its rule.
+  plan(work, common.merge(code).merge("CI_PLAN_PATHS" => "*.rb", "CI_PLAN_NOT_NEEDED" => ".github/scripts/*", "CI_PLAN_NOT_RUN" => "src/* #{cannot.split.first}"), true,
+       untested: [["src/deep/change.go", "src/deep/*"]])
+  play(work, "plan", common.merge(code).merge("CI_PLAN_NOT_RUN" => "src/[a-z]* why", "GITHUB_OUTPUT" => File.join(work, "untold-output")),
+       failure: "A pattern in not-run holds only literal, * or ? characters.")
+
+  # A workflow that does not start on a pull request is not run by one; a reusable one is the caller's to list.
+  workflows = merge_candidate(candidate, base, {
+    ".github/workflows/release.yml" => "on:\n  push:\n    tags:\n      - v*\n", ".github/workflows/one.yaml" => "on: push\n",
+    ".github/workflows/links.yml" => "\"on\":\n  workflow_dispatch:\n  schedule:\n    - cron: \"1 1 * * *\"\n",
+    ".github/workflows/list.yml" => "on: [push, pull_request]\n", ".github/workflows/ci.yml" => "on:\n  pull_request:\n  push:\n",
+    ".github/workflows/reusable-x.yml" => "on:\n  workflow_call:\n", ".github/workflows/none.yml" => "name: x\n", ".github/workflows/notes.md" => "# notes\n"
+  })
+  starts = [[".github/workflows/links.yml", "it starts on schedule workflow_dispatch and not on a pull request"],
+            [".github/workflows/none.yml", "it starts on nothing and not on a pull request"],
+            [".github/workflows/one.yaml", "it starts on push and not on a pull request"],
+            [".github/workflows/release.yml", "it starts on push and not on a pull request"]]
+  plan(work, common.merge(workflows), true, untested: starts)
+  plan(work, common.merge(workflows).merge("CI_PLAN_NOT_RUN" => ".github/workflows/reusable-x.yml no job here calls it\n.github/workflows/links.yml the nightly check"), true,
+       untested: [[".github/workflows/links.yml", "the nightly check"]] + starts.drop(1) + [[".github/workflows/reusable-x.yml", "no job here calls it"]])
+  broken = merge_candidate(candidate, base, { ".github/workflows/broken.yml" => "on: [\n" })
+  play(work, "plan", common.merge(broken).merge("GITHUB_OUTPUT" => File.join(work, "untold-output")), failure: "A changed workflow cannot be read as YAML")
+  raise "a plan that could not read a workflow wrote a decision" if File.exist?(File.join(work, "untold-output"))
+  removed = merge_candidate(candidate, workflows.fetch("GITHUB_SHA"), { ".github/workflows/release.yml" => nil })
+  plan(work, common.merge(removed), true) # A workflow that is gone has nothing left to run.
+  git(candidate, "checkout", "--detach", code.fetch("GITHUB_SHA"))
+
   # A file that is removed needs no rule any more, and its removal runs the gate.
   gone = merge_candidate(candidate, base, { "src/base.go" => nil })
   plan(work, common.merge(gone).merge("CI_PLAN_PATHS" => "*.rb", "CI_PLAN_NOT_NEEDED" => ".github/scripts/*"), true)
@@ -291,6 +329,8 @@ begin
     play(work, "plan", event.merge("CI_PLAN_PATHS" => "*.rb", "GITHUB_OUTPUT" => File.join(work, "event-output")), failure: "No rule places 5 tracked file(s)")
     raise "a plan with an unplaced file wrote a decision on #{event['GITHUB_EVENT_NAME']}" if File.exist?(File.join(work, "event-output"))
     plan(work, event.merge("CI_PLAN_PATHS" => "*.rb", "CI_PLAN_NOT_NEEDED" => rest), event["GITHUB_EVENT_NAME"] != "push")
+    # Only a pull request has checks that could be misread: nothing is listed on any other event.
+    plan(work, event.merge("CI_PLAN_NOT_RUN" => "docs/* a guide nothing runs\nREADME.md nothing runs it"), event["GITHUB_EVENT_NAME"] != "push")
   end
 
   # Sensitive inputs: vault-encrypted, never logged, and a plaintext file is refused.
@@ -307,7 +347,7 @@ begin
   git(candidate, "checkout", "--detach", docs.fetch("GITHUB_SHA"))
   out = play(work, "plan", common.merge(plain).merge("GITHUB_OUTPUT" => File.join(work, "vault-output")), args: ["-vvv"])
   raise "a vault secret reached the log" if out.include?(secret)
-  raise "vault run changed the decision" unless File.read(File.join(work, "vault-output")) == "run=false\n"
+  raise "vault run changed the decision" unless File.read(File.join(work, "vault-output")) == "run=false\nuntested=[]\n"
   trusted = push.merge("CI_BEFORE" => base, "CI_VAULT_FILE" => vault, "GITHUB_OUTPUT" => File.join(work, "trusted-output"))
   out = play(work, "plan", trusted, args: ["-vvv", "--vault-password-file", password])
   raise "a vault secret reached the log" if out.include?(secret)

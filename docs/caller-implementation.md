@@ -78,6 +78,11 @@ check fails until the owner has applied the new rules on GitHub, so the file
 on the default branch is never ahead of the rules in force. The check reads
 and changes nothing.
 
+Never require `tested / Every changed file is tested`. It fails by design on
+a pull request that changes a file no CI job can run, and names it, so that
+the pull request says how the file was proven. A required check that such a
+change could never meet would only teach people to route around it.
+
 Require only `all_green`; never require individual jobs, which are skipped
 when the change planner finds nothing to run. `all_green` passes on the
 result of `verdict`, which is BalrogsGate's `reusable-all-green.yml`: a caller
@@ -258,7 +263,8 @@ ref, SHA and both merge parents before creating an in-memory localhost-only
 inventory target.
 
 The opt-in planner supports newline-separated literal, `*` and `?` patterns
-(`*` can span directories), for `paths` and for `not-needed`. With no `paths`,
+(`*` can span directories), for `paths`, for `not-needed` and for the patterns of
+`not-run`. With no `paths`,
 a change skips the technology gate only when every changed file is
 documentation or matches `not-needed`; workflow, action and controller changes
 always run it. With `paths`, a tracked file that neither list places and that
@@ -297,6 +303,32 @@ The controller also runs with a fixed runtime. It never loads an
 `ansible.cfg`, gathers no facts, uses only an in-memory fact cache, and writes
 no retry files or syslog entries. Its log shows only changes and errors, and
 its sole output is the `run=true|false` decision.
+
+### Naming what CI cannot run
+
+A gate that runs proves nothing about a file it cannot run: a play that needs
+a live machine, a script only a release runs, a workflow that starts on a
+schedule. List such files in the planner's `not-run` input, one glob and its
+reason to a line, and add this job to `ci.yml`, beside the others and with
+nothing waiting for it:
+
+```yaml
+  tested:
+    needs:
+      - changes
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-tested.yml@vX.Y.Z
+    permissions:
+      contents: none
+    with:
+      untested: ${{ needs.changes.outputs.untested }}
+```
+
+On a pull request it fails when a changed file is one of those, or a workflow
+that does not start on a pull request, and names each with its reason. A red
+`tested` is work to do: give the file a test CI can run, or say on the pull
+request how it was proven. The caller templates do not carry the job yet:
+BalrogsGate cannot run a template, so the check would name the template
+itself.
 
 ## Verification checklist
 

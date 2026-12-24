@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Write `untested` beside `run`: on a pull request, the changed files no CI job runs. They are the
+  ones `change_plan_not_run` (`CI_PLAN_NOT_RUN`) names, each with its reason, and any changed
+  workflow that does not start on a pull request.
 - Fail the plan on a tracked file that no rule places when the technology gate is narrowed to
   `change_plan_paths`, and name it. A changed file the gate was not told about no longer
   answers "not needed". `change_plan_not_needed` (`CI_PLAN_NOT_NEEDED`) names the files the

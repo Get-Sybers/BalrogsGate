@@ -1,0 +1,67 @@
+---
+# The check `every changed file is tested`. It is handed the plan's list of the
+# changed files that no CI job runs and fails when there is one, naming each
+# with the reason: a play that needs a live machine, a workflow that starts on
+# a schedule, a template that only another repository runs.
+#
+# It does not block a merge: the caller's verdict does not wait for it, because
+# CI has no means to run those files and a required check could never be met
+# by a change to one. It keeps a pull request from looking tested where it is
+# not. A red one is work to do: say on the pull request how those files were
+# proven, or give them a test CI can run.
+name: Reusable | Tested
+
+on:
+  workflow_call:
+    inputs:
+      untested:
+        description: The plan's `untested` output, the changed files no CI job runs as a JSON list of `path` and `why`
+        type: string
+        required: true
+
+permissions:
+  contents: none
+
+jobs:
+  tested:
+    name: Every changed file is tested
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      contents: none
+    steps:
+      - name: Name every changed file that no CI job runs
+        shell: bash
+        env:
+          UNTESTED: ${{ inputs.untested }}
+        run: |
+          set -euo pipefail
+          # File names come from the change under test: each is escaped before it reaches a workflow command.
+          if ! named="$(jq -er '
+            def property: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A") | gsub(":"; "%3A") | gsub(","; "%2C");
+            def data: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
+            def cell: gsub("[\r\n]"; " ") | gsub("\\|"; "\\|") | gsub("`"; "\u0027");
+            if type == "array" and all(.[]; type == "object" and (.path | type) == "string" and (.why | type) == "string")
+            then {count: length,
+                  errors: [.[] | "::error file=\(.path | property),title=Not run by CI::\(.path | data): \(.why | data)"],
+                  rows: [.[] | "| `\(.path | cell)` | \(.why | cell) |"]}
+            else error("not a list of files") end
+          ' <<< "$UNTESTED")"; then
+            echo "::error::The plan did not say which changed files no CI job runs, so nothing is known about them."
+            exit 1
+          fi
+          count="$(jq -r .count <<< "$named")"
+          if (( count == 0 )); then
+            echo "A CI job runs for every changed file that can be run." | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+            exit 0
+          fi
+          jq -r '.errors[]' <<< "$named"
+          {
+            echo "**$count changed file(s) that no CI job runs.**"
+            echo
+            echo "| File | Why no CI job runs it |"
+            echo "| --- | --- |"
+            jq -r '.rows[]' <<< "$named"
+          } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          echo "$count changed file(s) that no CI job runs. What the checks on this pull request prove does not include them: say in the pull request how they were proven."
+          exit 1
