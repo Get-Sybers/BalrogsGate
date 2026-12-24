@@ -2,10 +2,16 @@
 # BalrogsGate's own CI, built from its reusable planner, docs tier and verdict:
 # changes, docs -> lint -> test -> verdict -> all_green. Documentation runs
 # only the docs tier; any workflow change runs everything.
+#
+# It runs on every pull request and on every push to main, so that the commit a
+# release is cut from is a commit a run has judged.
 name: CI
 
 on:
   pull_request:
+    branches:
+      - main
+  push:
     branches:
       - main
   merge_group:
