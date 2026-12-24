@@ -102,6 +102,9 @@ The staged release template enables `ansible-preflight`. Land the
 on `main` before tagging. Before any project script runs or deployment job
 becomes eligible, read-only preflight checks for a protected `v` tag push,
 ancestry on `main`, a relative artifact path, and readable release adapters.
+A run that is started for anything but a `v` tag, or for a tag that was not
+pushed while the preflight is on, fails at its first step and checks out
+nothing: it is never skipped, because a skipped release ends without a failure.
 Only after ancestry is checked does the job read the tagged checkout's
 manifest and install the controller from GitHub. It does not configure or audit GitHub environments, reviewers
 or cloud trust; these protections must still be verified separately as above.

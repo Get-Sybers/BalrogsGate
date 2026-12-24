@@ -21,7 +21,8 @@ on:
         description: Unlocks .github/ci-deployment/vault.yml (ansible-vault) when the caller keeps sensitive controller inputs.
         required: false
 
-permissions: {}
+permissions:
+  contents: none
 
 concurrency:
   group: release-${{ github.repository }}
@@ -35,12 +36,28 @@ defaults:
 jobs:
   lint:
     name: Lint
-    if: startsWith(github.ref, 'refs/tags/v') && (!inputs.ansible-preflight || github.event_name == 'push')
+    # No condition of its own. A release whose first job is skipped skips every
+    # job behind it and ends without a failure, having released nothing: the
+    # first step fails instead, before anything is checked out.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
     steps:
+      - name: Require a v tag, and a pushed one for the preflight
+        env:
+          REF: ${{ github.ref }}
+          EVENT: ${{ github.event_name }}
+          PREFLIGHT: ${{ inputs.ansible-preflight }}
+        run: |
+          if [[ "$REF" != refs/tags/v* ]]; then
+            echo "::error::A staged release runs for a v tag. This run is for $REF, so nothing is released."
+            exit 1
+          fi
+          if [[ "$PREFLIGHT" == true && "$EVENT" != push ]]; then
+            echo "::error::The release preflight runs for a pushed tag. This run was started by $EVENT, so nothing is released."
+            exit 1
+          fi
       - name: Checkout the tag with main's history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
