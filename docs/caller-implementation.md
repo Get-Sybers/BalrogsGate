@@ -62,6 +62,21 @@ or import them through the UI.
 | `main` | `~DEFAULT_BRANCH`, no bypass actors | Pull request with 1 code-owner approval; dismiss stale reviews; last push approved; threads resolved; squash only. Required status check **`all_green`** from GitHub Actions (integration 15368), strict. Signed commits, linear history, no deletion, no force-push. |
 | `tags` | `refs/tags/v*` | No update and no deletion. If releases are cut by pushing a tag, also restrict creation to the maintainer. |
 
+Nothing applies a ruleset for a repository, so `rules.yml` checks that it was
+done. Every night, and when a rule file changes, it reads the rules GitHub
+enforces and fails when the default branch does not require `all_green` from
+GitHub Actions, or when a file under `.github/rulesets/` differs from the
+ruleset of its name on GitHub or names one that does not exist. Only what a
+file says is compared, so a parameter GitHub adds on its own is no
+difference. Bypass actors are compared when the run's token is shown them,
+which the token of a workflow is not: check those by hand when a ruleset
+changes.
+
+**Apply first, merge second.** On a pull request that changes a rule file the
+check fails until the owner has applied the new rules on GitHub, so the file
+on the default branch is never ahead of the rules in force. The check reads
+and changes nothing.
+
 Require only `all_green`; never require individual jobs, which are skipped
 when the change planner finds nothing to run. `all_green` passes on the
 result of `verdict`, which is BalrogsGate's `reusable-all-green.yml`: a caller
@@ -163,6 +178,7 @@ reads `.lycheeignore` from the working directory only, so with
 | Stack files: for Go, each module's `go.mod` and `.golangci.yml` (with golangci-lint pinned in `.pre-commit-config.yaml`); for shell and other stacks, a `Makefile` with `conform` | Handbook stack template | The technology gate |
 | `.github/workflows/ci.yml` | `templates/ci-<stack>.yml` | Every repository |
 | `.github/workflows/links.yml`, `update.yml` | `templates/` | Recommended for private and public callers |
+| `.github/workflows/rules.yml`, with the rules as `.github/rulesets/main.json` and `tags.json` and the [controller manifest](#ansible-deployment-controller) | `templates/rules.yml`; the rule files from the handbook template | Every repository that requires `all_green` |
 | `.github/workflows/scorecard.yml` (public only) | `templates/` | Recommended |
 | `.github/workflows/release.yml` with `.github/scripts/{lint,test,build,deploy}.sh` | `templates/release.yml` | Staged releases |
 | `.github/workflows/release.yml` with `.goreleaser.yaml` | `templates/release-go.yml` | Go releases |
@@ -172,7 +188,8 @@ published `vX.Y.Z` release tag; see [How callers consume CI](secure-release.md#h
 
 ### Ansible deployment controller
 
-The Ansible CI and staged release templates opt into `get_sybers.ci_deployment`.
+The Ansible CI and staged release templates opt into `get_sybers.ci_deployment`,
+and `rules.yml` runs one of its plays.
 The collection is not vendored. Each caller keeps a two-file manifest in
 `.github/ci-deployment/`, copied from `templates/ci-deployment/`:
 

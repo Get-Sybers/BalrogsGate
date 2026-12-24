@@ -4,11 +4,14 @@
 boolean `run` to a step-owned GitHub output file.
 `get_sybers.ci_deployment.release_preflight` checks the release event, tag,
 ancestry and staged release adapter files without deploying anything.
+`get_sybers.ci_deployment.rules` reads the rules GitHub enforces and fails when
+the default branch does not require `all_green`, or when a file under
+`.github/rulesets/` is not the ruleset of its name on GitHub. It changes nothing.
 
 Install from GitHub through a manifest pinned to an immutable BalrogsGate `vX.Y.Z` release tag
 (see `templates/ci-deployment/requirements.yml`):
 `ansible-galaxy collection install --offline -r requirements.yml -p <path>`.
-Both entry points can be statically imported with `ansible.builtin.import_playbook`
+Every entry point can be statically imported with `ansible.builtin.import_playbook`
 or run by FQCN. Put `<path>` on `ANSIBLE_COLLECTIONS_PATH`.
 Use an explicit localhost inventory (`-i localhost,`).
 

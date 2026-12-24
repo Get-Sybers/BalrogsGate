@@ -1,0 +1,97 @@
+---
+# Compare the rules GitHub enforces with the gate and with the repository's rule
+# files (.github/rulesets/*.json), using the play pinned in
+# .github/ci-deployment/requirements.yml. The run fails when the default branch
+# does not require `all_green` from GitHub Actions, or when a rule file differs
+# from the ruleset of its name on GitHub or names one that does not exist.
+#
+# It reads and changes nothing: applying a ruleset stays with the repository's
+# owner. A rule file is applied on GitHub first and merged second, so that the
+# file on the default branch is never ahead of the rules in force.
+name: Reusable | Rules
+
+on:
+  workflow_call:
+
+permissions:
+  contents: none
+
+jobs:
+  rules:
+    name: The rules in force are the rules on file
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout the reviewed controller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Never load Ansible code/config/dependencies from a PR's merge tree.
+          ref: >-
+            ${{ github.event_name == 'pull_request' &&
+                github.event.pull_request.base.ref == github.event.repository.default_branch &&
+                github.event.pull_request.base.sha ||
+                github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.sha ||
+                format('refs/heads/{0}', github.event.repository.default_branch) }}
+          path: ci-controller
+          persist-credentials: false
+          sparse-checkout: .github/ci-deployment
+      - name: Checkout the candidate as data
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: ci-source
+          persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
+      - name: Set up the Ansible controller
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install pinned Ansible
+        working-directory: ci-controller/.github/ci-deployment
+        run: pip install -r requirements.txt
+      - name: Require GitHub pins in the Ansible manifest
+        working-directory: ci-controller/.github/ci-deployment
+        run: |
+          yq -e '
+            ([.collections[]? | select(.name == "git+https://github.com/Get-Sybers/BalrogsGate.git#/.github/ci-deployment/ansible_collections/get_sybers/ci_deployment/")] | length) == 1 and
+            ([.collections[]? | select(.type != "git" or ((.name // "") | test("^git\+https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git(#/[A-Za-z0-9_./-]*)?$") | not))] | length) == 0 and
+            ([.collections[]? | select(.name == "git+https://github.com/Get-Sybers/BalrogsGate.git#/.github/ci-deployment/ansible_collections/get_sybers/ci_deployment/") | select((.version // "") | test("^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$"))] | length) == 1 and
+            ([.collections[]? | select(.name != "git+https://github.com/Get-Sybers/BalrogsGate.git#/.github/ci-deployment/ansible_collections/get_sybers/ci_deployment/") | select((.version // "") | test("^([0-9a-f]{40}|[0-9a-f]{64})$") | not)] | length) == 0 and
+            ([.roles[]? | select(((.name // "") | test("^[a-z0-9_.]+$") | not) or ((.src // "") | test("^git\+https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git$") | not) or ((.version // "") | test("^([0-9a-f]{40}|[0-9a-f]{64})$") | not))] | length) == 0
+          ' requirements.yml
+      - name: Install the controller from its GitHub manifest
+        working-directory: ci-controller/.github/ci-deployment
+        env:
+          ANSIBLE_HOME: ${{ runner.temp }}/ansible
+        run: |
+          ansible-galaxy collection install --offline -r requirements.yml -p "$ANSIBLE_HOME/collections"
+          ansible-galaxy role install --no-deps -r requirements.yml -p "$ANSIBLE_HOME/roles"
+      - name: Compare with Ansible
+        working-directory: ${{ runner.temp }}/ansible
+        env:
+          # Fixed runtime: no ansible.cfg, fact cache, retry files or syslog; log only changes and errors.
+          ANSIBLE_HOME: ${{ runner.temp }}/ansible
+          ANSIBLE_LOCAL_TEMP: ${{ runner.temp }}/ansible/tmp
+          ANSIBLE_COLLECTIONS_PATH: ${{ runner.temp }}/ansible/collections
+          ANSIBLE_ROLES_PATH: ${{ runner.temp }}/ansible/roles
+          ANSIBLE_COLLECTIONS_SCAN_SYS_PATH: "false"
+          ANSIBLE_GATHERING: explicit
+          ANSIBLE_CACHE_PLUGIN: memory
+          ANSIBLE_RETRY_FILES_ENABLED: "false"
+          ANSIBLE_NO_TARGET_SYSLOG: "true"
+          ANSIBLE_DISPLAY_OK_HOSTS: "false"
+          ANSIBLE_DISPLAY_SKIPPED_HOSTS: "false"
+          CI_SOURCE: ${{ github.workspace }}/ci-source
+          CI_BEFORE: ${{ github.event.before }}
+          CI_PR_NUMBER: ${{ github.event.pull_request.number }}
+          CI_PR_BASE: ${{ github.event.pull_request.base.sha }}
+          CI_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          CI_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          # The run's own short-lived token, to read the rules with. It may read contents and nothing more.
+          CI_GITHUB_TOKEN: ${{ github.token }}
+        run: ansible-playbook -i localhost, get_sybers.ci_deployment.rules
+      - name: Remove the Ansible controller
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/ansible" ci-controller ci-source

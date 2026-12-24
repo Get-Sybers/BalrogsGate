@@ -1,0 +1,31 @@
+---
+# The rules GitHub enforces, held to the gate and to the rule files: the default
+# branch has to require `all_green`, and each file under .github/rulesets/ has
+# to be the ruleset of its name on GitHub. Apply a changed rule file on GitHub
+# first and merge it second. Needs the manifest in .github/ci-deployment/.
+# Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
+name: Rules
+
+on:
+  schedule:
+    - cron: "35 5 * * *"
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/rulesets/**
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/rulesets/**
+
+permissions:
+  contents: none
+
+jobs:
+  rules:
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-rules.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      contents: read

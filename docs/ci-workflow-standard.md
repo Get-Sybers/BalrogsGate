@@ -27,6 +27,7 @@ template is named after the workflow file it becomes.
 | Release | `reusable-release-go.yml` | tag ancestry check -> goreleaser -> verified-checksum build-provenance attestation | `release-go.yml` |
 | Schedule | `reusable-links.yml` | Nightly external links into one report issue | `links.yml` |
 | Schedule | `reusable-update.yml` | Weekly `prek update --cooldown-days 7` into one PR | `update.yml` |
+| Schedule | `reusable-rules.yml` | Nightly and when a rule file changes: the default branch requires `all_green`, and each rule file is the ruleset in force | `rules.yml` |
 | Schedule | (inline) | OpenSSF Scorecard; must run in the repository's own workflow | `scorecard.yml` |
 
 The Ansible caller and staged release template opt into the versioned
@@ -187,8 +188,8 @@ code, moving design notes into `docs/`, or splitting the file.
    starts, `all_green` red), and a PR whose gate is switched off by hand
    (`verdict` names it as skipped, `all_green` red). Then require `all_green`
    in the branch ruleset.
-4. Add `links.yml`, `update.yml` and `scorecard.yml`; add a release template if
-   the repository ships artifacts.
+4. Add `links.yml`, `update.yml`, `rules.yml` and `scorecard.yml`; add a release
+   template if the repository ships artifacts.
 
 BalrogsGate tests itself with the same shape (`.github/workflows/ci.yml`). Run the
 checks locally with `bash .github/scripts/lint.sh` (Go and shellcheck) and
