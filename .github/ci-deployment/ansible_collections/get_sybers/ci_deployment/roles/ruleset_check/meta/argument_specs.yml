@@ -1,0 +1,28 @@
+---
+argument_specs:
+  main:
+    short_description: Compare the rules GitHub enforces with the required gate and the rule files.
+    options:
+      ruleset_check_repository:
+        type: str
+        description: The repository as owner/name, defaulting to GITHUB_REPOSITORY.
+      ruleset_check_api:
+        type: str
+        description: The GitHub REST API, defaulting to GITHUB_API_URL.
+      ruleset_check_branch:
+        type: str
+        description: The default branch, defaulting to CI_DEFAULT_BRANCH.
+      ruleset_check_token:
+        type: str
+        description: >-
+          The run's own short-lived token, defaulting to CI_GITHUB_TOKEN. It reads and changes
+          nothing else. Without one the rules of a public repository are read anonymously.
+      ruleset_check_required:
+        type: str
+        description: The status check the default branch has to require.
+      ruleset_check_integration:
+        type: int
+        description: The app that has to report that check.
+      ruleset_check_directory:
+        type: str
+        description: The directory of rule files, relative to the checkout.

@@ -1,0 +1,6 @@
+---
+ruleset_check_repo_api: "{{ ruleset_check_api }}/repos/{{ ruleset_check_repository }}"
+ruleset_check_headers: >-
+  {{ {'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'}
+     | ansible.builtin.combine({'Authorization': 'Bearer ' ~ ruleset_check_token} if ruleset_check_token else {}) }}
+ruleset_check_file_name: '^[A-Za-z0-9._-]+\.json\Z'

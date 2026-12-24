@@ -1,0 +1,15 @@
+---
+- name: Validate the event and populate the local inventory
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  any_errors_fatal: true
+  roles:
+    - get_sybers.ci_deployment.ci_context
+
+- name: Compare the rules GitHub enforces with the gate and the rule files
+  hosts: ci_candidate
+  gather_facts: false
+  any_errors_fatal: true
+  roles:
+    - get_sybers.ci_deployment.ruleset_check

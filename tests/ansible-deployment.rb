@@ -95,7 +95,7 @@ raise "caller pip pins drifted from the collection" unless
   File.read(File.join(ROOT, "templates/ci-deployment/requirements.txt")) == File.read(File.join(ROOT, collection_dir, "requirements.txt"))
 
 manifest_steps = {}
-{ "reusable-changes.yml" => "plan", "reusable-release.yml" => "lint" }.each do |file, job|
+{ "reusable-changes.yml" => "plan", "reusable-release.yml" => "lint", "reusable-rules.yml" => "rules" }.each do |file, job|
   steps = load_yaml(".github/workflows/#{file}").dig("jobs", job, "steps")
   check = steps.find { |step| step["name"] == "Require GitHub pins in the Ansible manifest" }
   install = steps.find { |step| step["name"] == "Install the controller from its GitHub manifest" }
