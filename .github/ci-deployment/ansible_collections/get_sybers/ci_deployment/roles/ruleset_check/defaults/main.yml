@@ -1,0 +1,9 @@
+---
+ruleset_check_repository: "{{ lookup('ansible.builtin.env', 'GITHUB_REPOSITORY') }}"
+ruleset_check_api: "{{ lookup('ansible.builtin.env', 'GITHUB_API_URL') | default('https://api.github.com', true) }}"
+ruleset_check_branch: "{{ lookup('ansible.builtin.env', 'CI_DEFAULT_BRANCH') }}"
+ruleset_check_token: "{{ lookup('ansible.builtin.env', 'CI_GITHUB_TOKEN') }}"
+ruleset_check_required: all_green
+# GitHub Actions, so that no other app can report the check in its place.
+ruleset_check_integration: 15368
+ruleset_check_directory: .github/rulesets
