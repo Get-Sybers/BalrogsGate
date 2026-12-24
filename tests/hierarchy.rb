@@ -5,6 +5,8 @@ require "yaml"
 ROOT = File.expand_path("..", __dir__)
 TIER_ONE = %w[changes lint docs].freeze
 TAIL = %w[verdict all_green].freeze
+# Stands beside the gate and blocks nothing: it names what no CI job runs.
+BESIDE = %w[tested].freeze
 
 def load(path) = YAML.safe_load_file(File.join(ROOT, path))
 def needs(job) = Array(job["needs"])
@@ -16,7 +18,7 @@ callers = Dir[File.join(ROOT, "templates/ci-*.yml")].map { |p| p.delete_prefix("
 fail!("no CI templates") if callers.empty?
 (callers + [".github/workflows/ci.yml"]).each do |path|
   jobs = load(path).fetch("jobs")
-  others = jobs.keys - TAIL
+  others = jobs.keys - TAIL - BESIDE
   planned = others.select { |name| jobs[name]["if"].to_s.include?("needs.changes.outputs.run") }
   # all_green is the required check. It judges nothing itself: it passes on the verdict.
   gate = jobs.fetch("all_green") { fail!("#{path}: no all_green job") }
@@ -38,6 +40,14 @@ fail!("no CI templates") if callers.empty?
   # Only a plan that said `false` lets a job off; one that said nothing asks for everything.
   excuse = "${{ needs.changes.outputs.run == 'false' && '#{planned.join(' ')}' || '' }}"
   fail!("#{path}: verdict must let #{planned} off only when the plan said false") unless verdict.dig("with", "not-needed") == excuse
+  # tested says what the checks do not prove. It must never hold up a merge, so nothing waits for it.
+  tested = jobs.fetch("tested") { fail!("#{path}: no tested job") }
+  fail!("#{path}: tested must wait for the plan alone and run whenever the plan did") unless needs(tested) == ["changes"] && tested["if"].nil?
+  fail!("#{path}: tested must call reusable-tested.yml") unless
+    tested["uses"].to_s.match?(%r{(\A\./|/)\.github/workflows/reusable-tested\.yml(@|\z)})
+  fail!("#{path}: tested must be handed the plan's list") unless tested.dig("with", "untested") == "${{ needs.changes.outputs.untested }}"
+  fail!("#{path}: tested must hold no permission") unless tested["permissions"] == { "contents" => "none" }
+  fail!("#{path}: nothing may wait for tested: it does not block") if jobs.any? { |_, job| needs(job).include?("tested") }
   fail!("#{path}: changes must not wait for another job") unless needs(jobs.fetch("changes")).empty? && jobs["changes"]["if"].nil?
   # Documentation is linted on every event, so the docs tier is never planned away.
   docs = jobs.fetch("docs") { fail!("#{path}: no docs job") }

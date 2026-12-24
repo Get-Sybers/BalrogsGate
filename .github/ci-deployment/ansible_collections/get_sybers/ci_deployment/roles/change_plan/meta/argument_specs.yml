@@ -15,6 +15,12 @@ argument_specs:
           Newline-delimited patterns, as for change_plan_paths, for files the technology
           gate does not depend on and that are not documentation. With change_plan_paths
           set, a tracked file that neither list places fails the plan.
+      change_plan_not_run:
+        type: str
+        description: >-
+          Files no CI job can run, one to a line: a pattern as for change_plan_paths, with no
+          space in it, then the reason. On a pull request the changed ones are written to the
+          output as `untested`, with any changed workflow that does not start on a pull request.
       change_plan_output:
         type: path
         description: Absolute path to the plan step's dedicated GitHub output file.

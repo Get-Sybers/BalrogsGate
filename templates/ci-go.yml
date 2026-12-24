@@ -7,6 +7,8 @@
 # `verdict` holds every job to what the plan asked of it, so a skipped gate
 # passes only where the plan said it is not needed; `all_green`, the one
 # status check the ruleset requires, passes on that verdict.
+# `tested` stands beside them and blocks nothing: it fails when the change
+# touches a file that no CI job runs, and names it.
 # Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
 name: CI
 
@@ -111,6 +113,16 @@ jobs:
     # Arm runners are free for public repositories; private repositories may need:
     # with:
     #   platforms: '["ubuntu-24.04"]'
+
+  # Does not block: it names each changed file that no CI job runs.
+  tested:
+    needs:
+      - changes
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-tested.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      contents: none
+    with:
+      untested: ${{ needs.changes.outputs.untested }}
 
   verdict:
     if: ${{ always() }}

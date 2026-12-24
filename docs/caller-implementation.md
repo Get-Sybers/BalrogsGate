@@ -78,6 +78,11 @@ check fails until the owner has applied the new rules on GitHub, so the file
 on the default branch is never ahead of the rules in force. The check reads
 and changes nothing.
 
+Never require `tested / Every changed file is tested`. It fails by design on
+a pull request that changes a file no CI job can run, and names it, so that
+the pull request says how the file was proven. A required check that such a
+change could never meet would only teach people to route around it.
+
 Require only `all_green`; never require individual jobs, which are skipped
 when the change planner finds nothing to run. `all_green` passes on the
 result of `verdict`, which is BalrogsGate's `reusable-all-green.yml`: a caller
@@ -258,7 +263,8 @@ ref, SHA and both merge parents before creating an in-memory localhost-only
 inventory target.
 
 The opt-in planner supports newline-separated literal, `*` and `?` patterns
-(`*` can span directories), for `paths` and for `not-needed`. With no `paths`,
+(`*` can span directories), for `paths`, for `not-needed` and for the patterns of
+`not-run`. With no `paths`,
 a change skips the technology gate only when every changed file is
 documentation or matches `not-needed`; workflow, action and controller changes
 always run it. With `paths`, a tracked file that neither list places and that
