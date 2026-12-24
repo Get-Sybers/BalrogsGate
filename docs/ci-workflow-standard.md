@@ -23,7 +23,7 @@ template is named after the workflow file it becomes.
 | 2 Container | `reusable-container.yml` | hadolint -> build caller's Bake target -> scan each publish-candidate platform digest -> promote unchanged digests to GHCR (never on PRs) | `ci-container.yml` |
 | 2 Other | `reusable-conform.yml` | `make conform` on chosen runners (Swift, PowerShell, Python...) | `ci-conform.yml` |
 | Verdict | `reusable-all-green.yml` | Hold every job to what the plan asked of it; the caller's `all_green` passes the result on | All `ci-*.yml` |
-| Beside | `reusable-tested.yml` | Name each changed file that no CI job runs; fails on one and blocks nothing | All `ci-*.yml` |
+| Beside | `reusable-tested.yml` | Name each changed file that no CI job runs; fails on one and blocks nothing | BalrogsGate's own `ci.yml`; a caller [adds the job](caller-implementation.md#naming-what-ci-cannot-run) |
 | Release | `reusable-release.yml` | lint -> test -> build once -> `staging` -> `production` | `release.yml` |
 | Release | `reusable-release-go.yml` | tag ancestry check -> goreleaser -> verified-checksum build-provenance attestation | `release-go.yml` |
 | Schedule | `reusable-links.yml` | Nightly external links into one report issue | `links.yml` |

@@ -304,6 +304,32 @@ The controller also runs with a fixed runtime. It never loads an
 no retry files or syslog entries. Its log shows only changes and errors, and
 its sole output is the `run=true|false` decision.
 
+### Naming what CI cannot run
+
+A gate that runs proves nothing about a file it cannot run: a play that needs
+a live machine, a script only a release runs, a workflow that starts on a
+schedule. List such files in the planner's `not-run` input, one glob and its
+reason to a line, and add this job to `ci.yml`, beside the others and with
+nothing waiting for it:
+
+```yaml
+  tested:
+    needs:
+      - changes
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-tested.yml@vX.Y.Z
+    permissions:
+      contents: none
+    with:
+      untested: ${{ needs.changes.outputs.untested }}
+```
+
+On a pull request it fails when a changed file is one of those, or a workflow
+that does not start on a pull request, and names each with its reason. A red
+`tested` is work to do: give the file a test CI can run, or say on the pull
+request how it was proven. The caller templates do not carry the job yet:
+BalrogsGate cannot run a template, so the check would name the template
+itself.
+
 ## Verification checklist
 
 1. Open a documentation-only PR. Expected: lint and docs pass, the technology gate is

@@ -41,12 +41,16 @@ fail!("no CI templates") if callers.empty?
   excuse = "${{ needs.changes.outputs.run == 'false' && '#{planned.join(' ')}' || '' }}"
   fail!("#{path}: verdict must let #{planned} off only when the plan said false") unless verdict.dig("with", "not-needed") == excuse
   # tested says what the checks do not prove. It must never hold up a merge, so nothing waits for it.
-  tested = jobs.fetch("tested") { fail!("#{path}: no tested job") }
-  fail!("#{path}: tested must wait for the plan alone and run whenever the plan did") unless needs(tested) == ["changes"] && tested["if"].nil?
-  fail!("#{path}: tested must call reusable-tested.yml") unless
-    tested["uses"].to_s.match?(%r{(\A\./|/)\.github/workflows/reusable-tested\.yml(@|\z)})
-  fail!("#{path}: tested must be handed the plan's list") unless tested.dig("with", "untested") == "${{ needs.changes.outputs.untested }}"
-  fail!("#{path}: tested must hold no permission") unless tested["permissions"] == { "contents" => "none" }
+  # BalrogsGate runs it on itself. A caller template gets the job once a job here can run a template:
+  # until then the check would name the template as a file that no CI job runs.
+  fail!("#{path}: no tested job") if path == ".github/workflows/ci.yml" && !jobs.key?("tested")
+  if (tested = jobs["tested"])
+    fail!("#{path}: tested must wait for the plan alone and run whenever the plan did") unless needs(tested) == ["changes"] && tested["if"].nil?
+    fail!("#{path}: tested must call reusable-tested.yml") unless
+      tested["uses"].to_s.match?(%r{(\A\./|/)\.github/workflows/reusable-tested\.yml(@|\z)})
+    fail!("#{path}: tested must be handed the plan's list") unless tested.dig("with", "untested") == "${{ needs.changes.outputs.untested }}"
+    fail!("#{path}: tested must hold no permission") unless tested["permissions"] == { "contents" => "none" }
+  end
   fail!("#{path}: nothing may wait for tested: it does not block") if jobs.any? { |_, job| needs(job).include?("tested") }
   fail!("#{path}: changes must not wait for another job") unless needs(jobs.fetch("changes")).empty? && jobs["changes"]["if"].nil?
   # Documentation is linted on every event, so the docs tier is never planned away.
