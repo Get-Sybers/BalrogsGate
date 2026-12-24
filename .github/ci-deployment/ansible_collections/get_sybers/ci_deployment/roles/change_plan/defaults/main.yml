@@ -1,3 +1,4 @@
 ---
 change_plan_paths: "{{ lookup('ansible.builtin.env', 'CI_PLAN_PATHS') }}"
+change_plan_not_needed: "{{ lookup('ansible.builtin.env', 'CI_PLAN_NOT_NEEDED') }}"
 change_plan_output: "{{ lookup('ansible.builtin.env', 'GITHUB_OUTPUT') }}"
