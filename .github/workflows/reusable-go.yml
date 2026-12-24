@@ -20,7 +20,8 @@ on:
         type: boolean
         default: true
 
-permissions: {}
+permissions:
+  contents: none
 
 defaults:
   run:
@@ -61,8 +62,11 @@ jobs:
           jq -r '"Go modules: " + join(", ")' <<< "$modules" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
   lint:
-    name: Lint (${{ matrix.module }})
-    needs: modules
+    # No name of its own: GitHub lists a skipped matrix job under its name as
+    # written, expression and all. A job that runs is named after its matrix
+    # values, and a skipped one is listed as `lint`.
+    needs:
+      - modules
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -124,8 +128,10 @@ jobs:
           golangci-lint run "${config[@]}" ./...
 
   test:
-    name: Build and test (${{ matrix.module }}, ${{ matrix.os }})
-    needs: [modules, lint]
+    # Builds and tests. No name of its own, as for `lint`.
+    needs:
+      - modules
+      - lint
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     permissions:
@@ -157,8 +163,10 @@ jobs:
         run: go test -count=1 -shuffle=on ./...
 
   vuln:
-    name: govulncheck (${{ matrix.module }})
-    needs: [modules, lint]
+    # govulncheck. No name of its own, as for `lint`.
+    needs:
+      - modules
+      - lint
     if: inputs.vuln
     runs-on: ubuntu-24.04
     timeout-minutes: 10

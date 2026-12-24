@@ -49,6 +49,13 @@ ORDER.each do |file, edges|
     fail!("#{file}: #{job} must need #{parent}") unless needs(jobs.fetch(job)) == Array(parent)
   end
 end
+# A skipped matrix job is listed under its name as written, so a job that can be skipped has no name expression.
+Dir[File.join(ROOT, ".github/workflows/reusable-*.yml")].each do |file|
+  YAML.safe_load_file(file).fetch("jobs").each do |id, job|
+    next unless job.key?("if") || job.key?("needs")
+    fail!("#{File.basename(file)}: #{id} can be skipped, so its name must hold no expression") if job["name"].to_s.include?("${{")
+  end
+end
 release = load(".github/workflows/reusable-release.yml").fetch("jobs")
 %w[deploy-staging deploy-production].zip(%w[staging production]).each do |job, env|
   fail!("reusable-release.yml: #{job} must use #{env}") unless release.dig(job, "environment", "name") == env
