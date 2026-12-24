@@ -1,0 +1,47 @@
+---
+# SCRATCH, never merge. BalrogsGate holds no Go module and no collection, so the
+# first job of each gate fails here and every job behind it is skipped: the
+# checks list shows how a skipped job is named, as on main and with this change.
+name: SCRATCH names
+
+on:
+  pull_request:
+
+permissions:
+  contents: none
+
+jobs:
+  go-on-main:
+    uses: ./.github/workflows/scratch-go-on-main.yml
+    permissions:
+      contents: read
+  go-fixed:
+    uses: ./.github/workflows/reusable-go.yml
+    permissions:
+      contents: read
+  ansible-on-main:
+    uses: ./.github/workflows/scratch-ansible-on-main.yml
+    permissions:
+      contents: read
+    with:
+      integration: true
+  ansible-fixed:
+    uses: ./.github/workflows/reusable-ansible.yml
+    permissions:
+      contents: read
+    with:
+      integration: true
+  # How GitHub names a job that runs and has no name of its own, for a matrix
+  # shaped as the Ansible gate now shapes it.
+  sanity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    strategy:
+      matrix:
+        include: ${{ fromJSON('[{"env":"sanity-py3.13-2.21","python":"3.13"},{"env":"sanity-py3.12-2.19","python":"3.12"}]') }}
+    steps:
+      - name: Say which environment this is
+        env:
+          ENVIRONMENT: ${{ matrix.env }}
+          PYTHON: ${{ matrix.python }}
+        run: echo "$ENVIRONMENT on Python $PYTHON"

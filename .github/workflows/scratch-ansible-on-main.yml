@@ -1,0 +1,234 @@
+---
+# Ansible collection technology gate (handbook §3.4), proven in LXC and
+# proxmaxxing. Order: collection checks -> tox-ansible sanity and unit matrices
+# -> molecule / integration.
+# Reads galaxy.yml, requirements.yml, .ansible-lint, tox-ansible.ini,
+# test-requirements.txt, changelogs/ and scripts/check_pins.py.
+name: SCRATCH Ansible as on main
+
+on:
+  workflow_call:
+    inputs:
+      ansible-core:
+        description: ansible-core version shared by every job
+        type: string
+        default: "2.21.5"
+      python:
+        description: Python version for workflow tooling and tox-ansible matrix generation
+        type: string
+        default: "3.13"
+      molecule:
+        description: Run every molecule scenario under extensions/molecule
+        type: boolean
+        default: false
+      integration:
+        description: Run the matching tox-ansible integration environment
+        type: boolean
+        default: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  collection:
+    name: Lint, pins, changelog and build
+    outputs:
+      sanity-envs: ${{ steps.sanity-matrix.outputs.envlist }}
+      unit-envs: ${{ steps.unit-matrix.outputs.envlist }}
+      integration-envs: ${{ steps.integration-matrix.outputs.envlist }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python }}
+          cache: pip
+          cache-dependency-path: test-requirements.txt
+      - name: Install toolchain
+        env:
+          CORE: ${{ inputs.ansible-core }}
+        run: |
+          config=.pre-commit-config.yaml
+          [[ -f .github/.pre-commit-config.yaml ]] && config=.github/.pre-commit-config.yaml
+          rev="$(yq -r '.repos[] | select(.repo == "https://github.com/ansible/ansible-lint") | .rev' "$config")"
+          if [[ ! "$rev" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::.pre-commit-config.yaml must pin ansible-lint to a semantic version (got '$rev')"
+            exit 1
+          fi
+          python3 -m pip install -r test-requirements.txt "ansible-core==$CORE" "ansible-lint==${rev#v}"
+      - name: Cache pinned collections
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.ansible/collections
+          key: galaxy-${{ runner.os }}-${{ hashFiles('requirements.yml') }}
+      - name: Install pinned collections
+        run: ansible-galaxy collection install -r requirements.yml
+      - name: ansible-lint (production profile)
+        run: ansible-lint --profile production
+      - name: Pin discipline
+        run: python3 scripts/check_pins.py --resolve-git
+      - name: Changelog fragments
+        run: antsibull-changelog lint
+      - name: Build artifact
+        run: ansible-galaxy collection build --force --output-path dist/
+      - name: Generate supported sanity environments
+        id: sanity-matrix
+        run: tox --ansible --conf tox-ansible.ini --gh-matrix --matrix-scope sanity
+      - name: Generate supported unit environments
+        id: unit-matrix
+        run: tox --ansible --conf tox-ansible.ini --gh-matrix --matrix-scope unit
+      - name: Generate supported integration environments
+        id: integration-matrix
+        if: inputs.integration
+        run: tox --ansible --conf tox-ansible.ini --gh-matrix --matrix-scope integration
+
+  sanity:
+    name: Sanity (${{ matrix.env.name }})
+    needs: collection
+    strategy:
+      fail-fast: false
+      matrix:
+        env: ${{ fromJSON(needs.collection.outputs.sanity-envs) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        id: python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          # setup-python activates the last version; tox still finds the matrix interpreter.
+          python-version: |
+            ${{ matrix.env.python }}
+            ${{ inputs.python }}
+          cache: pip
+          cache-dependency-path: test-requirements.txt
+      - name: Install toolchain
+        env:
+          CORE: ${{ inputs.ansible-core }}
+        run: python3 -m pip install -r test-requirements.txt "ansible-core==$CORE"
+      - name: Cache tox-ansible environments
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tox
+          key: sanity-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ matrix.env.name }}-${{ hashFiles('test-requirements.txt', 'tox-ansible.ini') }}
+      - name: Run tox-ansible sanity environment
+        env:
+          TOX_ENV: ${{ matrix.env.name }}
+        run: tox --ansible -e "$TOX_ENV" --conf tox-ansible.ini
+
+  unit:
+    name: Unit (${{ matrix.env.name }})
+    needs: [collection, sanity]
+    strategy:
+      fail-fast: false
+      matrix:
+        env: ${{ fromJSON(needs.collection.outputs.unit-envs) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        id: python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: |
+            ${{ matrix.env.python }}
+            ${{ inputs.python }}
+          cache: pip
+          cache-dependency-path: test-requirements.txt
+      - name: Install toolchain
+        env:
+          CORE: ${{ inputs.ansible-core }}
+        run: python3 -m pip install -r test-requirements.txt "ansible-core==$CORE"
+      - name: Cache tox-ansible environments
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tox
+          key: unit-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ matrix.env.name }}-${{ hashFiles('test-requirements.txt', 'tox-ansible.ini') }}
+      - name: Run tox-ansible unit environment
+        env:
+          TOX_ENV: ${{ matrix.env.name }}
+        run: tox --ansible -e "$TOX_ENV" --conf tox-ansible.ini
+
+  molecule:
+    name: Molecule
+    needs: unit
+    if: inputs.molecule
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python }}
+          cache: pip
+          cache-dependency-path: test-requirements.txt
+      - name: Install toolchain
+        env:
+          CORE: ${{ inputs.ansible-core }}
+        run: python3 -m pip install -r test-requirements.txt "ansible-core==$CORE"
+      - name: Install pinned collections
+        run: ansible-galaxy collection install -r requirements.yml
+      - name: Converge, idempotence, verify and negative scenarios
+        run: molecule test --all
+
+  integration:
+    name: Integration (${{ matrix.env.name }})
+    needs: [collection, unit]
+    if: inputs.integration && contains(needs.collection.outputs.integration-envs, '"name"')
+    strategy:
+      fail-fast: false
+      matrix:
+        env: ${{ fromJSON(needs.collection.outputs.integration-envs) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: |
+            ${{ matrix.env.python }}
+            ${{ inputs.python }}
+          cache: pip
+          cache-dependency-path: test-requirements.txt
+      - name: Install toolchain
+        env:
+          CORE: ${{ inputs.ansible-core }}
+        run: python3 -m pip install -r test-requirements.txt "ansible-core==$CORE"
+      - name: Run tox-ansible integration environment
+        env:
+          TOX_ENV: ${{ matrix.env.name }}
+        run: tox --ansible -e "$TOX_ENV" --conf tox-ansible.ini
