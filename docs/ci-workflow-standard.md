@@ -25,7 +25,7 @@ template is named after the workflow file it becomes.
 | Release | `reusable-release.yml` | lint -> test -> build once -> `staging` -> `production` | `release.yml` |
 | Release | `reusable-release-go.yml` | tag ancestry check -> goreleaser -> verified-checksum build-provenance attestation | `release-go.yml` |
 | Schedule | `reusable-links.yml` | Nightly external links into one report issue | `links.yml` |
-| Schedule | `reusable-update.yml` | Weekly `prek update --cooldown-days 7` into one PR | `update.yml` |
+| Schedule | `reusable-update.yml` | Weekly: find what can be raised (`prek update --cooldown-days 7`, an optional repository command) -> open or refresh one signed PR with the owner's token | `update.yml` |
 | Schedule | (inline) | OpenSSF Scorecard; must run in the repository's own workflow | `scorecard.yml` |
 
 The Ansible caller and staged release template opt into the versioned
@@ -145,13 +145,14 @@ code, moving design notes into `docs/`, or splitting the file.
 | Markdown and offline links in the lint tier | A separate docs tier (`reusable-docs.yml`) adds spelling; the lint tier adds a comment budget | Documentation and comment volume are checked on their own terms |
 | `lychee-action`, `trivy-action`, cosign and syft | Checksum-pinned binaries; BuildKit SBOM and provenance plus a GitHub attestation | The Actions allowlist admits Get-Sybers, GitHub and Marketplace-verified creators only (LXC precedent) |
 | Trivy SARIF upload | Table gate only | Code scanning upload requires it to be enabled per repository |
+| Weekly update PR opened through a bot GitHub App | A fine-grained token of the owner, in an environment only the default branch may use | The App's key could not be brought to where the secret is set, and the workflow that needed it never ran |
 
 ## Sources in the fleet
 
 | Source | Pattern adopted |
 | --- | --- |
 | devops-handbook `repository/template/10x-github-*` | Thin callers, `must-have` inputs, `all_green`, schedules |
-| LXC `ci.yml`, `links.yml`, `update.yml` | prek lint job, change planning, checksum-pinned lychee, report issue, App-token update PR, ansible-test cache key |
+| LXC `ci.yml`, `links.yml`, `update.yml` | prek lint job, change planning, checksum-pinned lychee, report issue, the update PR opened with an environment-held token by a job that runs no outside code, ansible-test cache key |
 | proxmaxxing, FGNW | Collection gate order, immutable `v*` tag ruleset |
 | slopMop `ci.yml`, `release.yml` | `make conform` first, platform matrix, checksum-verified artifact promotion |
 | DX_DFIR `checks.yml` | Native Go checks (gofmt, `go vet`, build, test) in the module directory, no Makefile |
