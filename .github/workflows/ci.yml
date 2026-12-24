@@ -11,6 +11,7 @@ on:
   pull_request:
     branches:
       - main
+      - scratch/tested-base # SCRATCH: lets a pull request against this throwaway base start CI
   push:
     branches:
       - main
