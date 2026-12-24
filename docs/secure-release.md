@@ -105,3 +105,5 @@ ancestry on `main`, a relative artifact path, and readable release adapters.
 Only after ancestry is checked does the job read the tagged checkout's
 manifest and install the controller from GitHub. It does not configure or audit GitHub environments, reviewers
 or cloud trust; these protections must still be verified separately as above.
+
+SCRATCH: one line of documentation and nothing else.
