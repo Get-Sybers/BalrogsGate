@@ -5,7 +5,16 @@ argument_specs:
     options:
       change_plan_paths:
         type: str
-        description: Newline-delimited patterns with literal characters, asterisks and question marks.
+        description: >-
+          Newline-delimited patterns with literal characters, asterisks and question marks
+          for the files the technology gate depends on. Empty means every file that is
+          neither documentation nor matched by change_plan_not_needed.
+      change_plan_not_needed:
+        type: str
+        description: >-
+          Newline-delimited patterns, as for change_plan_paths, for files the technology
+          gate does not depend on and that are not documentation. With change_plan_paths
+          set, a tracked file that neither list places fails the plan.
       change_plan_output:
         type: path
         description: Absolute path to the plan step's dedicated GitHub output file.

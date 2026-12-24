@@ -5,12 +5,23 @@
       - "'ci_candidate' in group_names"
       - change_plan_output is match('^/')
       - change_plan_paths is not search('[\[\]\\\\]')
+      - change_plan_not_needed is not search('[\[\]\\\\]')
     fail_msg: Change planning needs validated inventory, an output path and only literal, * or ? pattern characters.
 
 # Use NUL-separated paths so a Git filename cannot forge another entry.
 - name: change_plan-main | read the changed paths from git # noqa command-instead-of-module
   ansible.builtin.command:
-    argv: [git, diff, --no-ext-diff, --no-textconv, --no-renames, --name-only, -z, "{{ ci_deployment_base }}", "{{ ci_deployment_sha }}", --]
+    argv:
+      - git
+      - diff
+      - --no-ext-diff
+      - --no-textconv
+      - --no-renames
+      - --name-only
+      - -z
+      - "{{ ci_deployment_base }}"
+      - "{{ ci_deployment_sha }}"
+      - --
     chdir: "{{ ci_deployment_source }}"
     strip_empty_ends: false
   register: change_plan_diff
@@ -21,14 +32,60 @@
     - ci_deployment_event in ['pull_request', 'push']
     - ci_deployment_base is not match('^0*\Z')
 
+# A narrowed gate has to place every tracked file, on every event.
+- name: change_plan-main | read the tracked paths from git # noqa command-instead-of-module
+  ansible.builtin.command:
+    argv:
+      - git
+      - ls-tree
+      - -r
+      - --name-only
+      - -z
+      - "{{ ci_deployment_sha }}"
+    chdir: "{{ ci_deployment_source }}"
+    strip_empty_ends: false
+  register: change_plan_tree
+  check_mode: false
+  changed_when: false
+  when: change_plan_paths | trim | length > 0
+
 - name: change_plan-main | compute matching inputs from the comparison
   ansible.builtin.set_fact:
     change_plan_files: >-
       {{ (change_plan_diff.stdout | ansible.builtin.split(change_plan_separator) | reject('equalto', '') | list)
          if change_plan_diff.rc | default(1) == 0 else [] }}
+    change_plan_tracked: >-
+      {{ (change_plan_tree.stdout | ansible.builtin.split(change_plan_separator) | reject('equalto', '') | list)
+         if change_plan_tree.stdout is defined else [] }}
     change_plan_globs: >-
       {{ change_plan_paths.splitlines() | map('trim') | reject('equalto', '') | map('ansible.builtin.regex_escape')
          | map('replace', '\*', '.*') | map('replace', '\?', '.') | list }}
+    change_plan_light_globs: >-
+      {{ change_plan_not_needed.splitlines() | map('trim') | reject('equalto', '') | map('ansible.builtin.regex_escape')
+         | map('replace', '\*', '.*') | map('replace', '\?', '.') | list }}
+
+- name: change_plan-main | compute what the gate depends on and what it does not
+  ansible.builtin.set_fact:
+    change_plan_gate: >-
+      {{ change_plan_pattern_start ~ change_plan_globs | join('|') ~ change_plan_pattern_end
+         if change_plan_globs else change_plan_no_file }}
+    change_plan_light: >-
+      {{ change_plan_pattern_start ~ change_plan_light_globs | join('|') ~ change_plan_pattern_end
+         if change_plan_light_globs else change_plan_no_file }}
+
+# "Not needed" is never the answer given by default: a file that neither list
+# places and that is not documentation is one somebody has to decide about.
+- name: change_plan-main | require a rule for every tracked file
+  ansible.builtin.assert:
+    that: change_plan_unplaced | length == 0
+    fail_msg: >-
+      No rule places {{ change_plan_unplaced | length }} tracked file(s): {{ change_plan_unplaced | map('ansible.builtin.to_json') | join(', ') }}.
+      Add each to paths if the technology gate depends on it, or to not-needed if it does not.
+    quiet: true
+  vars:
+    change_plan_unplaced: >-
+      {{ change_plan_tracked | reject('match', change_plan_ci_file) | reject('match', change_plan_gate)
+         | reject('match', change_plan_light) | reject('match', change_plan_doc_file) | list }}
 
 - name: change_plan-main | compute whether the technology gate is required
   ansible.builtin.set_fact:
@@ -36,8 +93,8 @@
       {{ not change_plan_files or
          change_plan_files | select('search', change_plan_replacement_character) | list | length > 0 or
          change_plan_files | select('match', change_plan_ci_file) | list | length > 0 or
-         (change_plan_files | select('match', '(?s)^(?:' ~ change_plan_globs | join('|') ~ change_plan_pattern_end) | list | length > 0
-          if change_plan_globs else change_plan_files | reject('match', change_plan_doc_file) | list | length > 0) }}
+         change_plan_files | select('match', change_plan_gate) | list | length > 0 or
+         change_plan_files | reject('match', change_plan_light) | reject('match', change_plan_doc_file) | list | length > 0 }}
 
 - name: change_plan-main | write the technology gate result
   ansible.builtin.copy:

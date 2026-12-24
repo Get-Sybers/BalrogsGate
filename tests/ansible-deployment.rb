@@ -15,11 +15,12 @@ def git(dir, *args)
   out.strip
 end
 
+# A file whose text is nil is removed.
 def commit(dir, files)
   files.each do |path, text|
     dest = File.join(dir, path)
     FileUtils.mkdir_p(File.dirname(dest))
-    File.write(dest, text)
+    text.nil? ? FileUtils.rm(dest) : File.write(dest, text)
   end
   git(dir, "add", "-A")
   git(dir, "commit", "-qm", "test change")
@@ -224,7 +225,7 @@ begin
              "ANSIBLE_ROLES_PATH" => File.join(installed, "roles"),
              "ANSIBLE_HOME" => File.join(work, "ansible"), "ANSIBLE_REMOTE_TEMP" => File.join(work, "remote"),
              "TMPDIR" => work, "CI_SOURCE" => candidate,
-             "CI_PLAN_PATHS" => "", "CI_BEFORE" => "", "CI_PR_NUMBER" => "" }
+             "CI_PLAN_PATHS" => "", "CI_PLAN_NOT_NEEDED" => "", "CI_BEFORE" => "", "CI_PR_NUMBER" => "" }
   imports = File.join(work, "imports.yml")
   File.write(imports, <<~YAML)
     ---
@@ -238,15 +239,37 @@ begin
   base = commit(candidate, adapters.merge("src/base.go" => "base\n"))
   git(candidate, "update-ref", "refs/remotes/origin/main", base)
 
+  # What a narrowed gate does not depend on in this fixture: the base commit's adapters and source.
+  rest = ".github/scripts/*\nsrc/*"
   docs = merge_candidate(candidate, base, { "README.md" => "docs\n", "docs/new guide.txt" => "guide\n", ".typos.toml" => "[default]\n",
                                                   ".github/lychee.toml" => "offline = true\n" })
   plan(work, common.merge(docs), false, repeat: true)
-  plan(work, common.merge(docs).merge("CI_PLAN_PATHS" => "docs/*"), true)
+  plan(work, common.merge(docs).merge("CI_PLAN_PATHS" => "docs/*", "CI_PLAN_NOT_NEEDED" => rest), true)
 
   code = merge_candidate(candidate, base, { "src/deep/change.go" => "change\n", "docs/line\nbreak" => "guide\n" })
   plan(work, common.merge(code), true)
-  plan(work, common.merge(code).merge("CI_PLAN_PATHS" => "  *.go  \nconfig?.ini"), true)
-  plan(work, common.merge(code).merge("CI_PLAN_PATHS" => "*.rb\n"), false)
+  plan(work, common.merge(code).merge("CI_PLAN_NOT_NEEDED" => "  src/*  \n\n*.cfg\n"), false) # The caller set it aside, in so many words.
+  plan(work, common.merge(code).merge("CI_PLAN_PATHS" => "  *.go  \nconfig?.ini", "CI_PLAN_NOT_NEEDED" => ".github/scripts/*"), true)
+  plan(work, common.merge(code).merge("CI_PLAN_PATHS" => "*.rb\n", "CI_PLAN_NOT_NEEDED" => rest), false)
+
+  # The case that used to answer "not needed": files the gate was never told about.
+  # The plan fails on every event, names each one and writes no decision.
+  untold = common.merge("CI_PLAN_PATHS" => "*.rb\n", "GITHUB_OUTPUT" => File.join(work, "untold-output"))
+  # What the plan says of the files it cannot place, taken from the run's own error.
+  named = ->(out) { out[/Action failed: (No rule places .*?not-needed if it does not\.)/m, 1] or raise "no such failure:\n#{out}" }
+  said = named.call(play(work, "plan", untold.merge(code), failure: "No rule places 6 tracked file(s)"))
+  raise "every file with no rule must be named: #{said}" unless
+    %w[src/base.go src/deep/change.go .github/scripts/build.sh .github/scripts/deploy.sh .github/scripts/lint.sh .github/scripts/test.sh].all? { |file| said.include?(%("#{file}")) }
+  raise "a file that is documentation needs no rule: #{said}" if said.include?("docs/line")
+  said = named.call(play(work, "plan", untold.merge(code).merge("CI_PLAN_NOT_NEEDED" => ".github/scripts/*"), failure: "No rule places 2 tracked file(s)"))
+  raise "a file the caller placed was named: #{said}" if said.include?(".github/scripts/")
+  raise "a plan with an unplaced file wrote a decision" if File.exist?(untold.fetch("GITHUB_OUTPUT"))
+  play(work, "plan", untold.merge(code).merge("CI_PLAN_NOT_NEEDED" => "src/[a-z]*"), failure: "only literal, * or ? pattern characters")
+
+  # A file that is removed needs no rule any more, and its removal runs the gate.
+  gone = merge_candidate(candidate, base, { "src/base.go" => nil })
+  plan(work, common.merge(gone).merge("CI_PLAN_PATHS" => "*.rb", "CI_PLAN_NOT_NEEDED" => ".github/scripts/*"), true)
+  git(candidate, "checkout", "--detach", code.fetch("GITHUB_SHA"))
 
   pr_output = File.join(work, "invalid-output")
   play(work, "plan", common.merge(code).merge("CI_PR_HEAD" => base, "GITHUB_OUTPUT" => pr_output),
@@ -255,7 +278,7 @@ begin
 
   %w[.github/workflows/readme.md .github/ci-deployment/readme.md].each do |path|
     ci_file = merge_candidate(candidate, base, { path => "CI data\n" })
-    plan(work, common.merge(ci_file).merge("CI_PLAN_PATHS" => "*.rb"), true)
+    plan(work, common.merge(ci_file).merge("CI_PLAN_PATHS" => "*.rb", "CI_PLAN_NOT_NEEDED" => rest), true)
   end
 
   push = common.merge("GITHUB_EVENT_NAME" => "push", "GITHUB_REF" => "refs/heads/main", "GITHUB_SHA" => docs.fetch("GITHUB_SHA"))
@@ -263,6 +286,12 @@ begin
   plan(work, push.merge("CI_BEFORE" => base), false)
   plan(work, push.merge("CI_BEFORE" => "f" * 40), true)
   plan(work, push.merge("GITHUB_EVENT_NAME" => "merge_group"), true)
+  # The rules are held to on every event, not only on a pull request.
+  [push.merge("CI_BEFORE" => base), push.merge("GITHUB_EVENT_NAME" => "merge_group"), push.merge("GITHUB_EVENT_NAME" => "schedule")].each do |event|
+    play(work, "plan", event.merge("CI_PLAN_PATHS" => "*.rb", "GITHUB_OUTPUT" => File.join(work, "event-output")), failure: "No rule places 5 tracked file(s)")
+    raise "a plan with an unplaced file wrote a decision on #{event['GITHUB_EVENT_NAME']}" if File.exist?(File.join(work, "event-output"))
+    plan(work, event.merge("CI_PLAN_PATHS" => "*.rb", "CI_PLAN_NOT_NEEDED" => rest), event["GITHUB_EVENT_NAME"] != "push")
+  end
 
   # Sensitive inputs: vault-encrypted, never logged, and a plaintext file is refused.
   secret = "s3cret-#{SecureRandom.hex(8)}"

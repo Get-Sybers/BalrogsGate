@@ -1,10 +1,29 @@
 ---
-# Weekly pin raise (handbook §6, from LXC and FGNW): `prek update` with a
-# 7-day cooldown, plus an optional repository command such as
-# `make upgrade` or `python3 scripts/upgrade_pins.py`, then one pull request
-# refreshed in place. A bot GitHub App token is required: a PR opened with
-# GITHUB_TOKEN does not trigger CI. Dependabot raises action, module, pip and
-# base-image pins.
+# Weekly pin raise (handbook §6, proven in LXC): `prek update` with a 7-day
+# cooldown, plus an optional repository command such as
+# `python3 scripts/upgrade_pins.py`, then one pull request, refreshed in place.
+# Dependabot raises action, module, pip and base-image pins.
+#
+# The pull request is opened with a fine-grained personal access token of the
+# repository's owner, not with the workflow's own token: a pull request opened
+# with that one starts no CI run, so it could never pass the checks `main`
+# requires. The token is kept away from everything that could take it:
+#
+#   - It is a secret of an environment that only the default branch may use.
+#     A run from any other branch is refused the environment, and the token
+#     with it.
+#   - Two jobs. `find` installs the tools and runs them, and is never given
+#     the token. `open` is given it and runs nothing but the runner's own gh
+#     and jq: it has no checkout, and what `find` hands it are the changed
+#     files as text, which it holds to the files the caller named and passes
+#     on to GitHub unread.
+#
+# The commit is made with createCommitOnBranch, which GitHub signs, on a
+# scratch branch started on the default branch. The pull request's branch is
+# then moved to that commit in one step, and only if GitHub signed it.
+#
+# On a pull request `find` runs as the pull request has it and `open` not at
+# all, so a change to a caller's update workflow is tested before it merges.
 name: Reusable | Update pins
 
 on:
@@ -14,17 +33,32 @@ on:
         description: Extra repository command that raises pins (empty for none)
         type: string
         default: ""
+      files:
+        description: >-
+          Newline-separated paths the command may change. The pre-commit
+          configuration is always allowed; a change to any other tracked file
+          fails the run.
+        type: string
+        default: ""
       branch:
-        description: Branch the update is pushed to
+        description: Branch the pull request is opened from
         type: string
         default: automation/update-pins
+      environment:
+        description: Environment that holds the token and lets only the default branch in
+        type: string
+        default: update-pins
     secrets:
-      BOT_APP_ID:
-        required: true
-      BOT_APP_PRIVATE_KEY:
+      UPDATE_PINS_TOKEN:
+        description: >-
+          Fine-grained personal access token of the repository's owner (contents
+          and pull requests, read and write), kept as a secret of the
+          environment. The caller passes it by name; only the job that sets the
+          environment receives its value.
         required: true
 
-permissions: {}
+permissions:
+  contents: none
 
 env:
   PREK_VERSION: "0.5.5"
@@ -34,26 +68,20 @@ defaults:
     shell: bash
 
 jobs:
-  update:
-    name: Raise pins
+  find:
+    name: Find what can be raised
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
+    outputs:
+      raise: ${{ steps.raise.outputs.raise }}
+      changes: ${{ steps.raise.outputs.changes }}
     steps:
-      - name: Mint a bot App token
-        id: token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          app-id: ${{ secrets.BOT_APP_ID }}
-          private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
-          permission-contents: write
-          permission-pull-requests: write
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          token: ${{ steps.token.outputs.token }}
       - name: Install prek
         run: |
           cat > "$RUNNER_TEMP/prek-requirements.txt" <<EOF
@@ -81,32 +109,213 @@ jobs:
         env:
           COMMAND: ${{ inputs.command }}
         run: bash -c "$COMMAND"
-      - name: Open or refresh the pull request
+      - name: Hand over what changed
+        id: raise
         env:
-          GH_TOKEN: ${{ steps.token.outputs.token }}
-          APP_SLUG: ${{ steps.token.outputs.app-slug }}
-          BASE: ${{ github.ref_name }}
-          BRANCH: ${{ inputs.branch }}
-          TITLE: "build(deps): raise pinned tool versions"
-          COMMAND: ${{ inputs.command }}
+          FILES: ${{ inputs.files }}
         run: |
-          git add -A
-          if git diff --cached --quiet; then
-            echo "Every pin is current."
+          set -euo pipefail
+          # File names come from the checkout: escape them before they reach a workflow command.
+          plain() {
+            local text="$1"
+            text="${text//'%'/%25}"
+            text="${text//$'\r'/%0D}"
+            printf '%s' "${text//$'\n'/%0A}"
+          }
+          config=.pre-commit-config.yaml
+          [[ -f .github/.pre-commit-config.yaml ]] && config=.github/.pre-commit-config.yaml
+          allowed=("$config")
+          while IFS= read -r line; do
+            line="${line#"${line%%[![:space:]]*}"}"
+            line="${line%"${line##*[![:space:]]}"}"
+            [[ -n "$line" ]] && allowed+=("$line")
+          done <<< "$FILES"
+          for path in "${allowed[@]}"; do
+            if [[ "$path" == /* || "$path" == .github/workflows/* || "/$path/" == */../* ]]; then
+              echo "::error::files names a path a raise may never change: $(plain "$path")"
+              exit 1
+            fi
+          done
+          named() {
+            local path
+            for path in "${allowed[@]}"; do [[ "$path" == "$1" ]] && return 0; done
+            return 1
+          }
+          # Every tracked file that changed has to be one the caller named.
+          stray=0
+          while IFS= read -r -d '' path; do
+            if ! named "$path"; then
+              echo "::error::The updaters changed $(plain "$path"), which the caller did not name in files."
+              stray=1
+            fi
+          done < <(git diff --name-only --no-renames -z HEAD --)
+          (( stray == 0 )) || exit 1
+          # Each changed file leaves this job as base64 text, the form
+          # createCommitOnBranch takes a file in: the next job never reads one.
+          changes='{"additions":[]}'
+          encoded="$(mktemp)"
+          trap 'rm -f -- "$encoded"' EXIT
+          for path in "${allowed[@]}"; do
+            tracked=1
+            git ls-files --error-unmatch -- "$path" > /dev/null 2>&1 || tracked=0
+            if [[ ! -f "$path" || -L "$path" ]]; then
+              if (( tracked )); then
+                echo "::error::The updaters removed $(plain "$path"), or left something there that is no file."
+                exit 1
+              fi
+              continue
+            fi
+            if (( tracked )) && git diff --quiet HEAD -- "$path"; then
+              continue
+            fi
+            base64 --wrap=0 -- "$path" > "$encoded"
+            changes="$(jq -c --arg path "$path" --rawfile contents "$encoded" \
+              '.additions += [{path: $path, contents: $contents}]' <<< "$changes")"
+          done
+          if [[ "$(jq '.additions | length' <<< "$changes")" == 0 ]]; then
+            echo "raise=false" >> "$GITHUB_OUTPUT"
+            echo "Every pin is current." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          bot="${APP_SLUG}[bot]"
-          bot_id="$(gh api "users/$bot" --jq .id)"
-          git config user.name "$bot"
-          git config user.email "$bot_id+$bot@users.noreply.github.com"
-          git checkout -B "$BRANCH"
-          git commit --quiet --message "$TITLE"
-          gh auth setup-git
-          git push --force origin "$BRANCH"
-          body="Automated weekly pin raise: \`prek update --cooldown-days 7\`${COMMAND:+ and \`$COMMAND\`}. CI on this PR is the gate."
+          # The next job takes this from its environment, where one value holds 128 KiB at most.
+          if (( ${#changes} > 96000 )); then
+            echo "::error::The raise is ${#changes} bytes as text, more than one job can hand to the next (96000)."
+            exit 1
+          fi
+          {
+            echo "raise=true"
+            echo "changes=$changes"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo '```diff'
+            git diff HEAD -- "${allowed[@]}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  open:
+    name: Open the pull request
+    needs:
+      - find
+    # Not on a pull request, and not when `find` said that every pin is
+    # current. A `find` that said nothing at all is taken to have found a raise.
+    if: github.event_name != 'pull_request' && needs.find.outputs.raise != 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: ${{ inputs.environment }}
+    # One at a time: two would both rebuild the same branch.
+    concurrency:
+      group: update-pins-${{ github.repository }}
+      cancel-in-progress: false
+    permissions:
+      contents: none
+    env:
+      GH_REPO: ${{ github.repository }}
+      BASE: ${{ github.event.repository.default_branch }}
+      BRANCH: ${{ inputs.branch }}
+      TITLE: "build(deps): raise pinned tool versions"
+    steps:
+      - name: Hold the raise to the files the caller named
+        env:
+          CHANGES: ${{ needs.find.outputs.changes }}
+          FILES: ${{ inputs.files }}
+        run: |
+          set -euo pipefail
+          # The raise was made by a job that ran outside code, so nothing in it
+          # is taken on trust. This step is not given the token.
+          if ! jq -ce --arg files "$FILES" '
+            ([".pre-commit-config.yaml", ".github/.pre-commit-config.yaml"]
+             + ($files | split("\n") | map(gsub("^[[:space:]]+|[[:space:]]+$"; "")) | map(select(length > 0)))) as $named
+            | if type == "object" and keys == ["additions"] and (.additions | type) == "array" and (.additions | length) > 0
+                 and all(.additions[];
+                         type == "object" and keys == ["contents", "path"]
+                         and (.path | type) == "string" and (.contents | type) == "string"
+                         and (.contents | test("\\A[A-Za-z0-9+/]*={0,2}\\z"))
+                         and (.path | startswith(".github/workflows/") | not)
+                         and (.path as $path | any($named[]; . == $path)))
+                 and ([.additions[].path] | length == (unique | length))
+              then . else error("not a raise this job may open") end
+          ' <<< "$CHANGES" > "$RUNNER_TEMP/raise.json"; then
+            echo "::error::What the first job handed over is not a raise of the files the caller named. Nothing was sent to GitHub."
+            exit 1
+          fi
+          jq -r '"The raise changes " + ([.additions[].path] | join(", ")) + "."' "$RUNNER_TEMP/raise.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The token is there and GitHub takes it
+        env:
+          GH_TOKEN: ${{ secrets.UPDATE_PINS_TOKEN }}
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::The environment $ENVIRONMENT holds no secret UPDATE_PINS_TOKEN, or the caller does not pass it by name, so the raise cannot be opened as a pull request."
+            exit 1
+          fi
+          if ! gh api --include user > "$RUNNER_TEMP/whoami" 2> /dev/null; then
+            echo "::error::GitHub refuses the token in UPDATE_PINS_TOKEN: it has run out or was revoked. Make a new one and store it."
+            exit 1
+          fi
+          expires="$(grep -i '^github-authentication-token-expiration:' "$RUNNER_TEMP/whoami" | cut -d' ' -f2- | tr -d '\r' || true)"
+          rm -f -- "$RUNNER_TEMP/whoami"
+          if [[ -z "$expires" ]]; then
+            echo "The token has no end date." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          left=$(( ($(date -u -d "$expires" +%s) - $(date -u +%s)) / 86400 ))
+          echo "The token is good for $left more days, until $expires." | tee -a "$GITHUB_STEP_SUMMARY"
+          if (( left < 30 )); then
+            echo "::warning::UPDATE_PINS_TOKEN runs out in $left days. Make a new token and store it before then, or this workflow starts failing."
+          fi
+      - name: Commit the raise to its branch
+        env:
+          GH_TOKEN: ${{ secrets.UPDATE_PINS_TOKEN }}
+        run: |
+          set -euo pipefail
+          base="$(gh api "repos/$GH_REPO/git/ref/heads/$BASE" --jq .object.sha)"
+          gh api --method DELETE "repos/$GH_REPO/git/refs/heads/$BRANCH-next" > /dev/null 2>&1 || true
+          gh api --method POST "repos/$GH_REPO/git/refs" -f "ref=refs/heads/$BRANCH-next" -f "sha=$base" > /dev/null
+          commit="$(jq --arg repo "$GH_REPO" --arg branch "$BRANCH-next" --arg base "$base" --arg title "$TITLE" '{
+              query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
+              variables: {input: {
+                branch: {repositoryNameWithOwner: $repo, branchName: $branch},
+                expectedHeadOid: $base,
+                message: {headline: $title},
+                fileChanges: {additions: .additions}
+              }}
+            }' "$RUNNER_TEMP/raise.json" | gh api graphql --input - --jq .data.createCommitOnBranch.commit.oid)"
+          # Every commit here is a signed one: the pull request's branch is
+          # moved only to a commit GitHub has signed.
+          signed="$(gh api "repos/$GH_REPO/git/commits/$commit" --jq .verification.verified)"
+          echo "commit ${commit:0:7} on ${base:0:7}, signed by GitHub: $signed" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [[ "$signed" != true ]]; then
+            gh api --method DELETE "repos/$GH_REPO/git/refs/heads/$BRANCH-next" > /dev/null
+            echo "::error::GitHub did not sign the commit, so the pull request's branch is left as it was."
+            exit 1
+          fi
+          if gh api "repos/$GH_REPO/git/ref/heads/$BRANCH" > /dev/null 2>&1; then
+            gh api --method PATCH "repos/$GH_REPO/git/refs/heads/$BRANCH" -f "sha=$commit" -F force=true > /dev/null
+          else
+            gh api --method POST "repos/$GH_REPO/git/refs" -f "ref=refs/heads/$BRANCH" -f "sha=$commit" > /dev/null
+          fi
+          gh api --method DELETE "repos/$GH_REPO/git/refs/heads/$BRANCH-next" > /dev/null
+      - name: Open or refresh the pull request
+        env:
+          GH_TOKEN: ${{ secrets.UPDATE_PINS_TOKEN }}
+          COMMAND: ${{ inputs.command }}
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2016 # the backticks are Markdown, not commands
+          {
+            echo 'The weekly raise of pinned versions, made by the `Update pins` workflow:'
+            echo
+            echo '- `prek update --cooldown-days 7`: the pre-commit hook revisions'
+            if [[ -n "$COMMAND" ]]; then
+              printf -- '- `%s`: the pins of this repository\n' "$COMMAND"
+            fi
+            echo
+            echo "The checks on this pull request judge the raise. The branch is rebuilt on \`$BASE\` every week while this stays open."
+          } > "$RUNNER_TEMP/body.md"
           number="$(gh pr list --head "$BRANCH" --base "$BASE" --state open --json number --jq '.[0].number // empty')"
           if [[ -n "$number" ]]; then
-            gh pr edit "$number" --title "$TITLE" --body "$body"
+            gh pr edit "$number" --title "$TITLE" --body-file "$RUNNER_TEMP/body.md"
           else
-            gh pr create --head "$BRANCH" --base "$BASE" --title "$TITLE" --body "$body"
+            gh pr create --head "$BRANCH" --base "$BASE" --title "$TITLE" --body-file "$RUNNER_TEMP/body.md"
           fi

@@ -5,6 +5,13 @@
 # the pushed range. Schedules, manual runs, merge queues, an unknown base, and
 # any change to workflow or action definitions run everything. A gate is never
 # skipped on an event whose purpose is drift detection.
+#
+# "Not needed" is never the answer given by default. A changed file is
+# documentation, or the caller named it as one the gate does not depend on, or
+# the gate runs. Where the caller narrowed the gate to `paths`, every tracked
+# file has to be placed by `paths`, by `not-needed` or as documentation: the
+# plan fails on one that is not, on every event, and names it. The job fails
+# too when it ends without a decision.
 name: Reusable | Changes
 
 on:
@@ -15,6 +22,14 @@ on:
           Newline-separated shell globs for files the technology gate depends on;
           `*` also matches `/`. Empty means any file outside the documentation set.
           With ansible-plan, only `*` and `?` wildcards are supported.
+        type: string
+        default: ""
+      not-needed:
+        description: >-
+          Newline-separated globs, as for paths, for files the technology gate
+          does not depend on and that are not documentation: tool configuration
+          the lint and docs tiers read, and files nothing runs. With paths set,
+          every tracked file has to match paths or this, or be documentation.
         type: string
         default: ""
       ansible-plan:
@@ -30,7 +45,8 @@ on:
         description: "'true' when the technology gate must run"
         value: ${{ jobs.plan.outputs.run }}
 
-permissions: {}
+permissions:
+  contents: none
 
 jobs:
   plan:
@@ -116,6 +132,7 @@ jobs:
           CI_PR_BASE: ${{ github.event.pull_request.base.sha }}
           CI_PR_HEAD: ${{ github.event.pull_request.head.sha }}
           CI_PLAN_PATHS: ${{ inputs.paths }}
+          CI_PLAN_NOT_NEEDED: ${{ inputs.not-needed }}
           CI_VAULT_FILE: ${{ github.workspace }}/ci-controller/.github/ci-deployment/vault.yml
         run: |
           args=()
@@ -130,12 +147,13 @@ jobs:
         run: rm -rf -- "$RUNNER_TEMP/ansible" ci-controller ci-source
 
       - name: Checkout
-        if: ${{ !inputs.ansible-plan && (github.event_name == 'pull_request' || github.event_name == 'push') }}
+        if: ${{ !inputs.ansible-plan }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The merge commit and its base parent; a push needs its whole range.
-          fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
+          # The merge commit and its base parent; a push needs its whole range;
+          # every other event needs the files alone, to hold them to the rules.
+          fetch-depth: ${{ github.event_name == 'push' && '0' || github.event_name == 'pull_request' && '2' || '1' }}
 
       - name: Decide
         if: ${{ !inputs.ansible-plan }}
@@ -145,19 +163,92 @@ jobs:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
           PATHS: ${{ inputs.paths }}
+          NOT_NEEDED: ${{ inputs.not-needed }}
         run: |
           set -euo pipefail
           emit() {
             echo "run=$1" >> "$GITHUB_OUTPUT"
             printf 'Technology gate: %s (%q)\n' "$1" "$2" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
           }
+          # File names come from the change under test: escape them before they reach a workflow command.
+          property() {
+            local text="$1"
+            text="${text//'%'/%25}"
+            text="${text//$'\r'/%0D}"
+            text="${text//$'\n'/%0A}"
+            text="${text//:/%3A}"
+            printf '%s' "${text//,/%2C}"
+          }
 
-          patterns=()
-          while IFS= read -r line; do
-            line="${line#"${line%%[![:space:]]*}"}"
-            line="${line%"${line##*[![:space:]]}"}"
-            [[ -n "$line" ]] && patterns+=("$line")
-          done <<< "$PATHS"
+          patterns() {
+            local -n into="$1"
+            local line
+            while IFS= read -r line; do
+              line="${line#"${line%%[![:space:]]*}"}"
+              line="${line%"${line##*[![:space:]]}"}"
+              [[ -n "$line" ]] && into+=("$line")
+            done <<< "$2"
+            return 0
+          }
+          gate=()
+          light=()
+          patterns gate "$PATHS"
+          patterns light "$NOT_NEEDED"
+
+          matches() {
+            local file="$1" pattern
+            shift
+            for pattern in "$@"; do
+              # shellcheck disable=SC2053 # the pattern is a glob on purpose
+              [[ "$file" == $pattern ]] && return 0
+            done
+            return 1
+          }
+
+          documentation() {
+            case "$1" in
+              *.md | *.markdown | *.rst | *.adoc | docs/* | doc/* | LICENSE | LICENSE.* | COPYING | COPYING.* \
+                | AUTHORS | MAINTAINERS | NOTICE | .lycheeignore | lychee.toml | .markdownlint-cli2.yaml \
+                | _typos.toml | .typos.toml | typos.toml | .github/.lycheeignore | .github/lychee.toml \
+                | .github/.markdownlint-cli2.yaml | .github/_typos.toml | .github/.typos.toml | .github/typos.toml \
+                | .github/CODEOWNERS | .github/ISSUE_TEMPLATE/*) return 0 ;;
+            esac
+            return 1
+          }
+
+          # One answer for one file, left in $kind: the gate runs for it (gate), it
+          # does not because the caller said so (light) or because it is
+          # documentation (docs), or no rule places it (none). With no paths the
+          # gate takes every file nothing else places, so none is never the answer.
+          place() {
+            case "$1" in
+              .github/workflows/* | .github/actions/*) kind=gate ;;
+              *)
+                if matches "$1" "${gate[@]}"; then kind=gate
+                elif matches "$1" "${light[@]}"; then kind=light
+                elif documentation "$1"; then kind=docs
+                elif (( ${#gate[@]} == 0 )); then kind=gate
+                else kind=none
+                fi ;;
+            esac
+          }
+
+          # A narrowed gate has to place every tracked file, whatever this change
+          # touches: a file no rule places is one somebody has to decide about.
+          if (( ${#gate[@]} )) && git rev-parse --is-inside-work-tree > /dev/null 2>&1; then
+            unplaced=0
+            while IFS= read -r -d '' file; do
+              place "$file"
+              [[ "$kind" == none ]] || continue
+              unplaced=$((unplaced + 1))
+              printf 'no rule: %q\n' "$file"
+              echo "::error file=$(property "$file"),title=No rule::No rule places this file. Add it to paths if the technology gate depends on it, or to not-needed if it does not."
+            done < <(git ls-files -z)
+            if (( unplaced )); then
+              echo "::error::$unplaced tracked file(s) that no rule places, so the plan gives no decision."
+              exit 1
+            fi
+          fi
 
           case "$EVENT" in
             pull_request) base=HEAD^1 ;;
@@ -178,32 +269,25 @@ jobs:
             exit 0
           fi
 
-          documentation() {
-            case "$1" in
-              *.md | *.markdown | *.rst | *.adoc | docs/* | doc/* | LICENSE | LICENSE.* | COPYING | COPYING.* \
-                | AUTHORS | MAINTAINERS | NOTICE | .lycheeignore | lychee.toml | .markdownlint-cli2.yaml \
-                | _typos.toml | .typos.toml | typos.toml | .github/.lycheeignore | .github/lychee.toml \
-                | .github/.markdownlint-cli2.yaml | .github/_typos.toml | .github/.typos.toml | .github/typos.toml \
-                | .github/CODEOWNERS | .github/ISSUE_TEMPLATE/*) return 0 ;;
-            esac
-            return 1
-          }
-
+          needed=""
           while IFS= read -r -d '' file; do
-            case "$file" in
-              .github/workflows/* | .github/actions/*) emit true "CI definition changed: $file"; exit 0 ;;
-            esac
-            if (( ${#patterns[@]} )); then
-              for pattern in "${patterns[@]}"; do
-                # shellcheck disable=SC2053 # the pattern is a glob on purpose
-                if [[ "$file" == $pattern ]]; then
-                  emit true "$file matches $pattern"
-                  exit 0
-                fi
-              done
-            elif ! documentation "$file"; then
-              emit true "$file is not documentation"
-              exit 0
-            fi
+            place "$file"
+            printf '%-5s %q\n' "$kind" "$file"
+            # A file no rule places is gone from the tree, or the check above had failed: it runs the gate.
+            if [[ -z "$needed" && ( "$kind" == gate || "$kind" == none ) ]]; then needed="$file"; fi
           done < "$changed"
-          emit false "no changed file needs the gate"
+          if [[ -n "$needed" ]]; then
+            emit true "$needed needs the gate"
+          else
+            emit false "no changed file needs the gate"
+          fi
+
+      - name: The plan gave its decision
+        env:
+          RUN: ${{ steps.ansible-plan.outputs.run || steps.plan.outputs.run }}
+        run: |
+          # A plan that ends without a decision has planned nothing.
+          if [[ "$RUN" != true && "$RUN" != false ]]; then
+            echo "::error::The plan ended without saying whether the technology gate is needed."
+            exit 1
+          fi
