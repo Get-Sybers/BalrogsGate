@@ -126,9 +126,9 @@ fail!("go: a root .golangci.yml is found by golangci-lint itself: #{calls}") unl
 ok, calls = run_step("reusable-ansible.yml", "collection", "Install toolchain", { ".github/.pre-commit-config.yaml" => pins([ANSIBLE_LINT, "v26.9.0"]) },
                      env: { "CORE" => "2.21.5" })
 fail!("ansible: pin under .github/: #{calls}") unless ok && calls.first.to_s.end_with?("ansible-lint==26.9.0")
-_, calls = run_step("reusable-update.yml", "update", "Raise pre-commit hook revisions", { ".github/.pre-commit-config.yaml" => "repos: []\n" })
+_, calls = run_step("reusable-update.yml", "find", "Raise pre-commit hook revisions", { ".github/.pre-commit-config.yaml" => "repos: []\n" })
 fail!("update: must raise the .github/ configuration: #{calls}") unless calls == ["prek update --config .github/.pre-commit-config.yaml --cooldown-days 7"]
-_, calls = run_step("reusable-update.yml", "update", "Raise pre-commit hook revisions", { ".pre-commit-config.yaml" => "repos: []\n" })
+_, calls = run_step("reusable-update.yml", "find", "Raise pre-commit hook revisions", { ".pre-commit-config.yaml" => "repos: []\n" })
 fail!("update: root fallback: #{calls}") unless calls == ["prek update --config .pre-commit-config.yaml --cooldown-days 7"]
 
 puts "config layout: ok"

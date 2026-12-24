@@ -1,0 +1,25 @@
+---
+# BalrogsGate's own caller of its update workflow. It runs on a pull request
+# that changes the workflow, where only the first job runs: the updaters, with
+# no token. The weekly start is added once this repository has the environment
+# and its token, which are the owner's to set up.
+name: Update pins
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/update.yml
+      - .github/workflows/reusable-update.yml
+
+permissions:
+  contents: none
+
+jobs:
+  update:
+    uses: ./.github/workflows/reusable-update.yml
+    permissions:
+      contents: read
+    secrets:
+      UPDATE_PINS_TOKEN: ${{ secrets.UPDATE_PINS_TOKEN }}

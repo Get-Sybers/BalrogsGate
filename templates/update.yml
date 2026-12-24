@@ -1,15 +1,27 @@
 ---
 # Weekly pin raise: pre-commit hook revisions (and an optional repository
 # command) move to the newest release at least 7 days old in one pull request.
-# Needs a bot GitHub App (BOT_APP_ID, BOT_APP_PRIVATE_KEY) so the PR runs CI.
+#
+# The pull request is opened with a fine-grained personal access token of the
+# repository's owner, kept as the secret UPDATE_PINS_TOKEN of the environment
+# `update-pins`, which only the default branch may use (docs/caller-implementation.md).
+# A pull request that changes this file runs the updaters as it has them and
+# opens nothing.
+# Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
 name: Update pins
 
 on:
   schedule:
     - cron: "15 19 * * 1"
   workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/update.yml
 
-permissions: {}
+permissions:
+  contents: none
 
 jobs:
   update:
@@ -17,7 +29,10 @@ jobs:
     permissions:
       contents: read
     # with:
-    #   command: make upgrade
+    #   command: python3 scripts/upgrade_pins.py
+    #   files: |
+    #     requirements.yml
     secrets:
-      BOT_APP_ID: ${{ secrets.BOT_APP_ID }}
-      BOT_APP_PRIVATE_KEY: ${{ secrets.BOT_APP_PRIVATE_KEY }}
+      # Passed by name: the value is the environment's, and only the job that
+      # opens the pull request receives it.
+      UPDATE_PINS_TOKEN: ${{ secrets.UPDATE_PINS_TOKEN }}
