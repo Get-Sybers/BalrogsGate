@@ -1,0 +1,9 @@
+---
+galaxy_info:
+  role_name: ruleset_check
+  namespace: get_sybers
+  author: Get-Sybers
+  description: Compare the rules GitHub enforces with the required gate and the repository's rule files.
+  license: UNLICENSED
+  min_ansible_version: "2.19.0"
+dependencies: []

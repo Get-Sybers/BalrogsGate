@@ -1,0 +1,59 @@
+---
+# BalrogsGate checking its own rules, with the play as this checkout has it.
+# It starts by hand and when a rule file changes. The nightly start is added
+# once `main` has its ruleset, which is the owner's to apply: until then every
+# night's run would fail for the one reason the first run already gives.
+name: Rules
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/rulesets/**
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/rulesets/**
+
+permissions:
+  contents: none
+
+jobs:
+  rules:
+    name: The rules in force are the rules on file
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # A pull request's merge commit and both of its parents, which the play checks.
+          fetch-depth: 2
+      - name: Set up Python for Ansible
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install pinned Ansible
+        run: pip install -r .github/ci-deployment/ansible_collections/get_sybers/ci_deployment/requirements.txt
+      - name: Compare with Ansible
+        working-directory: ${{ runner.temp }}
+        env:
+          ANSIBLE_COLLECTIONS_PATH: ${{ github.workspace }}/.github/ci-deployment
+          ANSIBLE_COLLECTIONS_SCAN_SYS_PATH: "false"
+          ANSIBLE_GATHERING: explicit
+          ANSIBLE_DISPLAY_OK_HOSTS: "false"
+          ANSIBLE_DISPLAY_SKIPPED_HOSTS: "false"
+          CI_SOURCE: ${{ github.workspace }}
+          CI_BEFORE: ${{ github.event.before }}
+          CI_PR_NUMBER: ${{ github.event.pull_request.number }}
+          CI_PR_BASE: ${{ github.event.pull_request.base.sha }}
+          CI_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          CI_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          CI_GITHUB_TOKEN: ${{ github.token }}
+        run: ansible-playbook -i localhost, get_sybers.ci_deployment.rules

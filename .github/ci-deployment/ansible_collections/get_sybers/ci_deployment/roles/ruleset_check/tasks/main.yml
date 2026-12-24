@@ -1,0 +1,198 @@
+---
+- name: ruleset_check-main | require the validated inventory and a repository to ask about
+  ansible.builtin.assert:
+    that:
+      - "'ci_candidate' in group_names"
+      - ruleset_check_repository is match('^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z')
+      - ruleset_check_api is match('^https?://[A-Za-z0-9.:/_-]+\Z')
+      - ruleset_check_branch is match('^[A-Za-z0-9._/-]+\Z')
+      - ruleset_check_required is match('^[A-Za-z0-9._ /-]+\Z')
+      - ruleset_check_directory is match('^[A-Za-z0-9._/-]+\Z')
+      - ruleset_check_directory.split('/') | intersect(['.', '..', '']) | length == 0
+    fail_msg: The rules check needs validated inventory, an owner/name repository, the API address and the default branch.
+
+- name: ruleset_check-main | look for the directory of rule files
+  ansible.builtin.stat:
+    path: "{{ ci_deployment_source }}/{{ ruleset_check_directory }}"
+    follow: false
+    get_checksum: false
+    get_attributes: false
+    get_mime: false
+  register: ruleset_check_stat
+
+- name: ruleset_check-main | find the rule files
+  ansible.builtin.find:
+    paths: "{{ ci_deployment_source }}/{{ ruleset_check_directory }}"
+    patterns: "*.json"
+    file_type: file
+  register: ruleset_check_found
+  when: ruleset_check_stat.stat.isdir | default(false)
+
+- name: ruleset_check-main | require plain names for the rule files
+  ansible.builtin.assert:
+    that: item.path | ansible.builtin.basename is match(ruleset_check_file_name)
+    fail_msg: A rule file is named with letters, digits, dots, dashes and underscores, and ends in .json.
+    quiet: true
+  loop: "{{ ruleset_check_found.files | default([]) }}"
+  loop_control:
+    label: "{{ item.path | ansible.builtin.basename }}"
+
+- name: ruleset_check-main | read the rule files
+  ansible.builtin.slurp:
+    src: "{{ item.path }}"
+  loop: "{{ ruleset_check_found.files | default([]) | sort(attribute='path') }}"
+  loop_control:
+    label: "{{ item.path | ansible.builtin.basename }}"
+  register: ruleset_check_read
+
+- name: ruleset_check-main | parse the rule files
+  ansible.builtin.set_fact:
+    ruleset_check_files: >-
+      {{ ruleset_check_files | default([])
+         + [{'file': item.item.path | ansible.builtin.basename, 'wanted': item.content | ansible.builtin.b64decode | ansible.builtin.from_json}] }}
+  loop: "{{ ruleset_check_read.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.path | ansible.builtin.basename }}"
+
+- name: ruleset_check-main | require each rule file to name its ruleset
+  ansible.builtin.assert:
+    that:
+      - item.wanted is mapping
+      - item.wanted.name | default('') is string
+      - item.wanted.name | default('') | length > 0
+      - item.wanted.rules | default([]) is sequence
+    fail_msg: "{{ item.file }} is not a ruleset: it needs a name and a list of rules."
+    quiet: true
+  loop: "{{ ruleset_check_files | default([]) }}"
+  loop_control:
+    label: "{{ item.file }}"
+
+# The run's token may be in a request, so a failed read is reported without its details.
+- name: ruleset_check-main | read the rules GitHub enforces
+  block:
+    - name: ruleset_check-main | read the rules in force for the default branch
+      ansible.builtin.uri:
+        url: "{{ ruleset_check_repo_api }}/rules/branches/{{ ruleset_check_branch }}?per_page=100"
+        headers: "{{ ruleset_check_headers }}"
+        return_content: true
+      register: ruleset_check_branch_rules
+      check_mode: false
+      no_log: true
+
+    - name: ruleset_check-main | read the rulesets in force
+      ansible.builtin.uri:
+        url: "{{ ruleset_check_repo_api }}/rulesets?per_page=100&includes_parents=false"
+        headers: "{{ ruleset_check_headers }}"
+        return_content: true
+      register: ruleset_check_list
+      check_mode: false
+      no_log: true
+      when: ruleset_check_files | default([]) | length > 0
+
+    - name: ruleset_check-main | read each ruleset a file names
+      ansible.builtin.uri:
+        url: "{{ ruleset_check_repo_api }}/rulesets/{{ item.id }}"
+        headers: "{{ ruleset_check_headers }}"
+        return_content: true
+      loop: >-
+        {{ ruleset_check_list.json | default([])
+           | selectattr('name', 'in', ruleset_check_files | default([]) | map(attribute='wanted.name') | list) | list }}
+      loop_control:
+        label: "{{ item.id }}"
+      register: ruleset_check_details
+      check_mode: false
+      no_log: true
+  rescue:
+    - name: ruleset_check-main | report the failed read without its details
+      ansible.builtin.fail:
+        msg: >-
+          GitHub's rules for {{ ruleset_check_repository }} could not be read, so nothing is known about them.
+          Check that the repository and its default branch {{ ruleset_check_branch }} exist and that the run's token may read them.
+
+- name: ruleset_check-main | note a default branch that does not require the gate
+  ansible.builtin.set_fact:
+    ruleset_check_in_force: "{{ ruleset_check_details.results | default([]) | map(attribute='json') | list }}"
+    ruleset_check_findings: >-
+      {{ [] if ruleset_check_requiring | length > 0 else
+         ['the default branch ' ~ ruleset_check_branch ~ ' does not require the status check '
+          ~ ruleset_check_required ~ ' from GitHub Actions'] }}
+  vars:
+    ruleset_check_requiring: >-
+      {{ ruleset_check_branch_rules.json | selectattr('type', 'equalto', 'required_status_checks')
+         | map(attribute='parameters.required_status_checks') | ansible.builtin.flatten
+         | selectattr('context', 'equalto', ruleset_check_required)
+         | selectattr('integration_id', 'equalto', ruleset_check_integration | int) | list }}
+
+- name: ruleset_check-main | note a rule file that names no ruleset in force
+  ansible.builtin.set_fact:
+    ruleset_check_findings: >-
+      {{ ruleset_check_findings + [item.file ~ ': no ruleset named ' ~ (item.wanted.name | ansible.builtin.to_json) ~ ' is in force'] }}
+  loop: "{{ ruleset_check_files | default([]) }}"
+  loop_control:
+    label: "{{ item.file }}"
+  when: item.wanted.name not in ruleset_check_in_force | map(attribute='name') | list
+
+# Only what the file says is compared: a parameter GitHub adds on its own is no
+# difference. Bypass actors are compared when the token is allowed to see them.
+- name: ruleset_check-main | note a ruleset whose scope differs from its file
+  ansible.builtin.set_fact:
+    ruleset_check_findings: >-
+      {{ ruleset_check_findings
+         + (ruleset_check_differing | map('ansible.builtin.regex_replace', '^', item.file ~ ': the ruleset in force differs in ') | list) }}
+  loop: "{{ ruleset_check_files | default([]) }}"
+  loop_control:
+    label: "{{ item.file }}"
+  when: item.wanted.name in ruleset_check_in_force | map(attribute='name') | list
+  vars:
+    ruleset_check_force: "{{ ruleset_check_in_force | selectattr('name', 'equalto', item.wanted.name) | first }}"
+    ruleset_check_compared: >-
+      {{ ['target', 'enforcement', 'conditions'] + (['bypass_actors'] if 'bypass_actors' in ruleset_check_force else []) }}
+    ruleset_check_differing: >-
+      {{ item.wanted | ansible.builtin.dict2items | selectattr('key', 'in', ruleset_check_compared)
+         | ansible.builtin.difference(ruleset_check_force | ansible.builtin.dict2items) | map(attribute='key') | list }}
+
+- name: ruleset_check-main | note rules in force that the file does not hold, and the reverse
+  ansible.builtin.set_fact:
+    ruleset_check_findings: >-
+      {{ ruleset_check_findings
+         + ([item.file ~ ': in force and not in the file: ' ~ ruleset_check_only_in_force | join(', ')] if ruleset_check_only_in_force else [])
+         + ([item.file ~ ': in the file and not in force: ' ~ ruleset_check_only_in_file | join(', ')] if ruleset_check_only_in_file else []) }}
+  loop: "{{ ruleset_check_files | default([]) }}"
+  loop_control:
+    label: "{{ item.file }}"
+  when: item.wanted.name in ruleset_check_in_force | map(attribute='name') | list
+  vars:
+    ruleset_check_force: "{{ ruleset_check_in_force | selectattr('name', 'equalto', item.wanted.name) | first }}"
+    ruleset_check_force_types: "{{ ruleset_check_force.rules | default([]) | map(attribute='type') | list }}"
+    ruleset_check_file_types: "{{ item.wanted.rules | default([]) | map(attribute='type') | list }}"
+    ruleset_check_only_in_force: "{{ ruleset_check_force_types | ansible.builtin.difference(ruleset_check_file_types) }}"
+    ruleset_check_only_in_file: "{{ ruleset_check_file_types | ansible.builtin.difference(ruleset_check_force_types) }}"
+
+- name: ruleset_check-main | note a rule whose parameters differ from its file
+  ansible.builtin.set_fact:
+    ruleset_check_findings: >-
+      {{ ruleset_check_findings
+         + ([item.0.file ~ ': the rule ' ~ item.1.type ~ ' in force differs in ' ~ ruleset_check_differing | join(', ')]
+            if ruleset_check_differing else []) }}
+  loop: "{{ ruleset_check_files | default([]) | ansible.builtin.subelements('wanted.rules', skip_missing=true) }}"
+  loop_control:
+    label: "{{ item.0.file }} {{ item.1.type }}"
+  when:
+    - item.0.wanted.name in ruleset_check_in_force | map(attribute='name') | list
+    - item.1.type in ruleset_check_force.rules | default([]) | map(attribute='type') | list
+  vars:
+    ruleset_check_force: "{{ ruleset_check_in_force | selectattr('name', 'equalto', item.0.wanted.name) | first }}"
+    ruleset_check_force_rule: "{{ ruleset_check_force.rules | selectattr('type', 'equalto', item.1.type) | first }}"
+    ruleset_check_differing: >-
+      {{ item.1.parameters | default({}, true) | ansible.builtin.dict2items
+         | ansible.builtin.difference(ruleset_check_force_rule.parameters | default({}, true) | ansible.builtin.dict2items)
+         | map(attribute='key') | list }}
+
+- name: ruleset_check-main | require the rules in force to be the gate and the rule files
+  ansible.builtin.assert:
+    that: ruleset_check_findings | length == 0
+    fail_msg: >-
+      {{ ruleset_check_findings | length }} difference(s) between what GitHub enforces for {{ ruleset_check_repository }}
+      and what it should: {{ ruleset_check_findings | join('; ') }}.
+      Applying a ruleset is the owner's step: this check changes nothing.
+    quiet: true

@@ -6,6 +6,9 @@
   `change_plan_paths`, and name it. A changed file the gate was not told about no longer
   answers "not needed". `change_plan_not_needed` (`CI_PLAN_NOT_NEEDED`) names the files the
   gate does not depend on.
+- Add `get_sybers.ci_deployment.rules` and the `ruleset_check` role: fail when the default branch
+  does not require `all_green` from GitHub Actions, or when a rule file under `.github/rulesets/`
+  differs from the ruleset of its name on GitHub.
 - Treat typos configuration (`_typos.toml`, `.typos.toml`, `typos.toml`) as documentation
   when planning the technology gate, and documentation tool configuration under `.github/`
   (`lychee.toml`, `.lycheeignore`, `.markdownlint-cli2.yaml`, typos) as at the root.
