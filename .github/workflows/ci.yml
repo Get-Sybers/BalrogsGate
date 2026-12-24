@@ -75,8 +75,7 @@ jobs:
       - changes
       - lint
       - docs
-    # SCRATCH: a condition that is never true, so the job the plan asked for is skipped.
-    if: needs.changes.outputs.run == 'never'
+    if: needs.changes.outputs.run != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -92,6 +91,8 @@ jobs:
           python-version: "3.12"
       - name: Install pinned Ansible
         run: pip install -r .github/ci-deployment/ansible_collections/get_sybers/ci_deployment/requirements.txt
+      - name: SCRATCH a job the plan asked for fails
+        run: exit 1
       - name: Planner, hierarchy and controller tests
         run: bash .github/scripts/test.sh
 
