@@ -91,8 +91,6 @@ jobs:
           python-version: "3.12"
       - name: Install pinned Ansible
         run: pip install -r .github/ci-deployment/ansible_collections/get_sybers/ci_deployment/requirements.txt
-      - name: SCRATCH a job the plan asked for fails
-        run: exit 1
       - name: Planner, hierarchy and controller tests
         run: bash .github/scripts/test.sh
 
