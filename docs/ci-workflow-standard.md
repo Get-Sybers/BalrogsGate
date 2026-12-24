@@ -135,6 +135,14 @@ code, moving design notes into `docs/`, or splitting the file.
   for build-provenance attestation. Prek is installed
   from PyPI with hash-locked wheels for its supported platforms; source
   distributions are not accepted.
+- A job that can be skipped carries no name expression. GitHub lists a skipped
+  matrix job under its name as written, so `Sanity (${{ matrix.env.name }})`
+  would be how a job that did not run is shown. Such a job has no name of its
+  own: one that runs is listed after its matrix values, as in
+  `sanity (sanity-py3.13-2.21, 3.13)`, and a skipped one as `sanity`.
+- A job the caller asked for is never skipped for want of work. The Ansible
+  gate fails in its first job when `integration` is on and tox-ansible finds no
+  integration environment.
 - Every job declares least-privilege `permissions` and a timeout, and checks
   out with `persist-credentials: false`. Only publishing and deployment jobs
   get write scopes or OIDC.
