@@ -161,8 +161,23 @@ steps = release_lint.fetch("steps").map { |step| step["name"] }
 order = ["Require the tagged commit on main", "Install pinned Ansible", "Require GitHub pins in the Ansible manifest",
          "Install the controller from its GitHub manifest", "Check release prerequisites with Ansible", "Project lint"]
 positions = order.map { |name| steps.index(name) }
-raise "preflight ran outside the release trust boundary" unless release_lint.fetch("if").include?("github.event_name == 'push'") &&
-                                                               positions.none?(&:nil?) && positions == positions.sort
+raise "preflight ran outside the release trust boundary" unless positions.none?(&:nil?) && positions == positions.sort
+# The boundary is a step that fails, never a condition that skips: a skipped release ends without a failure.
+guard = release_lint.fetch("steps").first
+raise "a staged release must not be skipped: its first job takes no condition" if release_lint.key?("if")
+raise "the first step of a staged release must be its guard, before any checkout" unless
+  guard["name"] == "Require a v tag, and a pushed one for the preflight" && !guard.key?("uses") &&
+  guard["env"] == { "REF" => "${{ github.ref }}", "EVENT" => "${{ github.event_name }}", "PREFLIGHT" => "${{ inputs.ansible-preflight }}" }
+{ ["refs/tags/v1.2.3", "push", "true"] => nil, ["refs/tags/v1.2.3", "push", "false"] => nil, ["refs/tags/v1.2.3", "release", "false"] => nil,
+  ["refs/heads/main", "push", "false"] => "A staged release runs for a v tag. This run is for refs/heads/main",
+  ["refs/heads/main", "workflow_dispatch", "true"] => "A staged release runs for a v tag.",
+  ["refs/tags/1.2.3", "push", "true"] => "A staged release runs for a v tag.",
+  ["refs/tags/v1.2.3", "workflow_dispatch", "true"] => "The release preflight runs for a pushed tag. This run was started by workflow_dispatch",
+  ["refs/tags/v1.2.3", "release", "true"] => "The release preflight runs for a pushed tag." }.each do |(ref, event, preflight), refusal|
+  out, err, status = Open3.capture3({ "REF" => ref, "EVENT" => event, "PREFLIGHT" => preflight }, "bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", guard.fetch("run"))
+  raise "a release for #{ref} started by #{event} must #{refusal ? 'fail' : 'run'}: #{out}#{err}" unless status.success? == refusal.nil?
+  raise "the refusal must be said: #{out}" unless refusal.nil? || out.include?("::error::#{refusal}")
+end
 
 work = File.join(ROOT, ".ansible-integration-#{SecureRandom.hex(6)}")
 Dir.mkdir(work, 0o700)
