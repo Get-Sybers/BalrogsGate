@@ -1,16 +1,18 @@
 ---
-# BalrogsGate's own CI, built from its reusable planner and docs tier:
-# changes, docs -> lint -> test -> all_green. Documentation runs only the docs
-# tier; any workflow change runs everything.
+# BalrogsGate's own CI, built from its reusable planner, docs tier and verdict:
+# changes, docs -> lint -> test -> verdict -> all_green. Documentation runs
+# only the docs tier; any workflow change runs everything.
 name: CI
 
 on:
   pull_request:
-    branches: [main]
+    branches:
+      - main
   merge_group:
   workflow_dispatch:
 
-permissions: {}
+permissions:
+  contents: none
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -35,8 +37,10 @@ jobs:
 
   lint:
     name: Lint
-    needs: changes
-    if: needs.changes.outputs.run == 'true'
+    needs:
+      - changes
+    # Runs unless the plan said in so many words that it is not needed.
+    if: needs.changes.outputs.run != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -67,8 +71,11 @@ jobs:
 
   test:
     name: Test
-    needs: [changes, lint, docs]
-    if: needs.changes.outputs.run == 'true'
+    needs:
+      - changes
+      - lint
+      - docs
+    if: needs.changes.outputs.run != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -87,20 +94,32 @@ jobs:
       - name: Planner, hierarchy and controller tests
         run: bash .github/scripts/test.sh
 
+  verdict:
+    if: ${{ always() }}
+    needs:
+      - changes
+      - docs
+      - lint
+      - test
+    uses: ./.github/workflows/reusable-all-green.yml
+    permissions:
+      contents: none
+    with:
+      results: ${{ toJSON(needs) }}
+      # Only a plan that said `false` lets lint and test off.
+      not-needed: ${{ needs.changes.outputs.run == 'false' && 'lint test' || '' }}
+
   all_green:
     name: all_green
     if: ${{ always() }}
-    needs: [changes, docs, lint, test]
+    needs:
+      - verdict
     runs-on: ubuntu-24.04
-    permissions: {}
+    permissions:
+      contents: none
     timeout-minutes: 2
     steps:
-      - name: Every required job succeeded
+      - name: The verdict passed
         env:
-          RESULTS: ${{ toJSON(needs) }}
-        run: |
-          echo "$RESULTS"
-          if jq -e '[.[] | .result] | any(. == "failure" or . == "cancelled")' <<< "$RESULTS" > /dev/null; then
-            echo "::error::a required job failed or was cancelled"
-            exit 1
-          fi
+          VERDICT: ${{ needs.verdict.result }}
+        run: test "$VERDICT" = success

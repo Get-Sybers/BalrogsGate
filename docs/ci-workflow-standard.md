@@ -22,6 +22,7 @@ template is named after the workflow file it becomes.
 | 2 Ansible | `reusable-ansible.yml` | caller-pinned ansible-lint, pins, changelog, build -> tox-ansible sanity/unit matrices from `tox-ansible.ini` -> molecule, integration matrix | `ci-ansible.yml` |
 | 2 Container | `reusable-container.yml` | hadolint -> build caller's Bake target -> scan each publish-candidate platform digest -> promote unchanged digests to GHCR (never on PRs) | `ci-container.yml` |
 | 2 Other | `reusable-conform.yml` | `make conform` on chosen runners (Swift, PowerShell, Python...) | `ci-conform.yml` |
+| Verdict | `reusable-all-green.yml` | Hold every job to what the plan asked of it; the caller's `all_green` passes the result on | All `ci-*.yml` |
 | Release | `reusable-release.yml` | lint -> test -> build once -> `staging` -> `production` | `release.yml` |
 | Release | `reusable-release-go.yml` | tag ancestry check -> goreleaser -> verified-checksum build-provenance attestation | `release-go.yml` |
 | Schedule | `reusable-links.yml` | Nightly external links into one report issue | `links.yml` |
@@ -37,19 +38,28 @@ The controller runs with read-only permissions and does not change lint,
 
 ```text
 changes ─┐
-lint ────┼─> <technology gate> ─> all_green
+lint ────┼─> <technology gate> ─> verdict ─> all_green
 docs ────┘
 ```
 
 - `lint` and `docs` run first and on every event; they are fast and cover
   every file. `docs` is never planned away: a documentation-only change still
   has its Markdown, links and spelling checked.
-- The technology gate has `needs: [changes, lint, docs]`. It starts only after
-  lint and docs pass, and only when `changes` reports a file it depends on.
+- The technology gate needs `changes`, `lint` and `docs`. It starts only after
+  lint and docs pass, and it runs unless `changes` said in so many words that
+  it is not needed (`run` is `false`). A plan that gave no answer runs it.
 - Inside each gate, fast checks run before slow ones (see the catalogue).
-- `all_green` needs every job, runs `if: always()`, and fails when any job
-  failed or was cancelled. A deliberately skipped gate is green. It is the one
-  status check the ruleset requires, so adding a job never changes the ruleset.
+- `verdict` needs every job, runs `if: always()` and calls
+  `reusable-all-green.yml`, which holds each job to what the plan asked of it.
+  A job has to have succeeded. `skipped` is accepted only for a job the caller
+  lists in `not-needed`, and the templates list the gate there only when the
+  plan said `false`. A job that ran although the plan said it is not needed
+  fails too, and so does a result that cannot be read. Each job that is wrong
+  is named in an error.
+- `all_green` needs `verdict`, runs `if: always()` and passes only when the
+  verdict succeeded. It is the one status check the ruleset requires, so
+  adding a job never changes the ruleset: add it to `verdict`'s `needs`. A
+  job left out of that list is not judged at all.
 - Releases repeat the order: lint, test and build, then promotion through
   `staging` and `production`.
 
@@ -165,8 +175,10 @@ code, moving design notes into `docs/`, or splitting the file.
    `conform`; Go needs only its `go.mod` files and `.golangci.yml`.
 2. Copy the matching `ci-*.yml` and pin an exact release tag.
 3. Pilot a documentation-only PR (docs runs, gate skipped, `all_green` green),
-   a code PR (gate runs after lint and docs), and a failing lint PR (gate never
-   starts, `all_green` red). Then require `all_green` in the branch ruleset.
+   a code PR (gate runs after lint and docs), a failing lint PR (gate never
+   starts, `all_green` red), and a PR whose gate is switched off by hand
+   (`verdict` names it as skipped, `all_green` red). Then require `all_green`
+   in the branch ruleset.
 4. Add `links.yml`, `update.yml` and `scorecard.yml`; add a release template if
    the repository ships artifacts.
 

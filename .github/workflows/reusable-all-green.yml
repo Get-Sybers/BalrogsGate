@@ -1,0 +1,85 @@
+---
+# The verdict behind `all_green`, the one status check a ruleset requires.
+#
+# A job that does not run is shown as skipped, and a skipped job proves
+# nothing. So every job the caller waits for is held to what the plan asked of
+# it: a job the plan asked for has to have succeeded, and `skipped` is accepted
+# only for a job the caller lists as not needed, which it does only where the
+# plan said so in so many words. A plan that says nothing asks for everything.
+# A result that cannot be read fails.
+#
+# The caller's own `all_green` job waits for this one and passes on its result,
+# so the check keeps its name and the judgement is raised with the pin.
+name: Reusable | All green
+
+on:
+  workflow_call:
+    inputs:
+      results:
+        description: The caller's `toJSON(needs)`, every job the verdict waits for with its result
+        type: string
+        required: true
+      not-needed:
+        description: >-
+          Space-separated ids of the jobs the plan said are not needed. Each has
+          to have been skipped; every other job has to have succeeded.
+        type: string
+        default: ""
+
+permissions:
+  contents: none
+
+jobs:
+  verdict:
+    name: Every job did what the plan asked
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      contents: none
+    steps:
+      - name: Hold every job to what the plan asked of it
+        shell: bash
+        env:
+          RESULTS: ${{ inputs.results }}
+          NOT_NEEDED: ${{ inputs.not-needed }}
+        run: |
+          set -euo pipefail
+          # Job ids are held to GitHub's grammar for one before any is printed,
+          # so none can pass for a workflow command. -e: no answer is a failure.
+          if ! rows="$(jq -er --arg not_needed "$NOT_NEEDED" '
+            def job_id: type == "string" and test("\\A[A-Za-z_][A-Za-z0-9_-]*\\z");
+            if type != "object" or length == 0 then error("the results are not a list of jobs") else . end
+            | ($not_needed | [scan("[^[:space:]]+")] | unique) as $excused
+            | if all(keys[], $excused[]; job_id) then . else error("a job id is not one GitHub allows") end
+            | if ($excused - keys | length) > 0
+              then error("not-needed names a job the verdict does not wait for: " + ($excused - keys | join(" ")))
+              else . end
+            | to_entries[]
+            | .key as $job
+            | (.value | if type == "object" and (.result | type) == "string" and (.result | test("\\A[a-z_]+\\z"))
+                        then .result else error("the job " + $job + " has no result") end) as $got
+            | (if any($excused[]; . == $job) then "skipped" else "success" end) as $want
+            | [(if $got == $want then "ok" else "bad" end), $job, $got, $want] | @tsv
+          ' <<< "$RESULTS")"; then
+            echo "::error title=all_green::The results of the jobs cannot be read, so nothing is known about them."
+            exit 1
+          fi
+          failed=0
+          table=$'| Job | Result | The plan asked for |\n| --- | --- | --- |'
+          while IFS=$'\t' read -r state job got want; do
+            table+=$'\n'"| \`$job\` | $got | $want |"
+            if [[ "$state" == ok ]]; then
+              echo "ok    $job: $got"
+              continue
+            fi
+            failed=1
+            if [[ "$want" == skipped ]]; then
+              echo "::error title=all_green::$job ended in $got, but the plan said it is not needed. The job and the plan disagree."
+            elif [[ "$got" == skipped ]]; then
+              echo "::error title=all_green::$job was skipped, and nothing said it is not needed. It has to have succeeded."
+            else
+              echo "::error title=all_green::$job ended in $got. It has to have succeeded."
+            fi
+          done <<< "$rows"
+          printf '%s\n' "$table" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          exit "$failed"

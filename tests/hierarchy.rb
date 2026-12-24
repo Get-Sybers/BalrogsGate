@@ -1,39 +1,61 @@
 # Structure of every BalrogsGate workflow and caller template: tiers fire in order,
-# all_green gates everything, and every external `uses:` is pinned.
-require "json"
-require "open3"
+# the verdict judges every job, all_green passes it on, and every external `uses:` is pinned.
 require "yaml"
 
 ROOT = File.expand_path("..", __dir__)
 TIER_ONE = %w[changes lint docs].freeze
+TAIL = %w[verdict all_green].freeze
 
 def load(path) = YAML.safe_load_file(File.join(ROOT, path))
 def needs(job) = Array(job["needs"])
 def fail!(message) = raise(message)
 def waits_for?(jobs, job, tier) = needs(job).include?(tier) || needs(job).any? { |n| needs(jobs[n] || {}).include?(tier) }
 
-# Callers: changes, lint and docs first, technology gate after lint and docs, all_green last.
+# Callers: changes, lint and docs first, technology gate after lint and docs, then the verdict and all_green.
 callers = Dir[File.join(ROOT, "templates/ci-*.yml")].map { |p| p.delete_prefix("#{ROOT}/") }
 fail!("no CI templates") if callers.empty?
 (callers + [".github/workflows/ci.yml"]).each do |path|
   jobs = load(path).fetch("jobs")
+  others = jobs.keys - TAIL
+  planned = others.select { |name| jobs[name]["if"].to_s.include?("needs.changes.outputs.run") }
+  # all_green is the required check. It judges nothing itself: it passes on the verdict.
   gate = jobs.fetch("all_green") { fail!("#{path}: no all_green job") }
   fail!("#{path}: all_green must be named all_green") unless gate["name"] == "all_green"
   fail!("#{path}: all_green must run always()") unless gate["if"].to_s.include?("always()")
-  others = jobs.keys - ["all_green"]
-  fail!("#{path}: all_green must need #{others}") unless needs(gate).sort == others.sort
-  fail!("#{path}: changes must not wait for another job") unless needs(jobs.fetch("changes")).empty?
+  fail!("#{path}: all_green must wait for the verdict alone") unless needs(gate) == ["verdict"]
+  fail!("#{path}: all_green must hold no permission") unless gate["permissions"] == { "contents" => "none" }
+  steps = gate.fetch("steps")
+  fail!("#{path}: all_green must pass on the verdict and do nothing else") unless
+    steps.size == 1 && steps[0]["env"] == { "VERDICT" => "${{ needs.verdict.result }}" } && steps[0]["run"] == 'test "$VERDICT" = success'
+  # The verdict waits for every other job and is BalrogsGate's own judgement of them.
+  verdict = jobs.fetch("verdict") { fail!("#{path}: no verdict job") }
+  fail!("#{path}: verdict must run always()") unless verdict["if"].to_s.include?("always()")
+  fail!("#{path}: verdict must wait for #{others}") unless needs(verdict).sort == others.sort
+  fail!("#{path}: verdict must call reusable-all-green.yml") unless
+    verdict["uses"].to_s.match?(%r{(\A\./|/)\.github/workflows/reusable-all-green\.yml(@|\z)})
+  fail!("#{path}: verdict must hold no permission") unless verdict["permissions"] == { "contents" => "none" }
+  fail!("#{path}: verdict must be handed every result") unless verdict.dig("with", "results") == "${{ toJSON(needs) }}"
+  # Only a plan that said `false` lets a job off; one that said nothing asks for everything.
+  excuse = "${{ needs.changes.outputs.run == 'false' && '#{planned.join(' ')}' || '' }}"
+  fail!("#{path}: verdict must let #{planned} off only when the plan said false") unless verdict.dig("with", "not-needed") == excuse
+  fail!("#{path}: changes must not wait for another job") unless needs(jobs.fetch("changes")).empty? && jobs["changes"]["if"].nil?
   # Documentation is linted on every event, so the docs tier is never planned away.
   docs = jobs.fetch("docs") { fail!("#{path}: no docs job") }
   fail!("#{path}: docs must not wait for another job") unless needs(docs).empty? && docs["if"].nil?
   fail!("#{path}: docs must call reusable-docs.yml") unless docs["uses"].to_s.match?(%r{(\A\./|/)\.github/workflows/reusable-docs\.yml(@|\z)})
+  # A caller's lint tier runs on every event too; BalrogsGate plans its own lint job.
+  fail!("#{path}: lint must not be planned away") if path.start_with?("templates/") && planned.include?("lint")
   later = others - TIER_ONE
   fail!("#{path}: no gate after lint") if later.empty?
   later.each do |name|
     job = jobs.fetch(name)
     %w[lint docs].each { |tier| fail!("#{path}: #{name} must wait for #{tier}") unless waits_for?(jobs, job, tier) }
-    fail!("#{path}: #{name} must be planned by changes") unless job["if"].to_s.include?("needs.changes.outputs.run == 'true'")
   end
+  planned.each do |name|
+    fail!("#{path}: #{name} must wait for changes") unless needs(jobs[name]).include?("changes")
+    fail!("#{path}: #{name} must run unless the plan said false") unless jobs[name]["if"] == "needs.changes.outputs.run != 'false'"
+  end
+  fail!("#{path}: every gate after lint must be planned by changes") unless (later - planned).empty?
 end
 
 # Reusable workflows: within each, every job after the first waits for an earlier one.
@@ -69,14 +91,6 @@ files.each do |file|
   end
 end
 
-# The all_green script: skipped is green, failure or cancellation is red.
-script = load("templates/ci-go.yml").dig("jobs", "all_green", "steps", 0, "run")
-{ %w[success success skipped] => true, %w[success failure skipped] => false,
-  %w[success success cancelled] => false }.each do |results, green|
-  needs = %w[changes lint go].zip(results).to_h { |job, result| [job, { "result" => result }] }
-  _, _, status = Open3.capture3({ "RESULTS" => JSON.generate(needs) }, "bash", "-e", "-c", script)
-  fail!("all_green #{results} should be #{green ? 'green' : 'red'}") unless status.success? == green
-end
 # Publishing never happens from pull requests or merge-queue candidates.
 publish = load(".github/workflows/reusable-container.yml").dig("jobs", "publish", "if")
 %w[pull_request merge_group].each do |event|
