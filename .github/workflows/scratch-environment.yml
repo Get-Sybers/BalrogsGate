@@ -1,0 +1,11 @@
+---
+name: Scratch environment
+on:
+  pull_request:
+    branches:
+      - main
+permissions:
+  contents: none
+jobs:
+  call:
+    uses: ./.github/workflows/scratch-environment-called.yml

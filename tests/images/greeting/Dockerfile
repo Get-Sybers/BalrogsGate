@@ -7,3 +7,4 @@ COPY <<TEXT /greeting.txt
 hello
 TEXT
 LABEL org.opencontainers.image.title="greeting"
+LABEL changed="yes"
