@@ -1,0 +1,12 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read the greeting
+      ansible.builtin.slurp:
+        src: /tmp/get_sybers.standin.greeting
+      register: greeting
+    - name: The greeting is there
+      ansible.builtin.assert:
+        that: greeting.content | b64decode == "Hello, world\n"

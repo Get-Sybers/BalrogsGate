@@ -1,11 +1,13 @@
 ---
 # BalrogsGate's own CI, built from its reusable planner, docs tier and verdict:
-# changes, docs -> lint -> test, go, version, image, image-version -> verdict ->
-# all_green. Documentation runs only the docs tier; any workflow change runs
-# everything. `go` and `version` run the Go gate and the release workflow on the
-# stand-in module under tests/gomodule/, `image` and `image-version` the
-# container gate and the version rule on the stand-in images under
-# tests/images/, so a change to any of them is run here.
+# changes, docs -> lint -> every gate that can be run on something here -> verdict
+# -> all_green. Documentation runs only the docs tier; any workflow change runs
+# everything. `test` runs the tests through the conform gate, `ansible` the
+# Ansible gate on the stand-in collection under tests/collections/, `go` and
+# `version` the Go gate and the release workflow on the stand-in module under
+# tests/gomodule/, `image` and `image-version` the container gate and the version
+# rule on the stand-in images under tests/images/, so a change to any of them is
+# run here.
 #
 # It runs on every pull request and on every push to main, so that the commit a
 # release is cut from is a commit a run has judged.
@@ -40,6 +42,9 @@ jobs:
         .github/scripts/*
         .github/ci-deployment/*
         .github/.pre-commit-config.yaml
+        .github/.ansible-lint
+        ansible.cfg
+        Makefile
       # Nothing runs .gitignore.
       not-needed: |
         .gitignore
@@ -52,8 +57,6 @@ jobs:
       # refusals to its last tag against a registry on the runner; what is left
       # is the login to GHCR and the attestation.
       not-run: |
-        .github/workflows/reusable-ansible.yml no job here calls it, so its first whole run is in a caller
-        .github/workflows/reusable-conform.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-links.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-lint.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-release-go.yml no job here calls it, so its first whole run is in a caller
@@ -90,47 +93,40 @@ jobs:
           cache: false
       - name: actionlint and shellcheck
         run: bash .github/scripts/lint.sh
-      - name: Set up Python for Ansible lint
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - name: Install the pinned Ansible lint toolchain
-        run: pip install -r .github/ci-deployment/ansible_collections/get_sybers/ci_deployment/requirements.txt -r .github/ci-deployment/test-requirements.txt
-      - name: Lint the collection
-        working-directory: .github/ci-deployment/ansible_collections/get_sybers/ci_deployment
-        env:
-          ANSIBLE_COLLECTIONS_PATH: ${{ github.workspace }}/.github/ci-deployment
-        run: ansible-lint
 
+  # The tests, run through the conform gate with every input it takes.
   test:
-    name: Test
     needs:
       - changes
       - lint
       - docs
     if: needs.changes.outputs.run != 'false'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    uses: ./.github/workflows/reusable-conform.yml
     permissions:
       contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up Go for the tests that run the Go gate's steps
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: stable
-          cache: false
-      - name: Set up Python for Ansible integration
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - name: Install pinned Ansible
-        run: pip install -r .github/ci-deployment/ansible_collections/get_sybers/ci_deployment/requirements.txt
-      - name: Planner, hierarchy and controller tests
-        run: bash .github/scripts/test.sh
+    with:
+      target: test
+      python: "3.12"
+      python-requirements: .github/ci-deployment/ansible_collections/get_sybers/ci_deployment/requirements.txt
+      ansible-requirements: .github/ci-deployment/ansible_collections/get_sybers/ci_deployment/requirements.yml
+      timeout-minutes: 15
+
+  # The Ansible gate, run with every part of it on the stand-in collection.
+  # ansible-lint covers the whole repository, get_sybers.ci_deployment included.
+  ansible:
+    needs:
+      - changes
+      - lint
+      - docs
+    if: needs.changes.outputs.run != 'false'
+    uses: ./.github/workflows/reusable-ansible.yml
+    permissions:
+      contents: read
+    with:
+      collection: tests/collections/ansible_collections/get_sybers/standin
+      requirements: tests/collections/ansible_collections/get_sybers/standin/test-requirements.txt
+      molecule: true
+      integration: true
 
   # The Go gate, run on the stand-in module with every input it takes.
   go:
@@ -208,6 +204,7 @@ jobs:
       - docs
       - lint
       - test
+      - ansible
       - go
       - version
       - image
@@ -218,7 +215,7 @@ jobs:
     with:
       results: ${{ toJSON(needs) }}
       # Only a plan that said `false` lets the planned jobs off.
-      not-needed: ${{ needs.changes.outputs.run == 'false' && 'lint test go version image image-version' || '' }}
+      not-needed: ${{ needs.changes.outputs.run == 'false' && 'lint test ansible go version image image-version' || '' }}
 
   all_green:
     name: all_green

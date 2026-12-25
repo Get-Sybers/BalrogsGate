@@ -1,7 +1,9 @@
 ---
-# Generic technology gate for stacks without a dedicated workflow (for example
-# Swift, PowerShell or Python): `make conform` on each requested runner. The
-# repository's Makefile installs or verifies its own toolchain.
+# A caller's own gate: one target of its Makefile, `make conform`, on each
+# requested runner. For stacks without a dedicated workflow (for example
+# Swift, PowerShell or Python), and for the rules that are one repository's
+# alone, beside the gate of its stack. The caller names what the target needs
+# installed; everything else the Makefile installs or verifies itself.
 name: Reusable | Conform
 
 on:
@@ -15,14 +17,38 @@ on:
         description: Make target that is the gate
         type: string
         default: conform
+      python:
+        description: Python version to set up, as in 3.13; empty, the runner's own is used
+        type: string
+        default: ""
+      python-requirements:
+        description: pip requirements files to install, separated by spaces; needs python
+        type: string
+        default: ""
+      ansible-requirements:
+        description: >-
+          Ansible requirements file whose collections are installed where the
+          caller's ansible.cfg puts them; needs ansible-core among the
+          python-requirements
+        type: string
+        default: ""
+      timeout-minutes:
+        description: Minutes the target may take on one runner
+        type: number
+        default: 30
 
-permissions: {}
+permissions:
+  contents: none
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
   conform:
     name: make ${{ inputs.target }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
     strategy:
@@ -34,8 +60,39 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Set up Python
+        if: inputs.python != ''
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python }}
+      - name: Install the Python requirements
+        if: inputs.python-requirements != ''
+        env:
+          PYTHON: ${{ inputs.python }}
+          REQUIREMENTS: ${{ inputs.python-requirements }}
+        run: |
+          if [[ -z "$PYTHON" ]]; then
+            echo "::error::python-requirements needs python: the runner's own Python takes no packages"
+            exit 1
+          fi
+          read -r -a files <<< "$REQUIREMENTS"
+          arguments=()
+          for file in "${files[@]}"; do arguments+=(-r "$file"); done
+          python3 -m pip install "${arguments[@]}"
+      - name: Install the Ansible collections
+        # Ansible Galaxy and GitHub drop a connection now and then: three attempts.
+        if: inputs.ansible-requirements != ''
+        env:
+          REQUIREMENTS: ${{ inputs.ansible-requirements }}
+        run: |
+          for attempt in 1 2 3; do
+            if ansible-galaxy collection install -r "$REQUIREMENTS"; then exit 0; fi
+            echo "Attempt $attempt failed."
+            if (( attempt < 3 )); then sleep $(( attempt * 15 )); fi
+          done
+          echo "::error::The collections could not be installed in three attempts."
+          exit 1
       - name: Gate
-        shell: bash
         env:
           TARGET: ${{ inputs.target }}
         run: make "$TARGET"

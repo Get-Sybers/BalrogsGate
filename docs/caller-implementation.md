@@ -333,6 +333,59 @@ request how it was proven. The caller templates do not carry the job, since
 the list is the caller's to write: add the job together with the first entry
 in `not-run`.
 
+### More than one gate
+
+A repository of several stacks calls a gate for each, all of them beside one
+another behind `changes`, `lint` and `docs`. Every one is in `verdict`'s
+`needs`, and every one that the plan can leave out is in its `not-needed`:
+
+```yaml
+      not-needed: ${{ needs.changes.outputs.run == 'false' && 'go ansible conform' || '' }}
+```
+
+One plan answers for all of them. Where the tests of one stack read the files
+of another, or the documentation, let every change run every gate with
+`paths: "*"`.
+
+### A collection that is not the whole repository
+
+`reusable-ansible.yml` takes the collection's directory in `collection`.
+`galaxy.yml`, `requirements.yml` and the rest of the layout are read there,
+while ansible-lint runs at the repository's root and covers every play and
+role in it.
+
+```yaml
+    with:
+      collection: ansible/collections/my_namespace.my_collection
+      requirements: requirements.txt
+      ansible-core: ""
+      pins: false
+      changelog: false
+      tox: false
+```
+
+| Input | Meaning |
+| --- | --- |
+| `requirements` | The pip file of the toolchain, from the repository's root |
+| `ansible-core` | Empty where that file pins ansible-core itself |
+| `pins`, `changelog`, `tox` | Parts of the standard layout: `scripts/check_pins.py`, `changelogs/`, `tox-ansible.ini`. Switch off what the collection does not have; the gate fails for a part that is there and switched off |
+
+### Rules that are one repository's alone
+
+What no gate knows stays with the repository, as the `conform` target of its
+Makefile, and `reusable-conform.yml` runs it beside the other gates:
+
+```yaml
+    with:
+      python: "3.13"
+      python-requirements: requirements.txt
+```
+
+`python`, `python-requirements` and `ansible-requirements` name what the
+target needs installed, `target` another target than `conform`, and
+`timeout-minutes` how long it may take. Leave out of the target what a gate
+already does, and say in the Makefile where the rest runs.
+
 ### What the Go gate can be asked for
 
 Without being asked, `reusable-go.yml` holds every module to the Go standard's

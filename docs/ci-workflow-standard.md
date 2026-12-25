@@ -19,10 +19,10 @@ template is named after the workflow file it becomes.
 | 1 Docs | `reusable-docs.yml` | Markdown (markdownlint-cli2 at the caller's pin), offline links and anchors (lychee), spelling (typos); run in parallel | All `ci-*.yml` |
 | 2 Go | `reusable-go.yml` | find every `go.mod` -> per module, natively: structure, gofmt, `go vet`, `go mod tidy -diff`, golangci-lint at the caller's pin -> build and test on each platform, then the build-tag sets and other platforms the caller asked for and the `go generate` check; govulncheck | `ci-go.yml` |
 | 2 Shell | `reusable-shell.yml` | `make conform` (shfmt, shellcheck, bats) | `ci-shell.yml` |
-| 2 Ansible | `reusable-ansible.yml` | caller-pinned ansible-lint, pins, changelog, build -> tox-ansible sanity/unit matrices from `tox-ansible.ini` -> molecule, integration matrix | `ci-ansible.yml` |
+| 2 Ansible | `reusable-ansible.yml` | caller-pinned ansible-lint over the repository, then in the collection's directory: pins, changelog, build -> tox-ansible sanity/unit matrices from `tox-ansible.ini` -> molecule, integration matrix | `ci-ansible.yml` |
 | 2 Container | `reusable-container.yml` | find the images of the caller's Bake target or group -> hadolint -> build each and scan it (Trivy); publishes nothing | `ci-container.yml` |
 | 2 Container | `reusable-image-version.yml` | On a pull request, a changed Dockerfile that holds its image's version has to raise it | A job in `ci.yml`: [images with a version of their own](caller-implementation.md#images-with-a-version-of-their-own) |
-| 2 Other | `reusable-conform.yml` | `make conform` on chosen runners (Swift, PowerShell, Python...) | `ci-conform.yml` |
+| 2 Other | `reusable-conform.yml` | install the Python and the collections the caller names -> `make conform` on chosen runners: stacks without a gate of their own (Swift, PowerShell, Python...), and the rules that are one repository's alone | `ci-conform.yml` |
 | Verdict | `reusable-all-green.yml` | Hold every job to what the plan asked of it; the caller's `all_green` passes the result on | All `ci-*.yml` |
 | Beside | `reusable-tested.yml` | Name each changed file that no CI job runs; fails on one and blocks nothing | BalrogsGate's own `ci.yml`; a caller [adds the job](caller-implementation.md#naming-what-ci-cannot-run) |
 | Release | `reusable-release.yml` | lint -> test -> build once -> `staging` -> `production` | `release.yml` |
@@ -174,6 +174,9 @@ code, moving design notes into `docs/`, or splitting the file.
 - A job the caller asked for is never skipped for want of work. The Ansible
   gate fails in its first job when `integration` is on and tox-ansible finds no
   integration environment.
+- What is not checked is written in the caller. The Ansible gate runs every
+  part of the standard layout unless the caller switches one off by name, and
+  it refuses to leave out a part that the collection has.
 - Every job declares least-privilege `permissions` and a timeout, and checks
   out with `persist-credentials: false`. Only publishing and deployment jobs
   get write scopes or OIDC.
@@ -245,12 +248,18 @@ code, moving design notes into `docs/`, or splitting the file.
 4. Add `links.yml`, `update.yml`, `rules.yml` and `scorecard.yml`; add a release
    template if the repository ships artifacts.
 
-BalrogsGate tests itself with the same shape (`.github/workflows/ci.yml`). Its
-`go` and `version` jobs run the Go gate and the release workflow on the
-stand-in module under `tests/gomodule/`, the second without publishing, and its `image`
-and `image-version` jobs run the container gate and the version rule on the
-stand-in images under `tests/images/`, so a change to any of them is run by
-the pull request that makes it. Run the checks locally with
-`bash .github/scripts/lint.sh` (Go and shellcheck) and
-`bash .github/scripts/test.sh` (Ruby, Go, Git, Bash, `jq` and Docker; without
-Docker the one test that needs a registry says that it did not run).
+BalrogsGate tests itself with the same shape (`.github/workflows/ci.yml`), and
+runs each gate it can on something of its own, so a change to one is run by
+the pull request that makes it:
+
+| Job | Runs | On |
+| --- | --- | --- |
+| `test` | the conform gate, `make test` | the tests |
+| `ansible` | the Ansible gate with every part of it | the stand-in collection under `tests/collections/`; ansible-lint covers the whole repository |
+| `go`, `version` | the Go gate; the version release without publishing | the stand-in module under `tests/gomodule/` |
+| `image`, `image-version` | the container gate; the version rule | the stand-in images under `tests/images/` |
+
+Run the checks locally with `make lint` (Go and shellcheck) and `make test`
+(Ruby, Go, Git, Bash, `jq`, `yq`, the pinned Ansible and Docker; without Docker
+the one test that needs a registry says that it did not run), or both with
+`make conform`.

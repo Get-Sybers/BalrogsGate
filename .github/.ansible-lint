@@ -1,0 +1,12 @@
+---
+# ansible-lint for the collection under .github/ci-deployment/ and the stand-in
+# one under tests/collections/, run from the repository's root as
+# reusable-ansible.yml runs it.
+profile: production
+offline: true
+skip_list:
+  - name[casing] # Handbook task names start with the lowercase role-stage prefix.
+exclude_paths:
+  # Workflows are no plays: actionlint and the tests check them.
+  - .github/workflows/
+  - templates/
