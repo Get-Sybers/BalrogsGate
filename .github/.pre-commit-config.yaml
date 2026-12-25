@@ -1,9 +1,9 @@
 ---
-# prek (https://prek.j178.dev) hooks for BalrogsGate's own documentation.
-# reusable-docs.yml reads the markdownlint-cli2 pin below when this repository
-# runs its own docs tier, and reusable-go.yml reads the golangci-lint pin when
-# it runs on the stand-in module under tests/gomodule/. Workflows, scripts and
-# the collection are checked by .github/scripts/lint.sh.
+# prek (https://prek.j178.dev) hooks for BalrogsGate's own documentation, and
+# the pins its gates read when this repository runs them on itself:
+# reusable-docs.yml markdownlint-cli2, reusable-go.yml golangci-lint (on the
+# stand-in module under tests/gomodule/), reusable-ansible.yml ansible-lint (on
+# the collection). Workflows and scripts are checked by .github/scripts/lint.sh.
 #
 # Install : uv tool install prek      (or: pipx install prek)
 # Run all : prek run --config .github/.pre-commit-config.yaml --all-files
@@ -11,14 +11,23 @@ minimum_pre_commit_version: "4.0.0"
 
 repos:
   - repo: https://github.com/DavidAnson/markdownlint-cli2
-    rev: v0.23.3
+    rev: v0.25.0
     hooks:
       - id: markdownlint-cli2
-        args: [--config, .github/.markdownlint-cli2.yaml]
+        args:
+          - --config
+          - .github/.markdownlint-cli2.yaml
   - repo: https://github.com/golangci/golangci-lint
-    rev: v2.14.0
+    rev: v2.16.0
     hooks:
       - id: golangci-lint-config-verify
         args:
           - --config
           - tests/gomodule/.golangci.yml
+  - repo: https://github.com/ansible/ansible-lint
+    rev: v26.11.1
+    hooks:
+      - id: ansible-lint
+        args:
+          - -c
+          - .github/.ansible-lint

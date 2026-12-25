@@ -86,4 +86,79 @@ raise "ansible-lint must come from the caller pre-commit pin" unless
   script.include?("must pin ansible-lint")
 raise "ansible-lint version must not be a workflow input" if (workflow["on"] || workflow[true]).dig("workflow_call", "inputs")&.key?("ansible-lint")
 
+# A collection that is not the whole repository, and one without every part of the standard layout.
+inputs = (workflow["on"] || workflow[true]).dig("workflow_call", "inputs")
+raise "the collection must be the repository's root unless the caller says otherwise" unless inputs.dig("collection", "default") == "."
+%w[pins changelog tox].each { |part| raise "#{part} must be on by default" unless inputs.dig(part, "type") == "boolean" && inputs.dig(part, "default") == true }
+in_collection = lambda do |job, name|
+  found = jobs.fetch(job).fetch("steps").find { |item| item["name"] == name } or raise "#{job}: no step #{name}"
+  raise "#{job}: #{name} must run in the collection's directory" unless found["working-directory"] == "${{ inputs.collection }}"
+  found
+end
+{ "Pin discipline" => "inputs.pins", "Changelog fragments" => "inputs.changelog", "Build artifact" => nil,
+  "Generate supported sanity environments" => "inputs.tox", "Generate supported unit environments" => "inputs.tox" }.each do |name, condition|
+  raise "collection: #{name}: only the caller's input may leave it out" unless in_collection.call("collection", name)["if"] == condition
+end
+in_collection.call("sanity", "Run tox-ansible sanity environment")
+in_collection.call("unit", "Run tox-ansible unit environment")
+in_collection.call("integration", "Run tox-ansible integration environment")
+in_collection.call("molecule", "Converge, idempotence, verify and negative scenarios")
+%w[sanity unit].each { |job| raise "#{job}: only the caller's input may skip it" unless jobs.dig(job, "if") == "inputs.tox" }
+# Without tox the unit job is skipped, and a job that waits for a skipped one is skipped with it unless it says otherwise.
+raise "molecule: must run whenever it was asked for and nothing before it failed" unless
+  jobs.dig("molecule", "if") == "${{ !failure() && !cancelled() && inputs.molecule }}" && jobs.dig("molecule", "needs") == %w[collection unit]
+
+def step_run(body, env: {}, files: {}, tools: {})
+  Dir.mktmpdir("ansible-gate-") do |dir|
+    repo, bin, calls = File.join(dir, "repo"), File.join(dir, "bin"), File.join(dir, "calls")
+    Dir.mkdir(repo)
+    Dir.mkdir(bin)
+    File.write(calls, "")
+    files.each do |path, text|
+      system("mkdir", "-p", File.join(repo, File.dirname(path)), exception: true)
+      File.write(File.join(repo, path), text)
+    end
+    tools.each do |tool, text|
+      File.write(File.join(bin, tool), "#!/usr/bin/env bash\nprintf '%s\\n' \"#{tool} $*\" >> #{calls}\n#{text}\n")
+      File.chmod(0o755, File.join(bin, tool))
+    end
+    out, err, status = Open3.capture3({ "PATH" => "#{bin}:#{ENV.fetch('PATH')}" }.merge(env), "bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", body, chdir: repo)
+    [status.success?, File.read(calls).lines.map(&:chomp), out + err]
+  end
+end
+body = ->(name) { collection.fetch("steps").find { |item| item["name"] == name }.fetch("run") }
+
+# What is switched off is written in the caller, and nothing that is there can be switched off.
+on = { "COLLECTION" => "a/b", "PINS" => "true", "CHANGELOG" => "true", "TOX" => "true", "INTEGRATION" => "false" }
+off = on.merge("PINS" => "false", "CHANGELOG" => "false", "TOX" => "false")
+agree = ->(env, files) { step_run(body.call("The inputs agree"), env: env, files: files) }
+bare = { "a/b/galaxy.yml" => "x\n" }
+full = bare.merge("a/b/scripts/check_pins.py" => "", "a/b/changelogs/config.yaml" => "", "a/b/tox-ansible.ini" => "")
+{ "the standard layout" => [on, full], "a collection without its parts" => [off, bare], "a part that is missing and on fails in its own step" => [on, bare] }.each do |what, (env, files)|
+  ok, _, out = agree.call(env, files)
+  raise "inputs: #{what} was refused: #{out}" unless ok
+end
+{ "a directory without a collection" => [on, {}, "holds no galaxy.yml"], "pins that are there and off" => [off, bare.merge("a/b/scripts/check_pins.py" => ""), "pins is off, and the collection has scripts/check_pins.py"],
+  "fragments that are there and off" => [off, bare.merge("a/b/changelogs/config.yaml" => ""), "changelog is off"], "tests that are there and off" => [off, bare.merge("a/b/tox-ansible.ini" => ""), "tox is off"],
+  "integration without tox" => [off.merge("INTEGRATION" => "true"), bare, "integration is on and tox is off"] }.each do |what, (env, files, message)|
+  ok, _, out = agree.call(env, files)
+  raise "inputs: #{what} was accepted" if ok || !out.include?("::error::") || !out.include?(message)
+end
+
+pin = { ".github/.pre-commit-config.yaml" => "repos:\n  - repo: https://github.com/ansible/ansible-lint\n    rev: v26.11.1\n" }
+{ "2.21.5" => 'python3 -m pip install -r ci/lock.txt ansible-core==2.21.5 ansible-lint==26.11.1', "" => 'python3 -m pip install -r ci/lock.txt ansible-lint==26.11.1' }.each do |core, call|
+  ok, calls, out = step_run(body.call("Install toolchain"), env: { "CORE" => core, "REQUIREMENTS" => "ci/lock.txt" }, files: pin, tools: { "python3" => "" })
+  raise "toolchain with ansible-core #{core.inspect}: #{calls}\n#{out}" unless ok && calls == [call]
+end
+{ {} => "ansible-lint --profile production", { ".github/.ansible-lint" => "" } => "ansible-lint --profile production -c .github/.ansible-lint" }.each do |files, call|
+  ok, calls, = step_run(body.call("ansible-lint (production profile)"), files: files, tools: { "ansible-lint" => "" })
+  raise "ansible-lint: #{calls}" unless ok && calls == [call]
+end
+[1, 3].each do |works_on|
+  ok, calls, = step_run(body.call("Install pinned collections"), env: { "COLLECTION" => "a/b" }, tools: { "ansible-galaxy" => "[[ $(grep -c '^ansible-galaxy' #{'"$(dirname "$0")/../calls"'}) -ge #{works_on} ]]", "sleep" => "" })
+  raise "collections: attempt #{works_on}: #{calls}" unless ok && calls.grep(/^ansible-galaxy/) == ["ansible-galaxy collection install -r a/b/requirements.yml"] * works_on
+end
+ok, calls, out = step_run(body.call("Install pinned collections"), env: { "COLLECTION" => "." }, tools: { "ansible-galaxy" => "exit 1", "sleep" => "" })
+raise "collections: three failures passed: #{calls}" if ok || calls.grep(/^ansible-galaxy/).size != 3 || !out.include?("in three attempts")
+
 puts "ansible workflow: ok"
