@@ -60,11 +60,14 @@ jobs:
             echo "::error file=$(property "$1"),title=Image version::$2"
             status=1
           }
-          # The version a Dockerfile holds in a commit, or nothing.
+          # The version a Dockerfile holds in a commit, or nothing. An empty
+          # default is nothing too: whoever builds that image hands its version
+          # in, as a test does with a stand-in.
           version() {
-            local text
+            local text value
             text="$(git show "$1:$2" 2> /dev/null)" || return 0
-            sed -nE "/^ARG $VERSION_ARG=/{s///p;q}" <<< "$text"
+            value="$(sed -nE "/^ARG $VERSION_ARG=/{s///p;q}" <<< "$text")"
+            if [[ "$value" != '""' && "$value" != "''" ]]; then printf '%s' "$value"; fi
           }
           changed=()
           if [[ "$EVENT" == pull_request ]]; then

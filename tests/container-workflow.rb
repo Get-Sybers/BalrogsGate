@@ -91,7 +91,7 @@ fail!("find: the image must be named: #{out}") unless out.include?("::error::The
 # Versions: every image has to carry one, and the first definition in the file counts.
 ok, names, _, out = find("default", version_arg: "V")
 fail!("find: versions were rejected: #{out}") unless ok && names == %w[one two] && out.include?("one: one/Dockerfile v1.2.3") && out.include?("two: two/Dockerfile v0.1.0")
-{ "none" => "FROM scratch\n", "no v" => "ARG V=1.2.3\n", "two parts" => "ARG V=v1.2\n", "a suffix" => "ARG V=v1.2.3-rc1\n", "another argument" => "ARG VX=v1.2.3\n" }.each do |what, text|
+{ "none" => "FROM scratch\n", "an empty one" => "ARG V=\"\"\n", "no v" => "ARG V=1.2.3\n", "two parts" => "ARG V=v1.2\n", "a suffix" => "ARG V=v1.2.3-rc1\n", "another argument" => "ARG VX=v1.2.3\n" }.each do |what, text|
   ok, names, _, out = find("default", files: FILES.merge("two/Dockerfile" => text), version_arg: "V")
   fail!("find: an image with #{what} passed") if ok || names
   fail!("find: #{what}: the image must be named: #{out}") unless out.include?("::error::The Dockerfile of the image two has to hold its version as 'ARG V=vX.Y.Z'.")
@@ -101,6 +101,15 @@ forgotten = FILES.merge("three/Dockerfile" => "ARG V=v0.1.0\nFROM scratch\n")
 ok, names, _, out = find("default", files: forgotten, version_arg: "V")
 fail!("find: an image the group does not name passed") if ok || names
 fail!("find: the forgotten Dockerfile must be named: #{out}") unless out.include?("::error::A Dockerfile holds V and is no image of the group default.") && out.include?("It is this file: three/Dockerfile")
+[%(ARG V="v0.1.0"\n), "ARG V=nightly\n"].each do |text|
+  ok, = find("default", files: FILES.merge("three/Dockerfile" => "#{text}FROM scratch\n"), version_arg: "V")
+  fail!("find: a forgotten image with #{text.inspect} passed") if ok
+end
+# An empty default holds no version: a test's stand-in is no image of the repository.
+['""', "''", ""].each do |empty|
+  ok, names, _, out = find("default", files: FILES.merge("tests/standin/Dockerfile" => "ARG V=#{empty}\nFROM scratch\n"), version_arg: "V")
+  fail!("find: a stand-in with #{empty.inspect} was held for an image: #{out}") unless ok && names == %w[one two]
+end
 ok, _, _, out = find("default", files: FILES.merge("ci/tool.Dockerfile" => "FROM scratch\n", "notes.txt" => "ARG V=v0.1.0\n"), version_arg: "V")
 fail!("find: a Dockerfile without a version is no image, and other files are none either: #{out}") unless ok
 ok, names, _, out = find("one", version_arg: "V")

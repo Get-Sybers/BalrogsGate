@@ -60,7 +60,8 @@ BASE = { "a/Dockerfile" => image("v1.2.9"), "b/Dockerfile" => image("v0.4.0"), "
   "both raised" => { "a/Dockerfile" => image("v1.3.0"), "b/Dockerfile" => image("v0.4.1") },
   "a new image" => { "c/Dockerfile" => image("v0.1.0") },
   "an image that is gone" => { "b/Dockerfile" => nil },
-  "a Dockerfile without a version" => { "ci/runner.Dockerfile" => "FROM scratch\nCOPY x /\n" }
+  "a Dockerfile without a version" => { "ci/runner.Dockerfile" => "FROM scratch\nCOPY x /\n" },
+  "stand-ins whose version is handed in" => { "tests/one/Dockerfile" => image('""'), "tests/two/Dockerfile" => image("''"), "tests/three/Dockerfile" => image("") }
 }.each do |name, change|
   ok, out = judge(BASE, change)
   fail!("#{name} was rejected:\n#{out}") unless ok
@@ -70,6 +71,8 @@ end
   "a version that went back" => [{ "a/Dockerfile" => image("v1.2.8") }, "RELEASE went backwards, from v1.2.9 to v1.2.8."],
   "a version that is none" => [{ "a/Dockerfile" => image("1.3.0") }, "RELEASE has to read vX.Y.Z."],
   "an image that lost its version" => [{ "a/Dockerfile" => "FROM scratch\n" }, "no longer does."],
+  "an image whose version was emptied" => [{ "a/Dockerfile" => image('""') }, "no longer does."],
+  "a version in quotes" => [{ "a/Dockerfile" => image('"v1.3.0"') }, "RELEASE has to read vX.Y.Z."],
   "a new image without a proper version" => [{ "c/Dockerfile" => image("latest") }, "file=c/Dockerfile"],
   "one raised, one not" => [{ "a/Dockerfile" => image("v1.3.0"), "b/Dockerfile" => image("v0.4.0", "COPY b /\n") }, "file=b/Dockerfile"]
 }.each do |name, (change, message)|
