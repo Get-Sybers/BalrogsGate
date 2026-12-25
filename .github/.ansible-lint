@@ -1,6 +1,7 @@
 ---
-# ansible-lint for the collection under .github/ci-deployment/, run from the
-# repository's root as reusable-ansible.yml runs it.
+# ansible-lint for the collection under .github/ci-deployment/ and the stand-in
+# one under tests/collections/, run from the repository's root as
+# reusable-ansible.yml runs it.
 profile: production
 offline: true
 skip_list:

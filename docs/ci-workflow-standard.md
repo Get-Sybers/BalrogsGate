@@ -255,7 +255,7 @@ the pull request that makes it:
 | Job | Runs | On |
 | --- | --- | --- |
 | `test` | the conform gate, `make test` | the tests |
-| `ansible` | the Ansible gate, its first job | the collection |
+| `ansible` | the Ansible gate with every part of it | the stand-in collection under `tests/collections/`; ansible-lint covers the whole repository |
 | `go`, `version` | the Go gate; the version release without publishing | the stand-in module under `tests/gomodule/` |
 | `image`, `image-version` | the container gate; the version rule | the stand-in images under `tests/images/` |
 

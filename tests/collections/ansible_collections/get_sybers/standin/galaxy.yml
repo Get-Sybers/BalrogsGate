@@ -1,0 +1,17 @@
+---
+namespace: get_sybers
+name: standin
+version: 0.0.1
+readme: README.md
+authors:
+  - Get-Sybers
+description: The stand-in collection BalrogsGate's own CI runs its Ansible gate on. Nothing uses it.
+license:
+  - MIT
+repository: https://github.com/Get-Sybers/BalrogsGate
+tags:
+  - tools
+dependencies: {}
+build_ignore:
+  - .tox
+  - changelogs/.plugin-cache.yaml

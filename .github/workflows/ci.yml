@@ -3,10 +3,11 @@
 # changes, docs -> lint -> every gate that can be run on something here -> verdict
 # -> all_green. Documentation runs only the docs tier; any workflow change runs
 # everything. `test` runs the tests through the conform gate, `ansible` the
-# Ansible gate on the collection, `go` and `version` the Go gate and the release
-# workflow on the stand-in module under tests/gomodule/, `image` and
-# `image-version` the container gate and the version rule on the stand-in images
-# under tests/images/, so a change to any of them is run here.
+# Ansible gate on the stand-in collection under tests/collections/, `go` and
+# `version` the Go gate and the release workflow on the stand-in module under
+# tests/gomodule/, `image` and `image-version` the container gate and the version
+# rule on the stand-in images under tests/images/, so a change to any of them is
+# run here.
 #
 # It runs on every pull request and on every push to main, so that the commit a
 # release is cut from is a commit a run has judged.
@@ -56,7 +57,6 @@ jobs:
       # refusals to its last tag against a registry on the runner; what is left
       # is the login to GHCR and the attestation.
       not-run: |
-        .github/workflows/reusable-ansible.yml a run here ends with its first job, so the sanity, unit, molecule and integration jobs first run in a caller
         .github/workflows/reusable-links.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-lint.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-release-go.yml no job here calls it, so its first whole run is in a caller
@@ -111,8 +111,8 @@ jobs:
       ansible-requirements: .github/ci-deployment/ansible_collections/get_sybers/ci_deployment/requirements.yml
       timeout-minutes: 15
 
-  # The Ansible gate, run on the collection. It has no changelog fragments, no
-  # tests of tox-ansible's and no pin to hold, and says so.
+  # The Ansible gate, run with every part of it on the stand-in collection.
+  # ansible-lint covers the whole repository, get_sybers.ci_deployment included.
   ansible:
     needs:
       - changes
@@ -123,12 +123,10 @@ jobs:
     permissions:
       contents: read
     with:
-      collection: .github/ci-deployment/ansible_collections/get_sybers/ci_deployment
-      requirements: .github/ci-deployment/ansible_collections/get_sybers/ci_deployment/requirements.txt
-      ansible-core: ""
-      pins: false
-      changelog: false
-      tox: false
+      collection: tests/collections/ansible_collections/get_sybers/standin
+      requirements: tests/collections/ansible_collections/get_sybers/standin/test-requirements.txt
+      molecule: true
+      integration: true
 
   # The Go gate, run on the stand-in module with every input it takes.
   go:

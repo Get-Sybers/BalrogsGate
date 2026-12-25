@@ -1,0 +1,7 @@
+---
+galaxy_info:
+  author: Get-Sybers
+  description: Writes a greeting to a file, for the gate to have a role to run.
+  license: MIT
+  min_ansible_version: "2.19"
+dependencies: []

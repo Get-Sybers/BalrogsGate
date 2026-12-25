@@ -1,0 +1,6 @@
+---
+- name: Write the greeting
+  ansible.builtin.copy:
+    dest: "{{ greeting_path }}"
+    content: "{{ greeting_name | get_sybers.standin.greet }}\n"
+    mode: "0644"
