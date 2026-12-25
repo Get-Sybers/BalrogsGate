@@ -43,17 +43,20 @@ jobs:
       # Nothing runs .gitignore.
       not-needed: |
         .gitignore
-      # What this repository's own CI cannot run. A template is a workflow of
-      # another repository, and these reusable workflows are called by none
-      # of the jobs here: tests read them and run single steps, no more.
+      # What this repository's own CI cannot run: these reusable workflows are
+      # called by none of the jobs here, and tests read them and run single
+      # steps, no more. Two kinds of file are not on the list. A template holds
+      # no steps: tests/templates.rb holds each of its calls to the workflow it
+      # names, as GitHub does before it starts a run. And
+      # tests/release-image-registry.rb runs reusable-release-image.yml from its
+      # refusals to its last tag against a registry on the runner; what is left
+      # is the login to GHCR and the attestation.
       not-run: |
-        templates/* a caller template, which no job here runs as a workflow
         .github/workflows/reusable-ansible.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-conform.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-links.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-lint.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-release-go.yml no job here calls it, so its first whole run is in a caller
-        .github/workflows/reusable-release-image.yml a test runs its steps against a registry on the runner, and its jobs publish to GHCR, which no run here does
         .github/workflows/reusable-release.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-rules.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-shell.yml no job here calls it, so its first whole run is in a caller

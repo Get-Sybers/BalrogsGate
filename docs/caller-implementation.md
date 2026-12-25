@@ -329,9 +329,9 @@ nothing waiting for it:
 On a pull request it fails when a changed file is one of those, or a workflow
 that does not start on a pull request, and names each with its reason. A red
 `tested` is work to do: give the file a test CI can run, or say on the pull
-request how it was proven. The caller templates do not carry the job yet:
-BalrogsGate cannot run a template, so the check would name the template
-itself.
+request how it was proven. The caller templates do not carry the job, since
+the list is the caller's to write: add the job together with the first entry
+in `not-run`.
 
 ### What the Go gate can be asked for
 
