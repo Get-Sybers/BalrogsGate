@@ -142,6 +142,11 @@ takes the changed files from the first job as text, holds them to the files
 the caller named, and commits them through GitHub's API, which signs the
 commit.
 
+The caller's own `command` finds another token in `GITHUB_TOKEN`: the job's
+own, which may read this repository and nothing else. A command that asks
+GitHub's API for the releases of other projects needs one, because GitHub
+answers few requests without.
+
 A GitHub App would keep the owner's name off the pull request. Its private
 key exists only as a file that GitHub lets a browser download once, and
 BalrogsGate carries no App path because none could be tried. Where that file

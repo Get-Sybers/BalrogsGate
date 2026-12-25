@@ -30,7 +30,10 @@ on:
   workflow_call:
     inputs:
       command:
-        description: Extra repository command that raises pins (empty for none)
+        description: >-
+          Extra repository command that raises pins (empty for none). It finds a
+          token for GitHub's API in GITHUB_TOKEN, the job's own, which may read
+          this repository and nothing else.
         type: string
         default: ""
       files:
@@ -76,7 +79,10 @@ jobs:
       contents: read
     outputs:
       raise: ${{ steps.raise.outputs.raise }}
-      changes: ${{ steps.raise.outputs.changes }}
+      changes-1: ${{ steps.raise.outputs.changes-1 }}
+      changes-2: ${{ steps.raise.outputs.changes-2 }}
+      changes-3: ${{ steps.raise.outputs.changes-3 }}
+      changes-4: ${{ steps.raise.outputs.changes-4 }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -108,6 +114,7 @@ jobs:
         if: inputs.command != ''
         env:
           COMMAND: ${{ inputs.command }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: bash -c "$COMMAND"
       - name: Hand over what changed
         id: raise
@@ -177,14 +184,16 @@ jobs:
             echo "Every pin is current." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          # The next job takes this from its environment, where one value holds 128 KiB at most.
-          if (( ${#changes} > 96000 )); then
-            echo "::error::The raise is ${#changes} bytes as text, more than one job can hand to the next (96000)."
+          # The next job takes this from its environment, where one value holds
+          # 128 KiB at most, so it goes over in four parts.
+          part=96000
+          if (( ${#changes} > 4 * part )); then
+            echo "::error::The raise is ${#changes} bytes as text, more than one job can hand to the next ($((4 * part)))."
             exit 1
           fi
           {
             echo "raise=true"
-            echo "changes=$changes"
+            for n in 1 2 3 4; do echo "changes-$n=${changes:(n - 1) * part:part}"; done
           } >> "$GITHUB_OUTPUT"
           {
             echo '```diff'
@@ -216,7 +225,10 @@ jobs:
     steps:
       - name: Hold the raise to the files the caller named
         env:
-          CHANGES: ${{ needs.find.outputs.changes }}
+          CHANGES_1: ${{ needs.find.outputs.changes-1 }}
+          CHANGES_2: ${{ needs.find.outputs.changes-2 }}
+          CHANGES_3: ${{ needs.find.outputs.changes-3 }}
+          CHANGES_4: ${{ needs.find.outputs.changes-4 }}
           FILES: ${{ inputs.files }}
         run: |
           set -euo pipefail
@@ -234,7 +246,7 @@ jobs:
                          and (.path as $path | any($named[]; . == $path)))
                  and ([.additions[].path] | length == (unique | length))
               then . else error("not a raise this job may open") end
-          ' <<< "$CHANGES" > "$RUNNER_TEMP/raise.json"; then
+          ' <<< "$CHANGES_1$CHANGES_2$CHANGES_3$CHANGES_4" > "$RUNNER_TEMP/raise.json"; then
             echo "::error::What the first job handed over is not a raise of the files the caller named. Nothing was sent to GitHub."
             exit 1
           fi
@@ -307,8 +319,12 @@ jobs:
             echo 'The weekly raise of pinned versions, made by the `Update pins` workflow:'
             echo
             echo '- `prek update --cooldown-days 7`: the pre-commit hook revisions'
-            if [[ -n "$COMMAND" ]]; then
-              printf -- '- `%s`: the pins of this repository\n' "$COMMAND"
+            if [[ "${COMMAND%$'\n'}" == *$'\n'* ]]; then
+              printf -- '- the pins of this repository, by its own command:\n\n  ```sh\n'
+              while IFS= read -r line; do printf '  %s\n' "$line"; done <<< "${COMMAND%$'\n'}"
+              printf '  ```\n'
+            elif [[ -n "$COMMAND" ]]; then
+              printf -- '- `%s`: the pins of this repository\n' "${COMMAND%$'\n'}"
             fi
             echo
             echo "The checks on this pull request judge the raise. The branch is rebuilt on \`$BASE\` every week while this stays open."

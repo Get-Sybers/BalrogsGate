@@ -50,12 +50,15 @@ jobs:
         .gitignore
       # What this repository's own CI cannot run: these reusable workflows are
       # called by none of the jobs here, and tests read them and run single
-      # steps, no more. Two kinds of file are not on the list. A template holds
-      # no steps: tests/templates.rb holds each of its calls to the workflow it
-      # names, as GitHub does before it starts a run. And
+      # steps, no more. Three kinds of file are not on the list. A template
+      # holds no steps: tests/templates.rb holds each of its calls to the
+      # workflow it names, as GitHub does before it starts a run.
       # tests/release-image-registry.rb runs reusable-release-image.yml from its
       # refusals to its last tag against a registry on the runner; what is left
-      # is the login to GHCR and the attestation.
+      # is the login to GHCR and the attestation. And tests/update-run.rb runs
+      # both jobs of reusable-update.yml from the first step to the opened pull
+      # request against a stand-in for GitHub, while update.yml runs the first
+      # job for real; what is left is GitHub's own answers to the second.
       not-run: |
         .github/workflows/reusable-links.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-lint.yml no job here calls it, so its first whole run is in a caller
@@ -63,7 +66,6 @@ jobs:
         .github/workflows/reusable-release.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-rules.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-shell.yml no job here calls it, so its first whole run is in a caller
-        .github/workflows/reusable-update.yml a pull request runs its first job only, and the job that opens the pull request runs on the default branch alone
         .github/workflows/rules.yml it starts on a pull request only when a rule file changes
 
   docs:
