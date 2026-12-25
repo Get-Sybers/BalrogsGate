@@ -38,12 +38,12 @@ end
 end
 fail!("reusable-go.yml: golangci-lint must come from the caller pre-commit pin") unless
   step.call("lint", "Install golangci-lint")["run"].include?('select(.repo == "https://github.com/golangci/golangci-lint")')
-{ "gofmt" => "gofmt -l", "go vet" => "go vet ./...", "go mod tidy" => "go mod tidy -diff",
+{ "gofmt" => "gofmt -l", "go vet" => 'go vet "${flags[@]}" ./...', "go mod tidy" => "go mod tidy -diff",
   "golangci-lint" => 'golangci-lint run "${config[@]}" ./...' }.each do |name, command|
   fail!("reusable-go.yml: lint must run #{command}") unless step.call("lint", name)["run"].include?(command)
 end
 fail!("reusable-go.yml: golangci-lint must verify its config") unless step.call("lint", "golangci-lint")["run"].include?('golangci-lint config verify "${config[@]}"')
-fail!("reusable-go.yml: tests must be uncached and shuffled") unless step.call("test", "Test")["run"] == "go test -count=1 -shuffle=on ./..."
+fail!("reusable-go.yml: tests must be uncached and shuffled") unless step.call("test", "Test")["run"] == "go test -count=1 -shuffle=on -cover ./..."
 fail!("reusable-go.yml: test must cover every platform") unless jobs.dig("test", "strategy", "matrix", "os") == "${{ fromJSON(inputs.platforms) }}"
 
 # Discovery: every tracked go.mod outside testdata/vendor, root included, safe names only.
@@ -67,6 +67,108 @@ Dir.mktmpdir("go-modules-") do |dir|
   fail!("a repository without go.mod passed") unless run.call(%w[README.md]).nil?
   fail!("an unsafe module directory was accepted") unless run.call(["bad dir/go.mod"]).nil?
 end
+
+# What a caller asks for beside the defaults reaches a step as data, never as script text.
+inputs = (go_workflow["on"] || go_workflow[true]).dig("workflow_call", "inputs")
+{ "vet-flags" => "string", "tags" => "string", "cross" => "string", "get-accessors" => "boolean" }.each do |name, type|
+  fail!("reusable-go.yml: input #{name} must be a #{type} that is off by default") unless
+    inputs.dig(name, "type") == type && [false, ""].include?(inputs.dig(name, "default"))
+end
+jobs.each do |id, job|
+  job.fetch("steps").each do |item|
+    fail!("reusable-go.yml: #{id}: an input must reach a script through env") if item["run"].to_s.include?("${{")
+  end
+end
+fail!("reusable-go.yml: build-tag sets must be vetted, built and tested") unless
+  ["go vet", "go build -tags", "go test -count=1 -shuffle=on -cover -tags"].all? { |command| step.call("test", "Vet, build and test with each build-tag set")["run"].include?(command) }
+fail!("reusable-go.yml: other platforms must be built with cgo off") unless
+  step.call("test", "Build for each other platform")["run"].include?('CGO_ENABLED=0 GOOS="${pair%/*}" GOARCH="${pair#*/}" go build ./...')
+{ "Vet, build and test with each build-tag set" => "inputs.tags != ''", "Build for each other platform" => "inputs.cross != ''" }.each do |name, condition|
+  fail!("reusable-go.yml: #{name} must run whenever the caller asked for it") unless step.call("test", name)["if"] == condition
+end
+
+# Runs one step's script in a fresh repository holding the given files; returns [success, output].
+def run_go_step(script, files, env: {}, chdir: ".", commit: true)
+  Dir.mktmpdir("go-step-") do |dir|
+    files.each do |path, body|
+      FileUtils.mkdir_p(File.join(dir, File.dirname(path)))
+      File.write(File.join(dir, path), body)
+    end
+    system("git", "init", "-q", dir, exception: true)
+    system("git", "-C", dir, "add", "-A", exception: true)
+    system("git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "t", exception: true) if commit
+    full = { "GITHUB_REPOSITORY" => "Owner/Repo", "GOTOOLCHAIN" => "local", "GOWORK" => "off", "GOFLAGS" => "-mod=mod",
+             "GITHUB_STEP_SUMMARY" => File::NULL, "MODULE" => chdir, "GET_ACCESSORS" => "false" }.merge(env)
+    out, err, status = Open3.capture3(full, "bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script, chdir: File.join(dir, chdir))
+    [status.success?, out + err]
+  end
+end
+
+# The inputs: a malformed one fails in the first job, before anything is built.
+shape = step.call("modules", "The inputs are well-formed")["run"]
+well = ->(env) { run_go_step(shape, {}, env: { "VET_FLAGS" => "", "TAGS" => "", "CROSS" => "" }.merge(env), commit: false) }
+fail!("inputs: none given was rejected") unless well.call({}).first
+fail!("inputs: well-formed ones were rejected") unless
+  well.call("VET_FLAGS" => "-unsafeptr=false -copylocks", "TAGS" => "slow integration,fuse", "CROSS" => "windows/amd64 darwin/arm64").first
+{ "CROSS" => ["windows", "windows/amd64;id", "Windows/amd64"], "TAGS" => ["slow;id", "a,,b", "$(id)"], "VET_FLAGS" => ["unsafeptr", "-x;id"] }.each do |name, values|
+  values.each do |value|
+    ok, out = well.call(name => value)
+    fail!("inputs: #{name}=#{value.inspect} was accepted") if ok || !out.include?("::error::")
+  end
+end
+
+# Structure: the Go standard's rules over one module's own directory.
+structure = step.call("lint", "Structure of the module")["run"]
+MOD = "module github.com/Owner/Repo\n\ngo 1.22\n"
+LIB = "package lib\n\n// Name returns a name.\nfunc Name() string { return \"n\" }\n"
+LIB_TEST = "package lib\n\nimport \"testing\"\n\nfunc TestName(t *testing.T) {\n\tif Name() != \"n\" {\n\t\tt.Fatal(Name())\n\t}\n}\n"
+GOOD = { "go.mod" => MOD, "lib.go" => LIB, "lib_test.go" => LIB_TEST }.freeze
+ok, out = run_go_step(structure, GOOD)
+fail!("structure: a sound module was rejected: #{out}") unless ok && !out.include?("Backlog")
+{ "a module path in another case" => [GOOD.merge("go.mod" => MOD.sub("Owner/Repo", "owner/repo")), "it has to be github.com/Owner/Repo:"],
+  "a module path that names another repository" => [GOOD.merge("go.mod" => MOD.sub("Repo", "Other")), "it has to be github.com/Owner/Repo:"],
+  "a replace that points at a directory" => [GOOD.merge("go.mod" => "#{MOD}\nreplace example.com/x => ../x\n"), "a replace that points at a directory"],
+  "an assertion library" => [GOOD.merge("go.mod" => "#{MOD}\nrequire github.com/stretchr/testify v1.9.0\n"), "a third-party assertion library is required directly (github.com/stretchr/testify)"],
+  "a Get accessor" => [GOOD.merge("get.go" => "package lib\n\n// GetName returns a name.\nfunc GetName() string { return Name() }\n"), "exported Get names"],
+  "a Get method" => [GOOD.merge("get.go" => "package lib\n\ntype T struct{}\n\n// GetName returns a name.\nfunc (t *T) GetName() string { return Name() }\n"), "exported Get names"],
+  "a file kept twice" => [GOOD.merge("docs/a.txt" => "same\n", "docs/b.txt" => "same\n"), "byte-identical files in two places"] }.each do |name, (files, message)|
+  ok, out = run_go_step(structure, files)
+  fail!("structure: #{name} was accepted") if ok
+  fail!("structure: #{name} must be named: #{out}") unless out.include?("::error title=Go structure::") && out.include?(message)
+end
+ok, out = run_go_step(structure, GOOD.merge("get.go" => "package lib\n\n// GetName returns a name.\nfunc GetName() string { return Name() }\n"), env: { "GET_ACCESSORS" => "true" })
+fail!("structure: Get names must pass where the caller declared an API mirror: #{out}") unless ok
+ok, out = run_go_step(structure, GOOD.merge("lib_test.go" => "#{LIB_TEST}\n// GetHelper is test code.\nfunc GetHelper() {}\n"))
+fail!("structure: a Get name in a test file is not an accessor: #{out}") unless ok
+ok, out = run_go_step(structure, GOOD.merge("a.txt" => "", "b.txt" => ""))
+fail!("structure: empty files are not copies of each other: #{out}") unless ok
+# A module in a directory carries the directory in its path, and is judged on its own files alone.
+nested = { "LICENSE" => "same\n", "sub/LICENSE" => "same\n", "sub/go.mod" => MOD.sub("Repo", "Repo/sub"), "sub/lib.go" => LIB, "sub/lib_test.go" => LIB_TEST }
+ok, out = run_go_step(structure, nested, chdir: "sub")
+fail!("structure: a module in a directory was rejected: #{out}") unless ok
+ok, = run_go_step(structure, nested.merge("sub/go.mod" => MOD), chdir: "sub")
+fail!("structure: a module in a directory must name the directory") if ok
+# Backlog is reported and fails nothing.
+ok, out = run_go_step(structure, GOOD.merge("tool/main.go" => "package main\n\nfunc main() {}\n", "cmd/x/main.go" => "// Command x.\npackage main\n\nfunc main() {}\n",
+                                            "bare/bare.go" => "package bare\n\n// B is a value.\nconst B = 1\n"))
+fail!("structure: backlog must not fail: #{out}") unless ok
+fail!("structure: a stray package main must be reported: #{out}") unless out.include?("package main outside cmd/<name>/ and the module root: tool/main.go")
+fail!("structure: cmd/<name>/ is where a command lives: #{out}") if out.include?("cmd/x/main.go")
+fail!("structure: a package without tests must be reported: #{out}") unless out.include?("packages without tests: github.com/Owner/Repo/bare")
+
+# go generate: a module without a directive passes, a current artefact passes, a stale one fails and is named.
+generate = step.call("test", "go generate changes nothing")["run"]
+GEN = { "go.mod" => MOD, "lib.go" => "package lib\n\n//go:generate go run ./cmd/gen\n", "word.txt" => "one\n",
+        "cmd/gen/main.go" => "package main\n\nimport \"os\"\n\nfunc main() {\n\ttext, _ := os.ReadFile(\"word.txt\")\n\t_ = os.WriteFile(\"word_gen.txt\", text, 0o644)\n}\n" }.freeze
+ok, out = run_go_step(generate, GOOD)
+fail!("generate: a module without a directive: #{out}") unless ok && out.include?("no go:generate directive")
+ok, out = run_go_step(generate, GEN.merge("word_gen.txt" => "one\n"))
+fail!("generate: a current artefact was rejected: #{out}") unless ok
+ok, out = run_go_step(generate, GEN.merge("word_gen.txt" => "stale\n"))
+fail!("generate: a stale artefact was accepted") if ok
+fail!("generate: the stale file must be named: #{out}") unless out.include?("::error::go generate changed files") && out.include?("word_gen.txt")
+ok, out = run_go_step(generate, GEN)
+fail!("generate: an artefact that was never committed was accepted") if ok || !out.include?("word_gen.txt")
 
 go_release = load_workflow(".github/workflows/reusable-release-go.yml")
 release_steps = go_release.dig("jobs", "release", "steps")

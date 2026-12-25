@@ -1,7 +1,9 @@
 ---
 # BalrogsGate's own CI, built from its reusable planner, docs tier and verdict:
-# changes, docs -> lint -> test -> verdict -> all_green. Documentation runs
-# only the docs tier; any workflow change runs everything.
+# changes, docs -> lint -> test, go, version -> verdict -> all_green.
+# Documentation runs only the docs tier; any workflow change runs everything.
+# `go` and `version` run the Go gate and the release workflow on the stand-in
+# module under tests/gomodule/, so a change to either is run here.
 #
 # It runs on every pull request and on every push to main, so that the commit a
 # release is cut from is a commit a run has judged.
@@ -35,11 +37,10 @@ jobs:
         tests/*
         .github/scripts/*
         .github/ci-deployment/*
-      # The docs tier, which runs on every event, reads the one pin in the
-      # hook configuration. Nothing runs .gitignore.
+        .github/.pre-commit-config.yaml
+      # Nothing runs .gitignore.
       not-needed: |
         .gitignore
-        .github/.pre-commit-config.yaml
       # What this repository's own CI cannot run. A template is a workflow of
       # another repository, and these reusable workflows are called by none
       # of the jobs here: tests read them and run single steps, no more.
@@ -48,7 +49,6 @@ jobs:
         .github/workflows/reusable-ansible.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-conform.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-container.yml no job here calls it, so its first whole run is in a caller
-        .github/workflows/reusable-go.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-links.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-lint.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-release-go.yml no job here calls it, so its first whole run is in a caller
@@ -113,6 +113,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Set up Go for the tests that run the Go gate's steps
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
       - name: Set up Python for Ansible integration
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -121,6 +126,37 @@ jobs:
         run: pip install -r .github/ci-deployment/ansible_collections/get_sybers/ci_deployment/requirements.txt
       - name: Planner, hierarchy and controller tests
         run: bash .github/scripts/test.sh
+
+  # The Go gate, run on the stand-in module with every input it takes.
+  go:
+    needs:
+      - changes
+      - lint
+      - docs
+    if: needs.changes.outputs.run != 'false'
+    uses: ./.github/workflows/reusable-go.yml
+    permissions:
+      contents: read
+    with:
+      tags: slow
+      cross: windows/amd64 darwin/arm64
+
+  # The release workflow, run without publishing: it reads the version the
+  # stand-in module's changelog names, holds greet.go to it and looks its tag
+  # up. With `contents: read` it could not make a release if it tried.
+  version:
+    needs:
+      - changes
+      - lint
+      - docs
+    if: needs.changes.outputs.run != 'false'
+    uses: ./.github/workflows/reusable-release-version.yml
+    permissions:
+      contents: read
+    with:
+      changelog: tests/gomodule/CHANGELOG.md
+      names: tests/gomodule/greet.go
+      publish: false
 
   # Does not block: it names each changed file that no CI job runs.
   tested:
@@ -139,13 +175,15 @@ jobs:
       - docs
       - lint
       - test
+      - go
+      - version
     uses: ./.github/workflows/reusable-all-green.yml
     permissions:
       contents: none
     with:
       results: ${{ toJSON(needs) }}
-      # Only a plan that said `false` lets lint and test off.
-      not-needed: ${{ needs.changes.outputs.run == 'false' && 'lint test' || '' }}
+      # Only a plan that said `false` lets the planned jobs off.
+      not-needed: ${{ needs.changes.outputs.run == 'false' && 'lint test go version' || '' }}
 
   all_green:
     name: all_green

@@ -218,6 +218,7 @@ reads `.lycheeignore` from the working directory only, so with
 | `.github/workflows/scorecard.yml` (public only) | `templates/` | Recommended |
 | `.github/workflows/release.yml` with `.github/scripts/{lint,test,build,deploy}.sh` | `templates/release.yml` | Staged releases |
 | `.github/workflows/release.yml` with `.goreleaser.yaml` | `templates/release-go.yml` | Go releases |
+| A `release` job in `ci.yml` | [Releasing the version the changelog names](#releasing-the-version-the-changelog-names) | Repositories that release by raising a version |
 
 Every caller replaces `REPLACE_WITH_BALROGSGATE_VERSION` with an exact,
 published `vX.Y.Z` release tag; see [How callers consume CI](secure-release.md#how-callers-consume-ci).
@@ -329,6 +330,58 @@ that does not start on a pull request, and names each with its reason. A red
 request how it was proven. The caller templates do not carry the job yet:
 BalrogsGate cannot run a template, so the check would name the template
 itself.
+
+### What the Go gate can be asked for
+
+Without being asked, `reusable-go.yml` holds every module to the Go standard's
+structure, and runs `go generate` where a module has a directive and fails
+when a file changes. Four inputs add to that:
+
+| Input | Adds |
+| --- | --- |
+| `cross` | GOOS/GOARCH pairs, as in `windows/amd64 darwin/arm64`: every module is also built for each with cgo off |
+| `tags` | Build-tag sets, as in `fuse integration,slow`: every module is also vetted, built and tested with each |
+| `vet-flags` | Flags for `go vet`, as in `-unsafeptr=false` |
+| `get-accessors` | Accepts exported `Get` names, for a module that mirrors a foreign API |
+
+The files the lint tier requires of every repository are listed above; name
+what a Go repository needs beside them in the lint tier's `must-have`.
+
+### Releasing the version the changelog names
+
+A repository that releases by raising its version adds this job to `ci.yml`.
+It waits for `all_green` and is no part of the gate, so `verdict` does not
+need it:
+
+```yaml
+  release:
+    needs:
+      - all_green
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-release-version.yml@vX.Y.Z
+    permissions:
+      contents: write
+    with:
+      names: version.go
+```
+
+The newest `## [X.Y.Z] - date` section of `CHANGELOG.md` is the version. When
+the tag `vX.Y.Z` is not there yet, the job makes it and the GitHub release on
+the commit the run is for, with the section as the notes and GitHub's list of
+what was merged after it. Adding the section in a pull request is therefore
+what makes a release, and a run for a version whose tag is there does
+nothing. `names` lists files that have to carry the same version, one to a
+line, such as the Go file that holds a `Version` constant: the job fails when
+one does not, whichever of the two was raised alone. `changelog` names
+another file than `CHANGELOG.md`.
+
+The job declares no permission of its own, so it holds what the caller
+grants. With `contents: write` it releases, and only from the default branch:
+a run for another ref fails. With `publish: false` and `contents: read` it
+reads, checks and says what it would release, which is how BalrogsGate's own
+CI runs it. A release made with the workflow's token starts no other
+workflow, so a repository that builds archives on a published release keeps
+`release.yml` and publishes by hand.
 
 ## Verification checklist
 

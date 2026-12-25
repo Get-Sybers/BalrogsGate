@@ -1,8 +1,9 @@
 ---
 # prek (https://prek.j178.dev) hooks for BalrogsGate's own documentation.
 # reusable-docs.yml reads the markdownlint-cli2 pin below when this repository
-# runs its own docs tier; workflows, scripts and the collection are checked by
-# .github/scripts/lint.sh.
+# runs its own docs tier, and reusable-go.yml reads the golangci-lint pin when
+# it runs on the stand-in module under tests/gomodule/. Workflows, scripts and
+# the collection are checked by .github/scripts/lint.sh.
 #
 # Install : uv tool install prek      (or: pipx install prek)
 # Run all : prek run --config .github/.pre-commit-config.yaml --all-files
@@ -14,3 +15,10 @@ repos:
     hooks:
       - id: markdownlint-cli2
         args: [--config, .github/.markdownlint-cli2.yaml]
+  - repo: https://github.com/golangci/golangci-lint
+    rev: v2.14.0
+    hooks:
+      - id: golangci-lint-config-verify
+        args:
+          - --config
+          - tests/gomodule/.golangci.yml
