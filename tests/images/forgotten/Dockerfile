@@ -1,3 +1,0 @@
-ARG IMAGE_VERSION=v0.1.0
-FROM scratch
-COPY x /x
