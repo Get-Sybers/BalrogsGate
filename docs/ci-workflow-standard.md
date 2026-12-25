@@ -20,12 +20,14 @@ template is named after the workflow file it becomes.
 | 2 Go | `reusable-go.yml` | find every `go.mod` -> per module, natively: structure, gofmt, `go vet`, `go mod tidy -diff`, golangci-lint at the caller's pin -> build and test on each platform, then the build-tag sets and other platforms the caller asked for and the `go generate` check; govulncheck | `ci-go.yml` |
 | 2 Shell | `reusable-shell.yml` | `make conform` (shfmt, shellcheck, bats) | `ci-shell.yml` |
 | 2 Ansible | `reusable-ansible.yml` | caller-pinned ansible-lint, pins, changelog, build -> tox-ansible sanity/unit matrices from `tox-ansible.ini` -> molecule, integration matrix | `ci-ansible.yml` |
-| 2 Container | `reusable-container.yml` | hadolint -> build caller's Bake target -> scan each publish-candidate platform digest -> promote unchanged digests to GHCR (never on PRs) | `ci-container.yml` |
+| 2 Container | `reusable-container.yml` | find the images of the caller's Bake target or group -> hadolint -> build each and scan it (Trivy); publishes nothing | `ci-container.yml` |
+| 2 Container | `reusable-image-version.yml` | On a pull request, a changed Dockerfile that holds its image's version has to raise it | A job in `ci.yml`: [images with a version of their own](caller-implementation.md#images-with-a-version-of-their-own) |
 | 2 Other | `reusable-conform.yml` | `make conform` on chosen runners (Swift, PowerShell, Python...) | `ci-conform.yml` |
 | Verdict | `reusable-all-green.yml` | Hold every job to what the plan asked of it; the caller's `all_green` passes the result on | All `ci-*.yml` |
 | Beside | `reusable-tested.yml` | Name each changed file that no CI job runs; fails on one and blocks nothing | BalrogsGate's own `ci.yml`; a caller [adds the job](caller-implementation.md#naming-what-ci-cannot-run) |
 | Release | `reusable-release.yml` | lint -> test -> build once -> `staging` -> `production` | `release.yml` |
 | Release | `reusable-release-go.yml` | tag ancestry check -> goreleaser -> verified-checksum build-provenance attestation | `release-go.yml` |
+| Release | `reusable-release-image.yml` | refuse what may not be published -> build and push a candidate for every platform -> scan each platform's digest -> give that digest its tags on GHCR and attest it (never on PRs) | `ci-container.yml` (`release`), or a workflow started by hand |
 | Release | `reusable-release-version.yml` | Read the newest version section of the changelog -> hold the named files to it -> tag and release it on the default branch unless its tag is there | A [`release` job](caller-implementation.md#releasing-the-version-the-changelog-names) in `ci.yml` |
 | Schedule | `reusable-links.yml` | Nightly external links into one report issue | `links.yml` |
 | Schedule | `reusable-update.yml` | Weekly: find what can be raised (`prek update --cooldown-days 7`, an optional repository command) -> open or refresh one signed PR with the owner's token | `update.yml` |
@@ -182,18 +184,28 @@ code, moving design notes into `docs/`, or splitting the file.
   `markdownlint-cli2` hook, so the lint tier skips it by default
   (`skip-hooks: no-commit-to-branch,markdownlint-cli2`); a caller that sets
   `skip-hooks` keeps `markdownlint-cli2` in its list.
-- Container callers provide a build target from their `docker-bake.hcl`.
-  Before publishing a tag, the workflow requires its commit to be reachable
-  from the default branch. The publish path builds and pushes a uniquely tagged multi-platform candidate
-  once, verifies its runnable platforms exactly match the requested set, scans
-  every platform manifest digest, and only then assigns release tags to the
-  exact candidate digest. Because registry digests are scanned after the push,
-  the `ci-candidate-*` tag is visible to package readers before it passes and
-  remains until package retention or cleanup removes it. Consumers must not use
-  candidate tags; restrict package access and configure cleanup accordingly.
-  Automatic `latest` generation is disabled;
-  `latest` is assigned only by the explicit default-branch rule. Pull requests
-  build and scan locally with read-only permissions and never log in to GHCR.
+- Container callers describe their images in a `docker-bake.hcl`. The gate takes
+  a target or a group, and every target of a group is an image: the list of a
+  repository's images lives in that file alone. hadolint reads
+  `.hadolint.yaml` from `.github/` or the root. Builds start without a cache,
+  so the scan judges the base image and the packages of the day. The gate
+  holds `contents: read` and nothing else, on every event.
+- Publishing an image is a workflow of its own, started after `all_green` or
+  by hand, and one call publishes one image. Its first job refuses what may
+  not be published before anything is written and before anybody is asked to
+  approve: a pull request, a tag whose commit is not on the default branch, an
+  image's own version from another branch, and a version that is published
+  already. The next builds and pushes a uniquely tagged candidate once,
+  verifies that its runnable platforms are exactly the ones asked for, and
+  scans the digest of each. Only then does the last job, which checks nothing
+  out and builds nothing, assign the release tags to that very digest and
+  attest it. Because digests are scanned after the push, the `ci-candidate-*`
+  tag is visible to package readers before it passes and remains until package
+  retention or cleanup removes it. Consumers must not use candidate tags;
+  restrict package access and configure cleanup accordingly.
+- An image's tags come from the Git ref, with `latest` on the default branch
+  only, or from the image itself: a version its Dockerfile holds is published
+  once and never overwritten.
 
 ## Differences from the handbook
 
@@ -216,7 +228,7 @@ code, moving design notes into `docs/`, or splitting the file.
 | slopMop `ci.yml`, `release.yml` | `make conform` first, platform matrix, checksum-verified artifact promotion |
 | DX_DFIR `checks.yml` | Native Go checks (gofmt, `go vet`, build, test) in the module directory, no Makefile |
 | gopinfo and the other Go tools, `ci.yml` and `scripts/` | Build-tag sets, other platforms with cgo off, the `go generate` check, the structural lint, and the release of a version once its changelog section is on `main` |
-| GoDFIR-toolz `build-container.yml` | Buildx with the GHA cache and GHCR login for publishing |
+| GoDFIR-toolz `build-container.yml`, `version-gate.yml` | An image's own version in its Dockerfile, raised by the pull request that changes it, published once by hand under an environment |
 
 ## Adopting
 
@@ -235,7 +247,10 @@ code, moving design notes into `docs/`, or splitting the file.
 
 BalrogsGate tests itself with the same shape (`.github/workflows/ci.yml`). Its
 `go` and `version` jobs run the Go gate and the release workflow on the
-stand-in module under `tests/gomodule/`, the second without publishing, so a
-change to either workflow is run by the pull request that makes it. Run the
-checks locally with `bash .github/scripts/lint.sh` (Go and shellcheck) and
-`bash .github/scripts/test.sh` (Ruby, Go, Git, Bash and `jq`).
+stand-in module under `tests/gomodule/`, the second without publishing, and its `image`
+and `image-version` jobs run the container gate and the version rule on the
+stand-in images under `tests/images/`, so a change to any of them is run by
+the pull request that makes it. Run the checks locally with
+`bash .github/scripts/lint.sh` (Go and shellcheck) and
+`bash .github/scripts/test.sh` (Ruby, Go, Git, Bash, `jq` and Docker; without
+Docker the one test that needs a registry says that it did not run).

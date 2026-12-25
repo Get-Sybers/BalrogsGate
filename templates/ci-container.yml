@@ -1,12 +1,17 @@
 ---
 # CI/CD for a container image (handbook template 104-github-container).
-# Pull requests build and scan; main, tags and the weekly rebuild also publish.
+# Every run builds and scans; main, tags and the weekly rebuild also publish.
 #
 # Order: `changes`, `lint` and `docs` run first; `image` runs only after lint
 # and docs pass, unless `changes` said that nothing it depends on changed;
 # `verdict` holds every job to what the plan asked of it, so a skipped gate
 # passes only where the plan said it is not needed; `all_green`, the one
-# status check the ruleset requires, passes on that verdict.
+# status check the ruleset requires, passes on that verdict; `release`
+# publishes only after `all_green` has passed.
+#
+# A repository with several images, each with a version of its own, names a
+# group as bake-target and releases one image to a run: see "Images with a
+# version of their own" in docs/caller-implementation.md.
 # Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
 name: CI
 
@@ -67,15 +72,9 @@ jobs:
     uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-container.yml@REPLACE_WITH_BALROGSGATE_VERSION
     permissions:
       contents: read
-      packages: write # push to ghcr.io (never on pull requests)
-      id-token: write # build-provenance attestation
-      attestations: write
     with:
       # Replace this with a build target declared by docker-bake.hcl.
       bake-target: REPLACE_WITH_BAKE_TARGET
-      # Publish from pushes to main and v* tags, and scheduled or manual runs of
-      # main; never from pull requests or merge-queue candidates.
-      push: ${{ github.event_name == 'push' || ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) }}
 
   verdict:
     if: ${{ always() }}
@@ -106,3 +105,23 @@ jobs:
         env:
           VERDICT: ${{ needs.verdict.result }}
         run: test "$VERDICT" = success
+
+  # Publishes pushes to main and v* tags, and scheduled or manual runs of main,
+  # once every check has passed on them; never a pull request or a merge queue.
+  release:
+    needs:
+      - changes
+      - all_green
+    if: >-
+      needs.changes.outputs.run != 'false' &&
+      (github.event_name == 'push' ||
+      ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)))
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-release-image.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      contents: read
+      packages: write # push to ghcr.io
+      id-token: write # build-provenance attestation
+      attestations: write
+    with:
+      bake-target: REPLACE_WITH_BAKE_TARGET

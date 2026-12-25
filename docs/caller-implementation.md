@@ -110,9 +110,10 @@ to **public** repositories on Free, Pro and Team plans. For a private
 repository on Pro or Team, enforce production approval at the deployment
 target. Do not configure the production cloud role until then.
 
-`release-go.yml` and the container publish job use no environment. Their only
-write scopes are `contents: write` (release assets) and `packages: write`
-(GHCR), plus attestation scopes.
+`release-go.yml` uses no environment, and `reusable-release-image.yml` uses one
+only where the caller names it in `environment`. Their only write scopes are
+`contents: write` (release assets) and `packages: write` (GHCR), plus
+attestation scopes.
 Both unconditionally generate artifact attestations, which require **GitHub
 Enterprise Cloud** for private repositories. Private personal-account callers
 therefore cannot use these publishing workflows unchanged.
@@ -195,8 +196,8 @@ workflow references and the Ansible manifest together in one PR.
 Keep CI configuration in `.github/` or, as the handbook lays it out, at the
 root, under the same file name; when both exist, `.github/` wins. That covers
 `.pre-commit-config.yaml`, `.yamllint`, `.markdownlint-cli2.yaml`,
-`lychee.toml`, `.lycheeignore`, `.gitleaks.toml`, the typos file and
-`.golangci.yml`, plus any `must-have` file. Hooks that read a moved file need
+`lychee.toml`, `.lycheeignore`, `.gitleaks.toml`, the typos file,
+`.golangci.yml` and `.hadolint.yaml`, plus any `must-have` file. Hooks that read a moved file need
 its path in `args` (for example
 `args: [--config, .github/.markdownlint-cli2.yaml]` on markdownlint-cli2, and
 `-c .github/.yamllint` on yamllint); run prek locally with
@@ -212,6 +213,7 @@ reads `.lycheeignore` from the working directory only, so with
 | Optional: `_typos.toml` (or `.typos.toml`, `typos.toml`) | The repository | `reusable-docs.yml` spelling: accepted words, `[files] extend-exclude` |
 | Optional: `.sccignore` | The repository | `reusable-lint.yml` comment budget: files exempted, one per line, each with a comment saying why |
 | Stack files: for Go, each module's `go.mod` and `.golangci.yml` (with golangci-lint pinned in `.pre-commit-config.yaml`); for shell and other stacks, a `Makefile` with `conform` | Handbook stack template | The technology gate |
+| `docker-bake.hcl` and `.hadolint.yaml` | The repository | Container images: the Bake file lists every image, the other file says which hadolint rules the images break on purpose, and why |
 | `.github/workflows/ci.yml` | `templates/ci-<stack>.yml` | Every repository |
 | `.github/workflows/links.yml`, `update.yml` | `templates/` | Recommended for private and public callers |
 | `.github/workflows/rules.yml`, with the rules as `.github/rulesets/main.json` and `tags.json` and the [controller manifest](#ansible-deployment-controller) | `templates/rules.yml`; the rule files from the handbook template | Every repository that requires `all_green` |
@@ -382,6 +384,94 @@ reads, checks and says what it would release, which is how BalrogsGate's own
 CI runs it. A release made with the workflow's token starts no other
 workflow, so a repository that builds archives on a published release keeps
 `release.yml` and publishes by hand.
+
+### Images with a version of their own
+
+A repository that holds several images can give each its own version, held in
+its Dockerfile as a build argument, `ARG MY_RELEASE=v1.2.3`. Three things then
+go together.
+
+**The gate builds and scans them all.** `docker-bake.hcl` lists each image as a
+target of one group, and `ci.yml` calls the container gate with that group:
+
+```yaml
+  image:
+    needs:
+      - changes
+      - lint
+      - docs
+    if: needs.changes.outputs.run != 'false'
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-container.yml@vX.Y.Z
+    permissions:
+      contents: read
+    with:
+      bake-target: default
+      version-arg: MY_RELEASE
+```
+
+**A changed Dockerfile raises its version.** `ci.yml` has this job beside
+`lint` and `docs`, waiting for nothing. On a pull request it fails for a
+Dockerfile that changed and kept its version, or went back:
+
+```yaml
+  image-version:
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-image-version.yml@vX.Y.Z
+    permissions:
+      contents: read
+    with:
+      version-arg: MY_RELEASE
+```
+
+It judges the Dockerfile alone. A change to a file the image only copies does
+not ask for a new version.
+
+**One image is published at a time**, by a workflow that is started by hand or
+after `all_green`:
+
+```yaml
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: Image to publish at the version its Dockerfile holds
+        required: true
+        type: choice
+        options:
+          - my-image
+
+permissions:
+  contents: none
+
+concurrency:
+  group: release-${{ inputs.image }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-release-image.yml@vX.Y.Z
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    with:
+      bake-target: ${{ inputs.image }}
+      image: ${{ inputs.image }}
+      version-arg: MY_RELEASE
+      environment: production
+```
+
+| Input | Meaning |
+| --- | --- |
+| `image` | Publishes as `ghcr.io/<owner>/<repository>/<image>`; empty, under the repository's own name |
+| `version-arg` | The version is the one tag, published once and only from the default branch; empty, the tags come from the Git ref |
+| `latest` | Moves the tag `latest` to the published version too |
+| `environment` | What the first job that writes to the registry waits for, such as an environment with a required reviewer |
+| `platforms` | Platforms to build and scan, `linux/amd64,linux/arm64` unless given |
+
+A version that is published already is refused before anybody is asked to
+approve, and again right before the tag is made. A registry that gives no
+clear answer stops the release.
 
 ## Verification checklist
 

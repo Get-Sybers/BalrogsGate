@@ -7,6 +7,8 @@ TIER_ONE = %w[changes lint docs].freeze
 TAIL = %w[verdict all_green].freeze
 # Stands beside the gate and blocks nothing: it names what no CI job runs.
 BESIDE = %w[tested].freeze
+# Comes after the gate and is no part of it: it publishes what the gate has passed.
+AFTER = %w[release].freeze
 
 def load(path) = YAML.safe_load_file(File.join(ROOT, path))
 def needs(job) = Array(job["needs"])
@@ -18,7 +20,7 @@ callers = Dir[File.join(ROOT, "templates/ci-*.yml")].map { |p| p.delete_prefix("
 fail!("no CI templates") if callers.empty?
 (callers + [".github/workflows/ci.yml"]).each do |path|
   jobs = load(path).fetch("jobs")
-  others = jobs.keys - TAIL - BESIDE
+  others = jobs.keys - TAIL - BESIDE - AFTER
   planned = others.select { |name| jobs[name]["if"].to_s.include?("needs.changes.outputs.run") }
   # all_green is the required check. It judges nothing itself: it passes on the verdict.
   gate = jobs.fetch("all_green") { fail!("#{path}: no all_green job") }
@@ -52,6 +54,13 @@ fail!("no CI templates") if callers.empty?
     fail!("#{path}: tested must hold no permission") unless tested["permissions"] == { "contents" => "none" }
   end
   fail!("#{path}: nothing may wait for tested: it does not block") if jobs.any? { |_, job| needs(job).include?("tested") }
+  # A release waits for the whole gate, and the plan may leave it out. It starts on no pull request and no merge queue.
+  if (release = jobs["release"])
+    fail!("#{path}: release must wait for all_green") unless needs(release).include?("all_green") && (needs(release) - %w[all_green changes]).empty?
+    condition = release["if"].to_s
+    fail!("#{path}: release must name the events it starts on, and no pull request or merge queue") unless
+      condition.include?("github.event_name == 'push'") && !condition.match?(/pull_request|merge_group|!=\s*'(?!false')/)
+  end
   fail!("#{path}: changes must not wait for another job") unless needs(jobs.fetch("changes")).empty? && jobs["changes"]["if"].nil?
   # Documentation is linted on every event, so the docs tier is never planned away.
   docs = jobs.fetch("docs") { fail!("#{path}: no docs job") }
@@ -76,7 +85,8 @@ end
 ORDER = {
   "reusable-go.yml" => { "lint" => "modules", "test" => %w[modules lint], "vuln" => %w[modules lint] },
   "reusable-ansible.yml" => { "sanity" => "collection", "unit" => %w[collection sanity], "molecule" => "unit", "integration" => %w[collection unit] },
-  "reusable-container.yml" => { "scan" => "hadolint", "publish" => "scan" },
+  "reusable-container.yml" => { "hadolint" => "images", "scan" => %w[images hadolint] },
+  "reusable-release-image.yml" => { "candidate" => "ready", "publish" => %w[ready candidate] },
   "reusable-release.yml" => { "test" => "lint", "build" => "test", "deploy-staging" => "build", "deploy-production" => "deploy-staging" }
 }.freeze
 ORDER.each do |file, edges|
@@ -112,11 +122,6 @@ files.each do |file|
   end
 end
 
-# Publishing never happens from pull requests or merge-queue candidates.
-publish = load(".github/workflows/reusable-container.yml").dig("jobs", "publish", "if")
-%w[pull_request merge_group].each do |event|
-  fail!("reusable-container.yml: publish must exclude #{event}") unless publish.include?("github.event_name != '#{event}'")
-end
 upload = release.dig("build", "steps").find { |step| step["uses"].to_s.start_with?("actions/upload-artifact@") }
 fail!("reusable-release.yml: upload must include hidden files") unless upload.dig("with", "include-hidden-files") == true
 puts "hierarchy: ok"

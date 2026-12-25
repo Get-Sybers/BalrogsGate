@@ -1,120 +1,113 @@
-# Container workflow builds from the caller's Bake target, scans exact
-# platform digests before promotion, and keeps registry write access off PRs.
-require "yaml"
+# The container gate finds every image of the caller's Bake definition, lints its
+# Dockerfile, builds it and scans it, and holds no permission but reading.
+# The steps are run here against a stand-in `docker` that answers as Bake does.
+require "fileutils"
 require "json"
 require "open3"
 require "tmpdir"
+require "yaml"
 
 ROOT = File.expand_path("..", __dir__)
-workflow = YAML.safe_load_file(File.join(ROOT, ".github/workflows/reusable-container.yml"))
-template = YAML.safe_load_file(File.join(ROOT, "templates/ci-container.yml"))
-inputs = workflow.fetch(true).dig("workflow_call", "inputs")
-jobs = workflow.fetch("jobs")
+WORKFLOW = YAML.safe_load_file(File.join(ROOT, ".github/workflows/reusable-container.yml"))
+TEXT = File.read(File.join(ROOT, ".github/workflows/reusable-container.yml"))
+JOBS = WORKFLOW.fetch("jobs")
+INPUTS = (WORKFLOW["on"] || WORKFLOW[true]).dig("workflow_call", "inputs")
 
 def fail!(message) = raise(message)
-def run(job, name)
-  job.fetch("steps").find { |step| step["name"] == name }.fetch("run")
+def script(job, name) = JOBS.fetch(job).fetch("steps").find { |step| step["name"] == name }&.fetch("run") || fail!("#{job}: no step #{name}")
+
+# Shape: the gate only reads. Publishing is another workflow, so a caller grants no write to check a pull request.
+fail!("the gate must declare no permission for the workflow") unless WORKFLOW["permissions"] == { "contents" => "none" }
+JOBS.each { |id, job| fail!("#{id}: must only read contents") unless job["permissions"] == { "contents" => "read" } }
+fail!("the gate must not reach a registry") if TEXT.match?(%r{docker/login-action|--push|type=registry|ghcr\.io})
+fail!("a Bake target must be required") unless INPUTS.dig("bake-target", "required") == true
+template = YAML.safe_load_file(File.join(ROOT, "templates/ci-container.yml"))
+%w[image release].each do |job|
+  fail!("the template's #{job} job must ask for its Bake target") unless template.dig("jobs", job, "with", "bake-target") == "REPLACE_WITH_BAKE_TARGET"
+end
+fail!("the template's gate must hold no write permission") unless template.dig("jobs", "image", "permissions") == { "contents" => "read" }
+JOBS.each { |id, job| job.fetch("steps").each { |step| fail!("#{id}: an input must reach a script through env") if step["run"].to_s.match?(/\$\{\{\s*inputs/) } }
+fail!("every image must be built and scanned") unless JOBS.dig("scan", "strategy", "matrix") == { "image" => "${{ fromJSON(needs.images.outputs.names) }}" }
+build = script("scan", "Build the image and load it")
+fail!("the scan must build the caller's target for one platform and keep it local") unless
+  ['--set "$IMAGE.platform=linux/amd64"', '--set "$IMAGE.output=type=docker"', "--load"].all? { |part| build.include?(part) }
+fail!("the scan must judge what it built") unless script("scan", "Vulnerability gate (CRITICAL, HIGH; fixed only)").end_with?('"ci-scan:$GITHUB_SHA"') && build.include?("ci-scan:$GITHUB_SHA")
+
+# What Bake prints (buildx 0.39) for a file with the groups `default` and `more` and the targets `one` and `two`,
+# where `two` is built from `one`.
+ONE = { "context" => ".", "dockerfile" => "one/Dockerfile" }.freeze
+TWO = { "context" => "two", "contexts" => { "base" => "target:one" }, "dockerfile" => "Dockerfile" }.freeze
+LINKED = ONE.merge("output" => [{ "type" => "cacheonly" }]).freeze
+PRINTED = {
+  "default" => { "group" => { "default" => { "targets" => %w[more one] }, "more" => { "targets" => %w[two] } }, "target" => { "one" => ONE, "two" => TWO } },
+  "more" => { "group" => { "default" => { "targets" => %w[more] }, "more" => { "targets" => %w[two] } }, "target" => { "one" => LINKED, "two" => TWO } },
+  "one" => { "group" => { "default" => { "targets" => %w[one] } }, "target" => { "one" => ONE } },
+  "two" => { "group" => { "default" => { "targets" => %w[two] } }, "target" => { "one" => LINKED, "two" => TWO } },
+  # A target that is itself called default, in a file without a group of that name.
+  "plain" => { "group" => { "default" => { "targets" => %w[default] } }, "target" => { "default" => { "context" => "." } } }
+}.freeze
+
+def run_step(body, files, env: {}, tools: {})
+  Dir.mktmpdir("container-gate-") do |dir|
+    repo, bin, output = File.join(dir, "repo"), File.join(dir, "bin"), File.join(dir, "output")
+    FileUtils.mkdir_p([repo, bin])
+    File.write(output, "")
+    files.each do |path, text|
+      FileUtils.mkdir_p(File.join(repo, File.dirname(path)))
+      File.write(File.join(repo, path), text)
+    end
+    tools.each do |name, text|
+      File.write(File.join(bin, name), "#!/usr/bin/env bash\n#{text}\n")
+      File.chmod(0o755, File.join(bin, name))
+    end
+    full = { "PATH" => "#{bin}:#{ENV.fetch('PATH')}", "GITHUB_OUTPUT" => output, "GITHUB_STEP_SUMMARY" => File::NULL }.merge(env)
+    out, err, status = Open3.capture3(full, "bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", body, chdir: repo)
+    [status.success?, File.read(output).lines.to_h { |line| line.chomp.split("=", 2) }, out + err]
+  end
 end
 
-fail!("container template must require its Bake target") unless
-  template.dig("jobs", "image", "with", "bake-target") == "REPLACE_WITH_BAKE_TARGET"
-fail!("reusable container must require a Bake target") unless
-  inputs.dig("bake-target", "type") == "string" && inputs.dig("bake-target", "required") == true
-
-scan = jobs.fetch("scan")
-fail!("candidate build must only run outside PRs and merge queues") unless
-  scan["if"].include?("github.event_name != 'pull_request'") &&
-  scan["if"].include?("github.event_name != 'merge_group'")
-build = run(scan, "Build candidate with caller Bake target")
-fail!("candidate build must use Bake, push once, and override platform/output") unless
-  build.include?("docker buildx bake") &&
-  build.include?("--push") &&
-  build.include?("$BAKE_TARGET.platform=$platform") &&
-  build.include?("$BAKE_TARGET.output=type=registry")
-fail!("candidate must be the only pre-scan writer") unless scan.dig("permissions", "packages") == "write"
-scan_steps = scan.fetch("steps")
-checkout = scan_steps.find { |step| step["name"] == "Checkout" }
-ancestry = scan_steps.index { |step| step["name"] == "Require tagged commit on the default branch" }
-login = scan_steps.index { |step| step["name"] == "Log in to GHCR" }
-fail!("tag ancestry must be checked before registry access and builds") unless
-  checkout.dig("with", "fetch-depth") == 0 && ancestry && login && ancestry < login &&
-  ancestry < scan_steps.index { |step| step["name"] == "Build candidate with caller Bake target" } &&
-  scan_steps[ancestry]["if"].include?("refs/tags/")
-Dir.mktmpdir("container-ancestry-") do |dir|
-  git = ->(*args) { system("git", *args, chdir: dir, out: File::NULL, err: File::NULL) || raise("git #{args.join(' ')} failed") }
-  git.call("init", "-q")
-  git.call("config", "user.name", "CI fixture")
-  git.call("config", "user.email", "ci-fixture@example.invalid")
-  git.call("commit", "--allow-empty", "-qm", "base")
-  git.call("update-ref", "refs/remotes/origin/default", "HEAD")
-  check = -> { Open3.capture3({ "DEFAULT_BRANCH" => "default" }, "bash", "-e", "-c", scan_steps[ancestry].fetch("run"), chdir: dir).last.success? }
-  fail!("reachable tagged commit rejected") unless check.call
-  git.call("commit", "--allow-empty", "-qm", "unreviewed")
-  fail!("unreachable tagged commit accepted") if check.call
+FIND = script("images", "Every image of the Bake definition")
+FILES = { "one/Dockerfile" => "FROM scratch\nARG V=v1.2.3\n", "two/Dockerfile" => "ARG V=v0.1.0\nFROM scratch\nARG V\n", "Dockerfile" => "FROM scratch\n" }.freeze
+def find(name, files: FILES, version_arg: "", printed: PRINTED[name], target: name)
+  docker = "if [[ \"$*\" != 'buildx bake --file docker-bake.hcl --print #{target}' ]]; then echo \"unexpected: $*\" >&2; exit 9; fi\ncat <<'JSON'\n#{JSON.generate(printed)}\nJSON"
+  ok, written, out = run_step(FIND, files, env: { "BAKE_FILE" => "docker-bake.hcl", "BAKE_TARGET" => target, "VERSION_ARG" => version_arg }, tools: { "docker" => docker })
+  [ok, written["names"] && JSON.parse(written["names"]), written["dockerfiles"] && JSON.parse(written["dockerfiles"]), out]
 end
 
-pr_scan = jobs.fetch("pr-scan")
-fail!("pull-request scan must not have registry write access") if pr_scan.dig("permissions", "packages") == "write"
-fail!("pull-request scan must not log in to the registry") if
-  pr_scan.fetch("steps").any? { |step| step["uses"].to_s.include?("docker/login-action") }
-fail!("PR scan must use the Bake target with local-output overrides") unless
-  run(pr_scan, "Build and load caller Bake target").include?("$BAKE_TARGET.output=type=docker")
+{ "default" => [%w[one two], %w[one/Dockerfile two/Dockerfile]], "more" => [%w[two], %w[two/Dockerfile]],
+  "one" => [%w[one], %w[one/Dockerfile]], "two" => [%w[two], %w[two/Dockerfile]] }.each do |name, expected|
+  ok, names, dockerfiles, out = find(name)
+  fail!("find: #{name}: #{[names, dockerfiles]}\n#{out}") unless ok && [names, dockerfiles] == expected
+end
+ok, names, dockerfiles, out = find("plain", target: "default")
+fail!("find: a target called default: #{names}\n#{out}") unless ok && names == %w[default] && dockerfiles == %w[Dockerfile]
+ok, names, _, out = find("default", printed: { "group" => { "default" => { "targets" => [] } }, "target" => {} })
+fail!("find: a group without a target passed: #{names}\n#{out}") if ok
+ok, names, _, out = find("default", files: FILES.reject { |path, _| path == "two/Dockerfile" })
+fail!("find: a Dockerfile that is not there passed") if ok || names
+fail!("find: the image must be named: #{out}") unless out.include?("::error::The Dockerfile of the image two is not in this repository.")
+# Versions: every image has to carry one, and the first definition in the file counts.
+ok, names, _, out = find("default", version_arg: "V")
+fail!("find: versions were rejected: #{out}") unless ok && names == %w[one two] && out.include?("one: one/Dockerfile v1.2.3") && out.include?("two: two/Dockerfile v0.1.0")
+{ "none" => "FROM scratch\n", "no v" => "ARG V=1.2.3\n", "two parts" => "ARG V=v1.2\n", "a suffix" => "ARG V=v1.2.3-rc1\n", "another argument" => "ARG VX=v1.2.3\n" }.each do |what, text|
+  ok, names, _, out = find("default", files: FILES.merge("two/Dockerfile" => text), version_arg: "V")
+  fail!("find: an image with #{what} passed") if ok || names
+  fail!("find: #{what}: the image must be named: #{out}") unless out.include?("::error::The Dockerfile of the image two has to hold its version as 'ARG V=vX.Y.Z'.")
+end
+ok, = find("default", version_arg: "V;id")
+fail!("find: a malformed argument name passed") if ok
 
-candidate_scan = run(scan, "Vulnerability gate for each platform digest")
-fail!("candidate scan must inspect and scan platform digests") unless
-  candidate_scan.include?("imagetools inspect --raw") &&
-  candidate_scan.include?("trivy image")
-fail!("candidate scan must not depend on caller repository scripts") if
-  candidate_scan.include?(".github/scripts/")
-fail!("hadolint must use Bake context and Dockerfile defaults") unless
-  run(jobs.fetch("hadolint"), "Lint the Bake target Dockerfile").include?('context // "."') &&
-  run(jobs.fetch("hadolint"), "Lint the Bake target Dockerfile").include?('dockerfile // "Dockerfile"')
-
-publish = jobs.fetch("publish")
-fail!("publish must wait for candidate scans") unless Array(publish.fetch("needs")) == ["scan"]
-fail!("metadata-action must disable automatic latest") unless
-  publish.fetch("steps").find { |step| step["id"] == "meta" }.dig("with", "flavor") == "latest=false"
-fail!("publish must promote and verify the scanned digest") unless
-  run(publish, "Promote exact scanned digest to release tags").include?("imagetools create") &&
-  run(publish, "Promote exact scanned digest to release tags").include?('!= "$DIGEST"')
-fail!("publish must not rebuild") if publish.fetch("steps").any? { |step| step["uses"].to_s.include?("build-push-action") }
-
-manifest = {
-  "manifests" => [
-    { "digest" => "sha256:amd64", "platform" => { "os" => "linux", "architecture" => "amd64" } },
-    { "digest" => "sha256:arm64", "platform" => { "os" => "linux", "architecture" => "arm64", "variant" => "v8" } },
-    { "digest" => "sha256:attestation", "platform" => { "os" => "unknown", "architecture" => "unknown" } }
-  ]
-}
-stubbed_scan = <<~BASH + candidate_scan
-  docker() { printf '%s' "$TEST_MANIFEST"; }
-  trivy() { printf 'trivy'; printf ' %s' "$@"; printf '\\n'; }
-BASH
-env = {
-  "PLATFORMS" => "linux/amd64,linux/arm64",
-  "IMAGE" => "ghcr.io/test/image",
-  "DIGEST" => "sha256:index",
-  "TEST_MANIFEST" => JSON.generate(manifest)
-}
-output, error, status = Open3.capture3(
-  env, "bash", "-eo", "pipefail", "-c", stubbed_scan, chdir: "/"
-)
-fail!("inline scan rejected requested platform digests: #{error}") unless status.success?
-trivy_calls = output.lines.grep(/^trivy /)
-fail!("inline scan did not scan each platform digest") unless
-  trivy_calls.length == 2 &&
-  trivy_calls.any? { |line| line.include?("ghcr.io/test/image@sha256:amd64") } &&
-  trivy_calls.any? { |line| line.include?("ghcr.io/test/image@sha256:arm64") }
-
-manifest["manifests"] << {
-  "digest" => "sha256:armv7",
-  "platform" => { "os" => "linux", "architecture" => "arm", "variant" => "v7" }
-}
-output, error, status = Open3.capture3(
-  env.merge("TEST_MANIFEST" => JSON.generate(manifest)),
-  "bash", "-eo", "pipefail", "-c", stubbed_scan, chdir: "/"
-)
-fail!("inline scan accepted an unscanned runnable platform") if
-  status.success? || !error.include?("beyond the requested set") || output.include?("trivy ")
+# hadolint runs over every Dockerfile, with .github/.hadolint.yaml when there is one, and one finding fails the step.
+LINT = script("hadolint", "Lint the Dockerfile of every image")
+lint = lambda do |files, bad = "none"|
+  run_step(LINT, files, env: { "DOCKERFILES" => '["one/Dockerfile","two/Dockerfile"]' }, tools: { "hadolint" => "echo \"hadolint $*\"\n[[ \"${@: -1}\" != #{bad} ]]" })
+end
+ok, _, out = lint.call(FILES)
+fail!("hadolint: root layout: #{out}") unless ok && out.lines.grep(/^hadolint/).map(&:chomp) == ["hadolint one/Dockerfile", "hadolint two/Dockerfile"]
+ok, _, out = lint.call(FILES.merge(".github/.hadolint.yaml" => "ignored:\n"))
+fail!("hadolint: .github/ layout: #{out}") unless ok && out.lines.grep(/^hadolint/).all? { |line| line.include?("--config .github/.hadolint.yaml") }
+ok, _, out = lint.call(FILES, "one/Dockerfile")
+fail!("hadolint: a finding in the first of two files passed") if ok
+fail!("hadolint: the second file must still be linted: #{out}") unless out.include?("hadolint two/Dockerfile")
 
 puts "container workflow: ok"
