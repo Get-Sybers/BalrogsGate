@@ -122,13 +122,13 @@ jobs:
           fi
           python3 -m pip install -r "$REQUIREMENTS" ${CORE:+"ansible-core==$CORE"} "ansible-lint==${rev#v}"
       - name: Cache pinned collections
-        # Where ansible-galaxy puts them by default, and where an ansible.cfg
-        # that keeps its home in the checkout does.
+        # Where ansible-galaxy puts them by default. A caller whose ansible.cfg
+        # keeps them in the checkout installs them afresh: ansible-lint writes
+        # its stand-ins for mocked modules into that directory, over the real
+        # ones, and a cache would carry those from run to run.
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/.ansible/collections
-            .ansible/collections
+          path: ~/.ansible/collections
           key: galaxy-${{ runner.os }}-${{ hashFiles(format('{0}/requirements.yml', inputs.collection)) }}
       - name: Install pinned collections
         # Ansible Galaxy and GitHub drop a connection now and then: three attempts.
