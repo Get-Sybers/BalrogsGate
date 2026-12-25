@@ -409,6 +409,9 @@ target of one group, and `ci.yml` calls the container gate with that group:
       version-arg: MY_RELEASE
 ```
 
+A Dockerfile that holds `MY_RELEASE` and is no image of the group fails the
+gate, so a new image cannot be left out of the Bake file unnoticed.
+
 **A changed Dockerfile raises its version.** `ci.yml` has this job beside
 `lint` and `docs`, waiting for nothing. On a pull request it fails for a
 Dockerfile that changed and kept its version, or went back:

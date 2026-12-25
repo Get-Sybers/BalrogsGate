@@ -60,7 +60,9 @@ def run_step(body, files, env: {}, tools: {})
       File.write(File.join(bin, name), "#!/usr/bin/env bash\n#{text}\n")
       File.chmod(0o755, File.join(bin, name))
     end
-    full = { "PATH" => "#{bin}:#{ENV.fetch('PATH')}", "GITHUB_OUTPUT" => output, "GITHUB_STEP_SUMMARY" => File::NULL }.merge(env)
+    system("git", "init", "-q", repo, exception: true)
+    system("git", "-C", repo, "add", "-A", exception: true)
+    full = { "PATH" => "#{bin}:#{ENV.fetch('PATH')}", "GITHUB_OUTPUT" => output, "GITHUB_STEP_SUMMARY" => File::NULL, "RUNNER_TEMP" => dir }.merge(env)
     out, err, status = Open3.capture3(full, "bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", body, chdir: repo)
     [status.success?, File.read(output).lines.to_h { |line| line.chomp.split("=", 2) }, out + err]
   end
@@ -94,6 +96,15 @@ fail!("find: versions were rejected: #{out}") unless ok && names == %w[one two] 
   fail!("find: an image with #{what} passed") if ok || names
   fail!("find: #{what}: the image must be named: #{out}") unless out.include?("::error::The Dockerfile of the image two has to hold its version as 'ARG V=vX.Y.Z'.")
 end
+# A Dockerfile that holds a version and is no image of the group would be built by no run.
+forgotten = FILES.merge("three/Dockerfile" => "ARG V=v0.1.0\nFROM scratch\n")
+ok, names, _, out = find("default", files: forgotten, version_arg: "V")
+fail!("find: an image the group does not name passed") if ok || names
+fail!("find: the forgotten Dockerfile must be named: #{out}") unless out.include?("::error::A Dockerfile holds V and is no image of the group default.") && out.include?("It is this file: three/Dockerfile")
+ok, _, _, out = find("default", files: FILES.merge("ci/tool.Dockerfile" => "FROM scratch\n", "notes.txt" => "ARG V=v0.1.0\n"), version_arg: "V")
+fail!("find: a Dockerfile without a version is no image, and other files are none either: #{out}") unless ok
+ok, names, _, out = find("one", version_arg: "V")
+fail!("find: a single target asks nothing of the others: #{out}") unless ok && names == %w[one]
 ok, = find("default", version_arg: "V;id")
 fail!("find: a malformed argument name passed") if ok
 

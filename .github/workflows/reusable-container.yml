@@ -26,7 +26,8 @@ on:
       version-arg:
         description: >-
           Build argument that holds an image's version in its Dockerfile, as in
-          `ARG NAME=v1.2.3`. Set, every image has to carry a version that way.
+          `ARG NAME=v1.2.3`. Set, every image has to carry a version that way,
+          and every Dockerfile that does has to be an image of the group.
         type: string
         default: ""
 
@@ -102,6 +103,18 @@ jobs:
             fi
             echo "$name: $dockerfile $version"
           done < <(jq -r '.[] | [.name, .dockerfile] | @tsv' <<< "$images")
+          # A Dockerfile that holds a version is an image. One the group does not
+          # name would be built by no run, and nothing would say so.
+          if [[ -n "$VERSION_ARG" ]] && jq -e --arg name "$BAKE_TARGET" '(.group[$name].targets // [$name]) != [$name]' <<< "$definition" > /dev/null; then
+            git grep -lzE "^ARG $VERSION_ARG=" -- '*Dockerfile*' '*Containerfile*' > "$RUNNER_TEMP/versioned" || (( $? == 1 ))
+            while IFS= read -r -d '' dockerfile; do
+              if ! jq -e --arg file "$dockerfile" 'any(.[]; .dockerfile == $file)' <<< "$images" > /dev/null; then
+                echo "::error::A Dockerfile holds $VERSION_ARG and is no image of the group $BAKE_TARGET. Add a target for it to the Bake definition."
+                printf 'It is this file: %q\n' "$dockerfile"
+                status=1
+              fi
+            done < "$RUNNER_TEMP/versioned"
+          fi
           (( status == 0 )) || exit 1
           {
             echo "names=$(jq -c 'map(.name)' <<< "$images")"
