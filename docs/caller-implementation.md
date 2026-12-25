@@ -463,7 +463,9 @@ target of one group, and `ci.yml` calls the container gate with that group:
 ```
 
 A Dockerfile that holds `MY_RELEASE` and is no image of the group fails the
-gate, so a new image cannot be left out of the Bake file unnoticed.
+gate, so a new image cannot be left out of the Bake file unnoticed. An empty
+default, as in `ARG MY_RELEASE=""`, holds no version: a test's stand-in image
+takes the argument that way and is left alone.
 
 **A changed Dockerfile raises its version.** `ci.yml` has this job beside
 `lint` and `docs`, waiting for nothing. On a pull request it fails for a
