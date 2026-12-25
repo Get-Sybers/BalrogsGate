@@ -34,8 +34,12 @@ fail!("find must not use an environment") if FIND.key?("environment")
 fail!("find must not be handed a secret") if JSON.generate(FIND).include?("secrets.") || JSON.generate(FIND).include?("GH_TOKEN")
 fail!("find must not persist credentials") unless FIND["steps"].first.dig("with", "persist-credentials") == false
 fail!("find must take a hook release once it is seven days old") unless step(FIND, "Raise pre-commit hook revisions")["run"].include?("--cooldown-days 7")
+PARTS = (1..4).map { |n| "changes-#{n}" }.freeze
 fail!("find must hand over its answer and the files") unless
-  FIND["outputs"] == { "raise" => "${{ steps.raise.outputs.raise }}", "changes" => "${{ steps.raise.outputs.changes }}" }
+  FIND["outputs"] == (["raise"] + PARTS).to_h { |name| [name, "${{ steps.raise.outputs.#{name} }}"] }
+own = FIND["steps"].select { |item| JSON.generate(item).include?("github.token") }
+fail!("the job's own token is for the caller's command alone: #{own.map { |item| item['name'] }}") unless
+  own.map { |item| [item["name"], item["env"]] } == [["Raise repository pins", { "COMMAND" => "${{ inputs.command }}", "GITHUB_TOKEN" => "${{ github.token }}" }]]
 
 # open: holds the token, so it has no checkout, runs no action and no tool that is not the runner's own.
 fail!("open must wait for find") unless OPEN["needs"] == ["find"]
@@ -54,7 +58,8 @@ OPEN["steps"].each do |item|
 end
 checked = step(OPEN, "Hold the raise to the files the caller named")
 fail!("the raise must be checked before the token is used") unless OPEN["steps"].first == checked
-fail!("the step that reads the raise must not be given the token") unless checked["env"].keys == %w[CHANGES FILES]
+fail!("the step that reads the raise must not be given the token") unless
+  checked["env"] == (1..4).to_h { |n| ["CHANGES_#{n}", "${{ needs.find.outputs.changes-#{n} }}"] }.merge("FILES" => "${{ inputs.files }}")
 holders = OPEN["steps"].select { |item| item.fetch("env", {}).value?(TOKEN) }.map { |item| item["name"] }
 fail!("only the steps that call GitHub may hold the token: #{holders}") unless
   holders == ["The token is there and GitHub takes it", "Commit the raise to its branch", "Open or refresh the pull request"]
@@ -104,7 +109,8 @@ end
 HOOKS = ".pre-commit-config.yaml"
 BASE = { HOOKS => "repos: []\n", "requirements.yml" => "collections: []\n", "README.md" => "# R\n" }.freeze
 hand_over = ->(dir, files = "") { run_step(FIND, "Hand over what changed", dir, env: { "FILES" => files }) }
-additions = ->(written) { JSON.parse(written.fetch("changes")).fetch("additions").to_h { |item| [item["path"], Base64.strict_decode64(item["contents"])] } }
+whole = ->(written) { written.fetch_values(*PARTS).join }
+additions = ->(written) { JSON.parse(whole.call(written)).fetch("additions").to_h { |item| [item["path"], Base64.strict_decode64(item["contents"])] } }
 
 # find: nothing changed, the hooks changed, and a file the caller named changed.
 repository(BASE) do |dir|
@@ -116,7 +122,7 @@ repository(BASE) do |dir|
   ok, out, written = hand_over.call(dir)
   fail!("a raised hook file must be handed over, and a cache beside it left alone:\n#{out}") unless
     ok && written["raise"] == "true" && additions.call(written) == { HOOKS => "repos: [raised]\n" }
-  fail!("the hand-over must be this shape and nothing more") unless JSON.parse(written["changes"]).keys == ["additions"]
+  fail!("the hand-over must be this shape and nothing more") unless JSON.parse(whole.call(written)).keys == ["additions"]
   File.write(File.join(dir, "requirements.yml"), "collections: [raised]\n")
   ok, out, written = hand_over.call(dir)
   fail!("a changed file the caller did not name passed:\n#{out}") if ok || !written.empty?
@@ -142,7 +148,7 @@ repository(BASE) do |dir|
     ok, out, = hand_over.call(dir, path)
     fail!("#{name} was accepted as a file to raise") if ok || !out.include?("::error::files names a path a raise may never change")
   end
-  File.write(File.join(dir, "requirements.yml"), "x" * 80_000)
+  File.write(File.join(dir, "requirements.yml"), "x" * 300_000)
   ok, out, = hand_over.call(dir, "requirements.yml")
   fail!("a raise too large to hand over passed:\n#{out[0, 300]}") if ok || !out.include?("more than one job can hand to the next")
   FileUtils.rm(File.join(dir, "requirements.yml"))
@@ -187,13 +193,30 @@ def calls(dir) = File.exist?(File.join(dir, "calls")) ? File.read(File.join(dir,
 
 raise_of = ->(files) { JSON.generate("additions" => files.map { |path, body| { "path" => path, "contents" => Base64.strict_encode64(body) } }) }
 GOOD = raise_of.call(HOOKS => "repos: [raised]\n", "requirements.yml" => "collections: [raised]\n")
-hold = ->(dir, changes, files = "requirements.yml") { run_step(OPEN, "Hold the raise to the files the caller named", dir, env: { "CHANGES" => changes, "FILES" => files }, bin: gh(dir, {})) }
+# The parts as `find` cuts them.
+hold = lambda do |dir, changes, files = "requirements.yml"|
+  parts = (1..4).to_h { |n| ["CHANGES_#{n}", changes[(n - 1) * 96_000, 96_000].to_s] }
+  run_step(OPEN, "Hold the raise to the files the caller named", dir, env: parts.merge("FILES" => files), bin: gh(dir, {}))
+end
 
 # open: the raise is held to its shape and to the files the caller named before GitHub hears of it.
 Dir.mktmpdir("update-open-") do |dir|
   ok, out, = hold.call(dir, GOOD)
   fail!("a raise of named files was refused:\n#{out}") unless ok && out.include?("The raise changes .pre-commit-config.yaml, requirements.yml.")
   fail!("the checked raise must be kept for the next step") unless JSON.parse(File.read(File.join(dir, "raise.json"))) == JSON.parse(GOOD)
+end
+# A raise that no single value could hold goes over in parts and arrives whole.
+big = { HOOKS => "repos: [raised]\n", "requirements.yml" => "# a long line of a requirements file\n" * 7000 }
+repository(BASE) do |dir|
+  big.each { |path, body| File.write(File.join(dir, path), body) }
+  ok, out, written = hand_over.call(dir, "requirements.yml")
+  sizes = written.values_at(*PARTS).map(&:to_s).map(&:size)
+  fail!("a large raise must be cut into parts: #{sizes}\n#{out}") unless ok && sizes.first(3) == [96_000] * 3 && sizes.last.between?(1, 96_000)
+  Dir.mktmpdir("update-open-") do |other|
+    ok, out, = hold.call(other, whole.call(written))
+    taken = JSON.parse(File.read(File.join(other, "raise.json")))["additions"].to_h { |item| [item["path"], Base64.strict_decode64(item["contents"])] }
+    fail!("a large raise must arrive as it was:\n#{out}") unless ok && taken == big
+  end
 end
 workflow_file = raise_of.call(".github/workflows/ci.yml" => "on: push\n")
 { "nothing" => "", "text that is no JSON" => "raise", "no file at all" => '{"additions":[]}',
@@ -276,6 +299,11 @@ fail!("the body must say what raised the pins:\n#{body}") unless body.include?("
 ok, out, made, body = pull_request.call(7, "python3 scripts/upgrade_pins.py")
 fail!("an open pull request must be refreshed, not doubled:\n#{out}") unless ok && made.size == 1 && made.first.start_with?("pr edit 7 ")
 fail!("the body must name the caller's command:\n#{body}") unless body.include?("- `python3 scripts/upgrade_pins.py`: the pins of this repository")
+_, _, _, body = pull_request.call(nil, "python3 scripts/upgrade_pins.py\n")
+fail!("a line break at the end makes no second line:\n#{body}") unless body.include?("- `python3 scripts/upgrade_pins.py`: the pins of this repository")
+_, _, _, body = pull_request.call(nil, "set -e\nfor m in a b; do\n  raise \"$m\"\ndone\n")
+fail!("a command of several lines must stand in a block:\n#{body}") unless
+  body.include?("- the pins of this repository, by its own command:\n\n  ```sh\n  set -e\n  for m in a b; do\n    raise \"$m\"\n  done\n  ```\n")
 
 # open: what is wrong with the token is said before anything is tried with it.
 token = lambda do |value, answer|
