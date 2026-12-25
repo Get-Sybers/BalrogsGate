@@ -1,8 +1,9 @@
 ---
 # Go technology gate (handbook §3.2), run natively with the Go toolchain as
 # DX_DFIR's checks do: no Makefile or go.work is needed. Every go.mod tracked in
-# the repository is a module; each is linted in its own directory first, then
-# built and tested on every platform and checked with govulncheck.
+# the repository is a module; each is linted in its own directory first, where
+# its structure is held to the Go standard too, then built and tested on every
+# platform and checked with govulncheck.
 # Reads each go.mod, .golangci.yml and the golangci-lint pin in
 # .pre-commit-config.yaml; the two configuration files sit under .github/ or at
 # the root (.github/ wins).
@@ -19,6 +20,24 @@ on:
         description: Run govulncheck on every module
         type: boolean
         default: true
+      vet-flags:
+        description: Extra flags for go vet, separated by spaces
+        type: string
+        default: ""
+      tags:
+        description: >-
+          Build-tag sets, separated by spaces; every module is also vetted, built
+          and tested with each. A comma joins the tags of one set.
+        type: string
+        default: ""
+      cross:
+        description: GOOS/GOARCH pairs, separated by spaces, that every module also has to build for with cgo off
+        type: string
+        default: ""
+      get-accessors:
+        description: Accept exported Get names, for a module that mirrors a foreign API
+        type: boolean
+        default: false
 
 permissions:
   contents: none
@@ -37,6 +56,31 @@ jobs:
     outputs:
       modules: ${{ steps.find.outputs.modules }}
     steps:
+      - name: The inputs are well-formed
+        env:
+          VET_FLAGS: ${{ inputs.vet-flags }}
+          TAGS: ${{ inputs.tags }}
+          CROSS: ${{ inputs.cross }}
+        run: |
+          set -euo pipefail
+          status=0
+          check() {
+            local input=$1 pattern=$2 want=$3 value
+            shift 3
+            for value in "$@"; do
+              if [[ ! "$value" =~ $pattern ]]; then
+                echo "::error::$input: every entry has to be $want"
+                status=1
+              fi
+            done
+          }
+          read -r -a flags <<< "$VET_FLAGS"
+          read -r -a sets <<< "$TAGS"
+          read -r -a pairs <<< "$CROSS"
+          check vet-flags '^-[A-Za-z0-9_.=,/:-]+$' "a flag such as -unsafeptr=false" "${flags[@]}"
+          check tags '^[A-Za-z0-9_.]+(,[A-Za-z0-9_.]+)*$' "a tag, or tags joined by commas" "${sets[@]}"
+          check cross '^[a-z0-9]+/[a-z0-9]+$' "a GOOS/GOARCH pair such as windows/amd64" "${pairs[@]}"
+          exit "$status"
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -105,6 +149,81 @@ jobs:
             exit 1
           fi
           go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$rev"
+      - name: Structure of the module
+        # The Go standard's structural rules, each over this module's own
+        # directory: the module path, no replace that points at a directory, no
+        # assertion library, no Get accessor and no file kept in two places.
+        # What the standard calls backlog is reported and fails nothing.
+        env:
+          MODULE: ${{ matrix.module }}
+          GET_ACCESSORS: ${{ inputs.get-accessors }}
+        run: |
+          set -euo pipefail
+          status=0
+          # go.mod and file names come from the change under test: escape them before they reach a workflow command.
+          data() {
+            local text=$1
+            text="${text//'%'/%25}"
+            text="${text//$'\r'/%0D}"
+            printf '%s' "${text//$'\n'/%0A}"
+          }
+          bad() {
+            echo "::error title=Go structure::$(data "$1")"
+            status=1
+          }
+          backlog() { printf 'Backlog, which fails nothing: %s\n' "$1" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"; }
+          go_files() { git ls-files -z -- '*.go' ':(exclude,glob)**/testdata/**' ':(exclude,glob)**/vendor/**' ':(exclude,glob)**/third_party/**'; }
+          mod="$(go mod edit -json)"
+
+          want="github.com/$GITHUB_REPOSITORY"
+          [[ "$MODULE" == "." ]] || want="$want/$MODULE"
+          path="$(jq -r '.Module.Path // ""' <<< "$mod")"
+          if [[ "$path" != "$want" ]]; then
+            bad "go.mod names the module $path, and it has to be $want: the repository's own name, case included"
+          fi
+
+          if jq -e '[.Replace[]? | .New.Path | select(test("^(\\.|/|[A-Za-z]:\\\\)"))] | length > 0' <<< "$mod" > /dev/null; then
+            bad "go.mod has a replace that points at a directory: that is a workspace convenience and is never committed"
+          fi
+
+          libraries="$(jq -r '[.Require[]? | select(.Indirect != true) | .Path
+            | select(test("^(github\\.com/stretchr/testify|github\\.com/onsi/gomega|github\\.com/onsi/ginkgo|gotest\\.tools|github\\.com/alecthomas/assert|github\\.com/matryer/is)(/|$)"))]
+            | join(" ")' <<< "$mod")"
+          if [[ -n "$libraries" ]]; then
+            bad "a third-party assertion library is required directly ($libraries): tests compare got and want with the standard testing package"
+          fi
+
+          getters="$(go_files | xargs -0 -r grep -HnE '^func (\([^)]*\) )?Get[A-Z]' | grep -v '_test\.go:' || true)"
+          if [[ -n "$getters" && "$GET_ACCESSORS" != "true" ]]; then
+            bad "exported Get names: a name states the verb of the work, such as Read, Load, Check, List or Run"
+            printf '%s\n' "$getters"
+          fi
+
+          # The checksum of an empty file: empty files are not copies of each other.
+          empty=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+          copies="$(git ls-files -z | xargs -0 -r sha256sum | awk -v empty="$empty" '
+            $1 != empty { count[$1]++; files[$1] = files[$1] "  " substr($0, 67) }
+            END { for (sum in count) if (count[sum] > 1) print files[sum] }' | sort)"
+          if [[ -n "$copies" ]]; then
+            bad "byte-identical files in two places: each has one home and is imported or linked from there"
+            printf '%s\n' "$copies"
+          fi
+
+          stray=()
+          while IFS= read -r file; do
+            dir="$(dirname "$file")"
+            case "$dir" in
+              . | cmd/* | */cmd/*) continue ;;
+              *) ;;
+            esac
+            [[ -f "$dir/go.mod" ]] || stray+=("$file")
+          done < <(go_files | xargs -0 -r grep -lE '^package main$' | grep -v '_test\.go$' || true)
+          if (( ${#stray[@]} > 0 )); then
+            backlog "package main outside cmd/<name>/ and the module root: ${stray[*]}"
+          fi
+          untested="$(go list -f '{{if and (ne .Name "main") (not .TestGoFiles) (not .XTestGoFiles)}}{{.ImportPath}}{{end}}' ./... | xargs)"
+          [[ -z "$untested" ]] || backlog "packages without tests: $untested"
+          exit "$status"
       - name: gofmt
         run: |
           unformatted="$(git ls-files -z -- '*.go' ':(exclude,glob)**/testdata/**' ':(exclude,glob)**/vendor/**' | xargs -0 -r gofmt -l)"
@@ -114,7 +233,11 @@ jobs:
             exit 1
           fi
       - name: go vet
-        run: go vet ./...
+        env:
+          VET_FLAGS: ${{ inputs.vet-flags }}
+        run: |
+          read -r -a flags <<< "$VET_FLAGS"
+          go vet "${flags[@]}" ./...
       - name: go mod tidy
         run: go mod tidy -diff
       - name: golangci-lint (.golangci.yml, config verified)
@@ -160,7 +283,47 @@ jobs:
       - name: Build
         run: go build ./...
       - name: Test
-        run: go test -count=1 -shuffle=on ./...
+        run: go test -count=1 -shuffle=on -cover ./...
+      - name: Vet, build and test with each build-tag set
+        if: inputs.tags != ''
+        env:
+          TAGS: ${{ inputs.tags }}
+          VET_FLAGS: ${{ inputs.vet-flags }}
+        run: |
+          read -r -a sets <<< "$TAGS"
+          read -r -a flags <<< "$VET_FLAGS"
+          for tags in "${sets[@]}"; do
+            echo "== tags: $tags"
+            go vet "${flags[@]}" -tags "$tags" ./...
+            CGO_ENABLED=0 go build -tags "$tags" ./...
+            CGO_ENABLED=0 go test -count=1 -shuffle=on -cover -tags "$tags" ./...
+          done
+      - name: Build for each other platform with cgo off
+        if: inputs.cross != ''
+        env:
+          CROSS: ${{ inputs.cross }}
+        run: |
+          read -r -a pairs <<< "$CROSS"
+          for pair in "${pairs[@]}"; do
+            echo "== GOOS=${pair%/*} GOARCH=${pair#*/}"
+            CGO_ENABLED=0 GOOS="${pair%/*}" GOARCH="${pair#*/}" go build ./...
+          done
+      - name: go generate changes nothing
+        # A generated file that differs from what its source now gives is stale.
+        run: |
+          directives="$(git ls-files -z -- '*.go' | xargs -0 -r grep -lE '^//go:generate' || true)"
+          if [[ -z "$directives" ]]; then
+            echo "This module has no go:generate directive."
+            exit 0
+          fi
+          before="$(git status --porcelain -- . | sort)"
+          go generate ./...
+          drift="$(comm -13 <(printf '%s\n' "$before") <(git status --porcelain -- . | sort))"
+          if [[ -n "$drift" ]]; then
+            echo "::error::go generate changed files: commit what it writes"
+            printf '%s\n' "$drift"
+            exit 1
+          fi
 
   vuln:
     # govulncheck. No name of its own, as for `lint`.

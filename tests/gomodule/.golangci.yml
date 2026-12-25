@@ -1,0 +1,5 @@
+---
+# golangci-lint for the stand-in module: the standard linters, nothing more.
+version: "2"
+linters:
+  default: standard

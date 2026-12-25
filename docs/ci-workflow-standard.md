@@ -17,7 +17,7 @@ template is named after the workflow file it becomes.
 | Plan | `reusable-changes.yml` | Plan whether the technology gate is needed | All `ci-*.yml` |
 | 1 Lint | `reusable-lint.yml` | Structure, hooks (prek), secrets (gitleaks history), comment budget (scc), PR title; run in parallel | All `ci-*.yml` |
 | 1 Docs | `reusable-docs.yml` | Markdown (markdownlint-cli2 at the caller's pin), offline links and anchors (lychee), spelling (typos); run in parallel | All `ci-*.yml` |
-| 2 Go | `reusable-go.yml` | find every `go.mod` -> per module, natively: gofmt, `go vet`, `go mod tidy -diff`, golangci-lint at the caller's pin -> build and test on each platform, govulncheck | `ci-go.yml` |
+| 2 Go | `reusable-go.yml` | find every `go.mod` -> per module, natively: structure, gofmt, `go vet`, `go mod tidy -diff`, golangci-lint at the caller's pin -> build and test on each platform, then the build-tag sets and other platforms the caller asked for and the `go generate` check; govulncheck | `ci-go.yml` |
 | 2 Shell | `reusable-shell.yml` | `make conform` (shfmt, shellcheck, bats) | `ci-shell.yml` |
 | 2 Ansible | `reusable-ansible.yml` | caller-pinned ansible-lint, pins, changelog, build -> tox-ansible sanity/unit matrices from `tox-ansible.ini` -> molecule, integration matrix | `ci-ansible.yml` |
 | 2 Container | `reusable-container.yml` | hadolint -> build caller's Bake target -> scan each publish-candidate platform digest -> promote unchanged digests to GHCR (never on PRs) | `ci-container.yml` |
@@ -26,6 +26,7 @@ template is named after the workflow file it becomes.
 | Beside | `reusable-tested.yml` | Name each changed file that no CI job runs; fails on one and blocks nothing | BalrogsGate's own `ci.yml`; a caller [adds the job](caller-implementation.md#naming-what-ci-cannot-run) |
 | Release | `reusable-release.yml` | lint -> test -> build once -> `staging` -> `production` | `release.yml` |
 | Release | `reusable-release-go.yml` | tag ancestry check -> goreleaser -> verified-checksum build-provenance attestation | `release-go.yml` |
+| Release | `reusable-release-version.yml` | Read the newest version section of the changelog -> hold the named files to it -> tag and release it on the default branch unless its tag is there | A [`release` job](caller-implementation.md#releasing-the-version-the-changelog-names) in `ci.yml` |
 | Schedule | `reusable-links.yml` | Nightly external links into one report issue | `links.yml` |
 | Schedule | `reusable-update.yml` | Weekly: find what can be raised (`prek update --cooldown-days 7`, an optional repository command) -> open or refresh one signed PR with the owner's token | `update.yml` |
 | Schedule | `reusable-rules.yml` | Nightly and when a rule file changes: the default branch requires `all_green`, and each rule file is the ruleset in force | `rules.yml` |
@@ -146,6 +147,17 @@ code, moving design notes into `docs/`, or splitting the file.
   `Makefile` or `go.work`. Every tracked `go.mod` outside `testdata/`,
   `vendor/` and `third_party/` is a module; each is linted, built and tested in
   its own directory with `GOWORK=off`, on the Go version its `go.mod` names.
+- The Go gate holds each module to the Go standard's structure: the module
+  path is `github.com/<owner>/<repository>` with the repository's name as
+  GitHub has it, case included, then the module's directory; no `replace`
+  points at a directory; no assertion library is required directly; no
+  exported name starts with `Get`; no file is kept twice inside the module's
+  directory. A stray `package main` and a package without tests are backlog:
+  reported, and failing nothing. Where a module has a `go:generate` directive
+  the gate runs it and fails when a file changes. A caller
+  [asks for more](caller-implementation.md#what-the-go-gate-can-be-asked-for)
+  through inputs, which reach the steps as data and are checked for their
+  shape in the gate's first job.
 - The Go release workflow verifies the tag is reachable from `origin/main`
   before running GoReleaser and requires an explicitly configured SHA-256
   `checksums.txt` manifest (enabled and unsplit) before publishing and using it
@@ -203,6 +215,7 @@ code, moving design notes into `docs/`, or splitting the file.
 | proxmaxxing, FGNW | Collection gate order, immutable `v*` tag ruleset |
 | slopMop `ci.yml`, `release.yml` | `make conform` first, platform matrix, checksum-verified artifact promotion |
 | DX_DFIR `checks.yml` | Native Go checks (gofmt, `go vet`, build, test) in the module directory, no Makefile |
+| gopinfo and the other Go tools, `ci.yml` and `scripts/` | Build-tag sets, other platforms with cgo off, the `go generate` check, the structural lint, and the release of a version once its changelog section is on `main` |
 | GoDFIR-toolz `build-container.yml` | Buildx with the GHA cache and GHCR login for publishing |
 
 ## Adopting
@@ -220,6 +233,9 @@ code, moving design notes into `docs/`, or splitting the file.
 4. Add `links.yml`, `update.yml`, `rules.yml` and `scorecard.yml`; add a release
    template if the repository ships artifacts.
 
-BalrogsGate tests itself with the same shape (`.github/workflows/ci.yml`). Run the
+BalrogsGate tests itself with the same shape (`.github/workflows/ci.yml`). Its
+`go` and `version` jobs run the Go gate and the release workflow on the
+stand-in module under `tests/gomodule/`, the second without publishing, so a
+change to either workflow is run by the pull request that makes it. Run the
 checks locally with `bash .github/scripts/lint.sh` (Go and shellcheck) and
-`bash .github/scripts/test.sh` (Ruby, Git, Bash and `jq`).
+`bash .github/scripts/test.sh` (Ruby, Go, Git, Bash and `jq`).

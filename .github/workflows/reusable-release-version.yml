@@ -1,0 +1,115 @@
+---
+# Release the version the changelog names. The newest "## [X.Y.Z] - date"
+# section of the changelog is the version. When its tag is not there yet, the
+# tag and the GitHub release are made on the commit this run is for, with that
+# section as the notes, so adding the section in a pull request is what makes
+# a release. A caller runs this after `all_green`, on a push to its default
+# branch.
+#
+# The job declares no permission of its own, so it holds what its caller
+# grants and no more: `contents: write` to release, or `contents: read` with
+# `publish` off, where the run reads, checks and says what it would release.
+name: Reusable | Release (version)
+
+on:
+  workflow_call:
+    inputs:
+      changelog:
+        description: The Keep a Changelog file whose newest version section is released
+        type: string
+        default: CHANGELOG.md
+      names:
+        description: Files that have to carry that version too, one to a line, such as the Go file that holds a Version constant
+        type: string
+        default: ""
+      publish:
+        description: Make the tag and the release; off, the run reads and checks and makes nothing
+        type: boolean
+        default: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release:
+    name: Release the version the changelog names
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Only the default branch is released
+        if: inputs.publish
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [[ -z "$DEFAULT_BRANCH" || "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]]; then
+            echo "::error::A release is made from the default branch, and this run is for another ref."
+            exit 1
+          fi
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the version and its notes
+        id: read
+        env:
+          CHANGELOG: ${{ inputs.changelog }}
+          NAMES: ${{ inputs.names }}
+        run: |
+          set -euo pipefail
+          if [[ ! -f "$CHANGELOG" ]]; then
+            echo "::error::The changelog named in the input is not in this repository."
+            exit 1
+          fi
+          # The first section that is not Unreleased is the newest version.
+          version=""
+          while IFS= read -r line; do
+            if [[ "$line" =~ ^##\ \[([0-9][^]]*)\]\ -\  ]]; then
+              version="${BASH_REMATCH[1]}"
+              break
+            fi
+          done < "$CHANGELOG"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The changelog names no version: its newest section has to read '## [X.Y.Z] - date'."
+            exit 1
+          fi
+          status=0
+          while IFS= read -r file; do
+            [[ -n "$file" ]] || continue
+            if [[ ! -f "$file" ]] || ! grep -qE "(^|[^0-9.])${version//./\\.}([^0-9.]|\$)" -- "$file"; then
+              echo "::error::A file that has to carry version $version does not, or is not there. The changelog and that file name the version together."
+              printf 'It is this file: %s\n' "$file"
+              status=1
+            fi
+          done <<< "$NAMES"
+          (( status == 0 )) || exit 1
+          # The section's own text: everything up to the next section.
+          awk -v head="## [$version] - " '
+            index($0, "## [") == 1 { on = index($0, head) == 1; next }
+            on { print }' "$CHANGELOG" > "$RUNNER_TEMP/release-notes.md"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Tag and release the version unless its tag is there
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.read.outputs.version }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          # Only a clear "not found" means that the tag is still to be made.
+          if answer="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" 2>&1)"; then
+            echo "$tag is already there: nothing to release." | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+            exit 0
+          elif [[ "$answer" != *"HTTP 404"* ]]; then
+            echo "::error::Cannot tell whether $tag is there."
+            printf '%s\n' "$answer"
+            exit 1
+          fi
+          if [[ "$PUBLISH" != "true" ]]; then
+            echo "$tag is not there yet: a run that publishes releases it." | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+            exit 0
+          fi
+          # GitHub's list of what was merged follows the section's text.
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$tag" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" --generate-notes
+          echo "Released $tag." | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
