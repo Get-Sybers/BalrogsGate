@@ -75,7 +75,9 @@ events = template["on"] || template[true]
 fail!("template: a change to the workflow must run it") unless events.dig("pull_request", "paths") == [".github/workflows/update.yml"]
 fail!("template: must start weekly and by hand") unless events.key?("schedule") && events.key?("workflow_dispatch")
 own = YAML.safe_load_file(File.join(ROOT, ".github/workflows/update.yml"))
-fail!("BalrogsGate's own caller must not start outside a pull request until its environment exists") unless (own["on"] || own[true]).keys == ["pull_request"]
+starts = own["on"] || own[true]
+fail!("BalrogsGate's own caller must start weekly, by hand, and on a pull request that changes it: #{starts.keys}") unless
+  starts.keys.sort == %w[pull_request schedule workflow_dispatch] && starts["pull_request"]["paths"] == [".github/workflows/update.yml", ".github/workflows/reusable-update.yml"]
 fail!("BalrogsGate's own caller must run the workflow as the pull request has it") unless own.dig("jobs", "update", "uses") == "./.github/workflows/reusable-update.yml"
 
 # Runs one step's script as GitHub does, in `dir`, with stand-in tools first on the PATH.

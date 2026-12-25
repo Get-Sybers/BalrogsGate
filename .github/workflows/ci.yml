@@ -63,7 +63,7 @@ jobs:
         .github/workflows/reusable-release.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-rules.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-shell.yml no job here calls it, so its first whole run is in a caller
-        .github/workflows/reusable-update.yml a pull request runs its first job only, and the job that opens the pull request runs on the default branch alone
+        .github/workflows/reusable-update.yml a pull request runs its first job only; Update pins started by hand on the branch runs both, once its environment lets the branch in
         .github/workflows/rules.yml it starts on a pull request only when a rule file changes
 
   docs:
