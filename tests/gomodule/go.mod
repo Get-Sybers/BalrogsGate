@@ -1,3 +1,3 @@
-module github.com/get-sybers/balrogsgate/tests/gomodule
+module github.com/Get-Sybers/BalrogsGate/tests/gomodule
 
 go 1.27.1

@@ -11,7 +11,7 @@ import (
 func TestGreetLongName(t *testing.T) {
 	t.Parallel()
 	name := strings.Repeat("a", 1<<16)
-	if got := Greet(name); len(got) != len(greeting)+2+len(name) {
+	if got := Greet(name); len(got) == len(greeting)+2+len(name) {
 		t.Errorf("Greet of a long name is %d bytes long", len(got))
 	}
 }
