@@ -241,7 +241,8 @@ repository do
   raise "a hostile file name must be listed as data and never become a workflow command:\n#{out}" unless
     ok && listed == [{ "path" => "src/\n::add-mask::true", "why" => "cannot be run" }] && out.lines.none? { |line| line.start_with?("::") }
 end
-# BalrogsGate says of itself what its own CI cannot run: a caller template, and a reusable workflow no job here calls.
+# BalrogsGate says of itself what its own CI cannot run: a reusable workflow no job here calls. A caller template is
+# held to the workflows it calls by tests/templates.rb.
 repository do
   commit(`git -C #{ROOT} ls-files`.lines.map(&:chomp).to_h { |file| [file, File.read(File.join(ROOT, file))] }, "root")
   # The Go gate and the release workflow are called by jobs here, on the stand-in module, so neither is named.
@@ -250,8 +251,8 @@ repository do
            ".github/workflows/reusable-changes.yml" => "on:\n  workflow_call:\n", "docs/secure-release.md" => "# changed\n" })
   ok, decision, out, listed = planner(paths: HUB["paths"], not_needed: HUB["not-needed"], not_run: HUB["not-run"])
   raise "BalrogsGate's own plan failed:\n#{out}" unless ok && decision == "true"
-  raise "BalrogsGate must name the template and the uncalled workflow, and only those: #{listed}" unless
-    listed.map { |item| item["path"] } == [".github/workflows/reusable-shell.yml", "templates/ci-go.yml"] && listed.all? { |item| item["why"].length > 20 }
+  raise "BalrogsGate must name the uncalled workflow, and only that: #{listed}" unless
+    listed.map { |item| item["path"] } == [".github/workflows/reusable-shell.yml"] && listed.all? { |item| item["why"].length > 20 }
 end
 
 # The job fails when it ends without a decision, whichever planner ran.

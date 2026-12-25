@@ -1,9 +1,11 @@
 ---
 # BalrogsGate's own CI, built from its reusable planner, docs tier and verdict:
-# changes, docs -> lint -> test, go, version -> verdict -> all_green.
-# Documentation runs only the docs tier; any workflow change runs everything.
-# `go` and `version` run the Go gate and the release workflow on the stand-in
-# module under tests/gomodule/, so a change to either is run here.
+# changes, docs -> lint -> test, go, version, image, image-version -> verdict ->
+# all_green. Documentation runs only the docs tier; any workflow change runs
+# everything. `go` and `version` run the Go gate and the release workflow on the
+# stand-in module under tests/gomodule/, `image` and `image-version` the
+# container gate and the version rule on the stand-in images under
+# tests/images/, so a change to any of them is run here.
 #
 # It runs on every pull request and on every push to main, so that the commit a
 # release is cut from is a commit a run has judged.
@@ -41,14 +43,17 @@ jobs:
       # Nothing runs .gitignore.
       not-needed: |
         .gitignore
-      # What this repository's own CI cannot run. A template is a workflow of
-      # another repository, and these reusable workflows are called by none
-      # of the jobs here: tests read them and run single steps, no more.
+      # What this repository's own CI cannot run: these reusable workflows are
+      # called by none of the jobs here, and tests read them and run single
+      # steps, no more. Two kinds of file are not on the list. A template holds
+      # no steps: tests/templates.rb holds each of its calls to the workflow it
+      # names, as GitHub does before it starts a run. And
+      # tests/release-image-registry.rb runs reusable-release-image.yml from its
+      # refusals to its last tag against a registry on the runner; what is left
+      # is the login to GHCR and the attestation.
       not-run: |
-        templates/* a caller template, which no job here runs as a workflow
         .github/workflows/reusable-ansible.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-conform.yml no job here calls it, so its first whole run is in a caller
-        .github/workflows/reusable-container.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-links.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-lint.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-release-go.yml no job here calls it, so its first whole run is in a caller
@@ -158,6 +163,34 @@ jobs:
       names: tests/gomodule/greet.go
       publish: false
 
+  # The container gate, run on the two stand-in images.
+  image:
+    needs:
+      - changes
+      - lint
+      - docs
+    if: needs.changes.outputs.run != 'false'
+    uses: ./.github/workflows/reusable-container.yml
+    permissions:
+      contents: read
+    with:
+      bake-file: tests/images/docker-bake.hcl
+      bake-target: default
+      version-arg: IMAGE_VERSION
+
+  # The version rule, held to the same images.
+  image-version:
+    needs:
+      - changes
+      - lint
+      - docs
+    if: needs.changes.outputs.run != 'false'
+    uses: ./.github/workflows/reusable-image-version.yml
+    permissions:
+      contents: read
+    with:
+      version-arg: IMAGE_VERSION
+
   # Does not block: it names each changed file that no CI job runs.
   tested:
     needs:
@@ -177,13 +210,15 @@ jobs:
       - test
       - go
       - version
+      - image
+      - image-version
     uses: ./.github/workflows/reusable-all-green.yml
     permissions:
       contents: none
     with:
       results: ${{ toJSON(needs) }}
       # Only a plan that said `false` lets the planned jobs off.
-      not-needed: ${{ needs.changes.outputs.run == 'false' && 'lint test go version' || '' }}
+      not-needed: ${{ needs.changes.outputs.run == 'false' && 'lint test go version image image-version' || '' }}
 
   all_green:
     name: all_green
