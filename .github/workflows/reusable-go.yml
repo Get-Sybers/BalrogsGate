@@ -172,14 +172,21 @@ jobs:
             status=1
           }
           backlog() { printf 'Backlog, which fails nothing: %s\n' "$1" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"; }
-          go_files() { git ls-files -z -- '*.go' ':(exclude,glob)**/testdata/**' ':(exclude,glob)**/vendor/**' ':(exclude,glob)**/third_party/**'; }
+          # Test data and other people's code are not held to these rules.
+          tracked() { git ls-files -z -- "$@" ':(exclude,glob)**/testdata/**' ':(exclude,glob)**/vendor/**' ':(exclude,glob)**/third_party/**'; }
+          go_files() { tracked '*.go'; }
           mod="$(go mod edit -json)"
 
+          # A directory keeps its own case: only the repository's name may be in lower case.
           want="github.com/$GITHUB_REPOSITORY"
-          [[ "$MODULE" == "." ]] || want="$want/$MODULE"
+          lower="${want,,}"
+          if [[ "$MODULE" != "." ]]; then
+            want="$want/$MODULE"
+            lower="$lower/$MODULE"
+          fi
           path="$(jq -r '.Module.Path // ""' <<< "$mod")"
-          if [[ "$path" != "$want" ]]; then
-            bad "go.mod names the module $path, and it has to be $want: the repository's own name, case included"
+          if [[ "$path" != "$want" && "$path" != "$lower" ]]; then
+            bad "go.mod names the module $path, and it has to be $want: the repository's own name, as GitHub has it or all in lower case"
           fi
 
           if jq -e '[.Replace[]? | .New.Path | select(test("^(\\.|/|[A-Za-z]:\\\\)"))] | length > 0' <<< "$mod" > /dev/null; then
@@ -201,7 +208,7 @@ jobs:
 
           # The checksum of an empty file: empty files are not copies of each other.
           empty=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
-          copies="$(git ls-files -z | xargs -0 -r sha256sum | awk -v empty="$empty" '
+          copies="$(tracked | xargs -0 -r sha256sum | awk -v empty="$empty" '
             $1 != empty { count[$1]++; files[$1] = files[$1] "  " substr($0, 67) }
             END { for (sum in count) if (count[sum] > 1) print files[sum] }' | sort)"
           if [[ -n "$copies" ]]; then

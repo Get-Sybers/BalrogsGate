@@ -150,11 +150,12 @@ code, moving design notes into `docs/`, or splitting the file.
   `vendor/` and `third_party/` is a module; each is linted, built and tested in
   its own directory with `GOWORK=off`, on the Go version its `go.mod` names.
 - The Go gate holds each module to the Go standard's structure: the module
-  path is `github.com/<owner>/<repository>` with the repository's name as
-  GitHub has it, case included, then the module's directory; no `replace`
-  points at a directory; no assertion library is required directly; no
-  exported name starts with `Get`; no file is kept twice inside the module's
-  directory. A stray `package main` and a package without tests are backlog:
+  path is `github.com/<owner>/<repository>`, as GitHub has it or all in lower
+  case, then the module's directory; no `replace` points at a directory; no
+  assertion library is required directly; no exported name starts with `Get`;
+  no file is kept twice inside the module's directory, except under
+  `testdata/`, `vendor/` and `third_party/`, where two golden files may well
+  be equal. A stray `package main` and a package without tests are backlog:
   reported, and failing nothing. Where a module has a `go:generate` directive
   the gate runs it and fails when a file changes. A caller
   [asks for more](caller-implementation.md#what-the-go-gate-can-be-asked-for)
