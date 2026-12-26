@@ -570,8 +570,11 @@ owner's name. Give automation a token without **Deployments: write** and
 
 A version that is published already is refused before the owner is asked, and
 again right before the version is given. A registry that gives no clear answer
-stops the release. A template is held to the same rule as an image: a CRITICAL
-or HIGH hole with a fix stops it. The list of what is in it is attached to it.
+stops the release, and so does a CRITICAL or HIGH hole for which there is a fix.
+In a template that rule holds for Debian's packages, which the bake has to
+bring up to date. A hole in a finished program of somebody else's is closed by
+their next release alone, so the run's summary lists it and goes on. The list
+of what is in a template is attached to its image.
 
 ## Verification checklist
 

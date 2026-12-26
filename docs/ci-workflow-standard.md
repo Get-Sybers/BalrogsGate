@@ -222,9 +222,9 @@ code, moving design notes into `docs/`, or splitting the file.
   releases. A repeated run asks again.
 - After the yes the workflow builds and pushes a uniquely tagged candidate
   once and scans its digest: for an image, each platform that was asked for
-  and none beyond them; for a template, after making sure that the scan found
-  its packages. Only then does the last job, which checks nothing out and
-  builds nothing, give that very digest its version and a Git tag
+  and none beyond them; for a template, Debian's packages, after making sure
+  that the scan found them. Only then does the last job, which checks nothing
+  out and builds nothing, give that very digest its version and a Git tag
   `<name>/vX.Y.Z`, and in a public repository a signature and a provenance
   attestation. Because digests are scanned after the push, the `ci-candidate-*`
   tag is visible to package readers before it passes and remains until package

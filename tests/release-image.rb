@@ -280,14 +280,18 @@ bake = script("candidate", "Install what bakes a template")
 fail!("template: nothing is carried over from an earlier bake") if steps("candidate").any? { |item| item["uses"].to_s.include?("actions/cache") } || !bake.include?("--no-cache")
 packages = ->(count) { (1..count).map { |number| { "Name" => "p#{number}" } } }
 hole = ->(severity, fixed) { { "VulnerabilityID" => "CVE-1", "PkgName" => "p1", "InstalledVersion" => "1", "Severity" => severity }.merge(fixed ? { "FixedVersion" => fixed } : {}) }
-checked = lambda do |count, holes|
-  scan = JSON.generate({ "Results" => [{ "Class" => "os-pkgs", "Target" => "debian", "Packages" => packages.call(count), "Vulnerabilities" => holes }] })
-  run_step(script("candidate", "Vulnerability gate for the template"), IMAGE.merge("DIGEST" => "sha256:x"), tools: { "oras" => "", "trivy" => "case \"$1\" in image) cat > scan.json <<'JSON'\n#{scan}\nJSON\n;; esac" })
+checked = lambda do |count, holes, programs = []|
+  scan = JSON.generate({ "Results" => [{ "Class" => "os-pkgs", "Target" => "debian", "Packages" => packages.call(count), "Vulnerabilities" => holes }, { "Class" => "lang-pkgs", "Target" => "usr/bin/tool", "Vulnerabilities" => programs }] })
+  # The summary goes to the output, to be read here.
+  run_step(script("candidate", "Vulnerability gate for the template"), IMAGE.merge("DIGEST" => "sha256:x", "GITHUB_STEP_SUMMARY" => "/dev/stdout"), tools: { "oras" => "", "trivy" => "case \"$1\" in image) cat > scan.json <<'JSON'\n#{scan}\nJSON\n;; esac" })
 end
 result = checked.call(180, [hole.call("CRITICAL", nil), hole.call("HIGH", ""), hole.call("MEDIUM", "2")])
 fail!("template: holes nobody has fixed must not stop it: #{result}") unless result[:ok] && result[:calls].any? { |call| call == "attach --artifact-type application/spdx+json ghcr.io/owner/repo/one@sha256:x contents.spdx.json:application/spdx+json" }
 %w[CRITICAL HIGH].each { |severity| refused!("template: a #{severity} hole with a fix", checked.call(180, [hole.call(severity, "2")]), "#{severity} CVE-1: p1 1, fixed in 2 (debian)") }
 refused!("template: a scan that found next to nothing", checked.call(3, []), "did not find the packages")
+result = checked.call(180, [], [hole.call("HIGH", "2"), hole.call("LOW", "2")])
+fail!("template: a hole in a pinned program is told and stops nothing: #{result}") unless result[:ok] && result[:out].include?("- HIGH CVE-1: p1 1, fixed in 2 (usr/bin/tool)") && !result[:out].include?("LOW")
+fail!("template: nothing is told where there is nothing") if checked.call(180, [])[:out].include?("Known holes")
 
 # Publishing: the digest of the approved run, under its version, and under latest only where that was asked for.
 SAME = script("publish", "The digest is of this approved run")

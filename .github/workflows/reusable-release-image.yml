@@ -605,12 +605,27 @@ jobs:
           # What is in the image, beside the image.
           trivy convert --format spdx-json --output contents.spdx.json scan.json
           oras attach --artifact-type application/spdx+json "$IMAGE@$DIGEST" contents.spdx.json:application/spdx+json
-          fixed="$(jq '[.Results[]?.Vulnerabilities[]? | select((.Severity == "CRITICAL" or .Severity == "HIGH") and (.FixedVersion // "") != "")] | length' scan.json)"
-          if [[ "$fixed" != 0 ]]; then
-            jq -r '.Results[]? | .Target as $target | .Vulnerabilities[]?
+          holes() {
+            jq -r --argjson debian "$1" '.Results[]? | select((.Class == "os-pkgs") == $debian) | .Target as $target | .Vulnerabilities[]?
               | select((.Severity == "CRITICAL" or .Severity == "HIGH") and (.FixedVersion // "") != "")
               | "\(.Severity) \(.VulnerabilityID): \(.PkgName) \(.InstalledVersion), fixed in \(.FixedVersion) (\($target))"' scan.json | sort -u
-            echo "::error::The template has known holes that are fixed upstream. Raise what carries them, and the template's version."
+          }
+          # In somebody else's finished program only their next release closes a hole. It is told, and a newer pin is the way.
+          programs="$(holes false)"
+          if [[ -n "$programs" ]]; then
+            {
+              echo "### Known holes in the programs of this template"
+              echo
+              echo "Debian's own packages have none that is fixed. These are closed by a newer release of the program, pinned in a pull request:"
+              echo
+              printf '%s\n' "$programs" | sed 's/^/- /' | head -100
+            } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          fi
+          # Debian's packages are what the bake brings up to date.
+          packages="$(holes true)"
+          if [[ -n "$packages" ]]; then
+            printf '%s\n' "$packages"
+            echo "::error::Debian has fixes for known holes in the packages of this template. The bake has to bring them up to date."
             exit 1
           fi
 
