@@ -327,9 +327,12 @@ jobs:
             echo "This module has no go:generate directive."
             exit 0
           fi
-          before="$(git status --porcelain -- . | sort)"
+          # By content: git status calls a file changed when only its size differs,
+          # which the line endings of a checkout on Windows are enough for.
+          changed() { { git diff --name-only -- .; git ls-files --others --exclude-standard --full-name -- .; } | sort; }
+          before="$(changed)"
           go generate ./...
-          drift="$(comm -13 <(printf '%s\n' "$before") <(git status --porcelain -- . | sort))"
+          drift="$(comm -13 <(printf '%s\n' "$before") <(changed))"
           if [[ -n "$drift" ]]; then
             echo "::error::go generate changed files: commit what it writes"
             printf '%s\n' "$drift"

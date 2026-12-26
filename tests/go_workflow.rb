@@ -88,14 +88,15 @@ fail!("reusable-go.yml: other platforms must be built with cgo off") unless
 end
 
 # Runs one step's script in a fresh repository holding the given files; returns [success, output].
-def run_go_step(script, files, env: {}, chdir: ".", commit: true)
+def run_go_step(script, files, env: {}, chdir: ".", commit: true, config: {})
   Dir.mktmpdir("go-step-") do |dir|
     files.each do |path, body|
       FileUtils.mkdir_p(File.join(dir, File.dirname(path)))
       File.write(File.join(dir, path), body)
     end
     system("git", "init", "-q", dir, exception: true)
-    system("git", "-C", dir, "add", "-A", exception: true)
+    config.each { |key, value| system("git", "-C", dir, "config", key, value, exception: true) }
+    system("git", "-C", dir, "add", "-A", err: File::NULL, exception: true)
     system("git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "t", exception: true) if commit
     full = { "GITHUB_REPOSITORY" => "Owner/Repo", "GOTOOLCHAIN" => "local", "GOWORK" => "off", "GOFLAGS" => "-mod=mod",
              "GITHUB_STEP_SUMMARY" => File::NULL, "MODULE" => chdir, "GET_ACCESSORS" => "false" }.merge(env)
@@ -181,6 +182,12 @@ fail!("generate: a stale artefact was accepted") if ok
 fail!("generate: the stale file must be named: #{out}") unless out.include?("::error::go generate changed files") && out.include?("word_gen.txt")
 ok, out = run_go_step(generate, GEN)
 fail!("generate: an artefact that was never committed was accepted") if ok || !out.include?("word_gen.txt")
+# A checkout on Windows ends its lines in CRLF, and the generator writes LF: the same content to git, in another size.
+windows = { "core.autocrlf" => "true" }
+ok, out = run_go_step(generate, GEN.merge("word_gen.txt" => "one\r\n"), config: windows)
+fail!("generate: a current artefact was rejected for its line endings: #{out}") unless ok
+ok, out = run_go_step(generate, GEN.merge("word_gen.txt" => "stale\r\n"), config: windows)
+fail!("generate: a stale artefact was accepted beside other line endings") if ok || !out.include?("word_gen.txt")
 
 go_release = load_workflow(".github/workflows/reusable-release-go.yml")
 release_steps = go_release.dig("jobs", "release", "steps")
