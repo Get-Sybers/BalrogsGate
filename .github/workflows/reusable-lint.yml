@@ -47,6 +47,10 @@ on:
         description: Days a new BalrogsGate release may be out before a pin behind it fails; until then it is a warning
         type: number
         default: 3
+      openssf:
+        description: Hold the repository to a security policy that works and to the OpenSSF scan
+        type: boolean
+        default: true
 
 permissions: {}
 
@@ -244,6 +248,13 @@ jobs:
       contents: read
     with:
       grace-days: ${{ inputs.latest-release-grace-days }}
+
+  openssf:
+    name: OpenSSF
+    if: inputs.openssf
+    uses: ./.github/workflows/reusable-openssf.yml
+    permissions:
+      contents: read
 
   pr-title:
     name: PR title

@@ -17,6 +17,7 @@ template is named after the workflow file it becomes.
 | Plan | `reusable-changes.yml` | Plan whether the technology gate is needed | All `ci-*.yml` |
 | 1 Lint | `reusable-lint.yml` | Structure, hooks (prek), secrets (gitleaks history), comment budget (scc), PR title; run in parallel | All `ci-*.yml` |
 | 1 Lint | `reusable-latest-release.yml` | Every pin of BalrogsGate names its latest release, and Dependabot looks for the next one | The lint tier calls it. A job in the CI of a repository [without that tier](caller-implementation.md#a-repository-with-a-ci-of-its-own) |
+| 1 Lint | `reusable-openssf.yml` | A security policy by which a vulnerability can be reported, private reports switched on, the OpenSSF scan in place | The lint tier calls it. A job in the CI of a repository [without that tier](caller-implementation.md#a-repository-with-a-ci-of-its-own) |
 | 1 Docs | `reusable-docs.yml` | Markdown (markdownlint-cli2 at the caller's pin), offline links and anchors (lychee), spelling (typos); run in parallel | All `ci-*.yml` |
 | 2 Go | `reusable-go.yml` | find every `go.mod` -> per module, natively: structure, gofmt, `go vet`, `go mod tidy -diff`, golangci-lint at the caller's pin -> build and test on each platform, then the build-tag sets and other platforms the caller asked for and the `go generate` check; the module fetched as Go's proxy would serve it and built from outside; govulncheck | `ci-go.yml` |
 | 2 Shell | `reusable-shell.yml` | `make conform` (shfmt, shellcheck, bats) | `ci-shell.yml` |
@@ -129,6 +130,24 @@ commit is no release and fails at once. The job also reads the caller's
 `.github/dependabot.yml`: the `github-actions` ecosystem has to cover `/`, and a
 cooldown there has to exclude BalrogsGate. `latest-release: false` turns the job
 off, for a trial of an unreleased commit.
+
+## OpenSSF practices
+
+The [OpenSSF](https://openssf.org/) says what a project does to be trusted. The
+lint tier's `openssf` job holds every repository to what its files and settings
+can show:
+
+- **`SECURITY.md` works.** It speaks of vulnerabilities, says in figures by when
+  a report is answered, and in a public repository links the form for a private
+  report. `templates/SECURITY.md` is one to copy.
+- **The form is switched on.** GitHub leaves private vulnerability reports off,
+  and then only the owner reaches the page the policy links.
+- **The OpenSSF scan runs** in a public repository: `templates/scorecard.yml`.
+  It cannot be a reusable workflow, because Scorecard checks the workflow that
+  runs it before it publishes a result. What it finds is under *Security, Code
+  scanning*.
+
+`openssf: false` turns the job off.
 
 ## Comment budget
 
