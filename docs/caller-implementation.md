@@ -182,8 +182,35 @@ repository support requires organization ownership and GitHub Secret
 Protection on an eligible plan. The existing gitleaks CI gate detects secrets
 in Git history after a push; it is not equivalent to push protection.
 Commit `.github/dependabot.yml` from the handbook template, keeping the
-`github-actions` ecosystem. Review action updates and update all BalrogsGate
-workflow references and the Ansible manifest together in one PR.
+`github-actions` ecosystem. It is what raises BalrogsGate, so let it look every
+day, and take BalrogsGate out of the cooldown that holds other releases back:
+
+```yaml
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: daily
+    cooldown:
+      default-days: 7
+      exclude:
+        - Get-Sybers/BalrogsGate*
+    groups:
+      # Every `uses:` line of BalrogsGate in one pull request, apart from the rest.
+      balrogsgate:
+        patterns:
+          - Get-Sybers/BalrogsGate*
+      github-actions:
+        patterns:
+          - "*"
+```
+
+The lint tier checks both halves (`latest-release`): every pin of BalrogsGate
+has to name its latest release, and Dependabot has to look for the next one. A
+new release is a warning at first and fails after `latest-release-grace-days`,
+three unless you say otherwise, so that Dependabot has time to raise it. Update
+the Ansible manifest together with the workflow references, in one PR.
 
 ### Releases and packages
 

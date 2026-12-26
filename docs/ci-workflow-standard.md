@@ -117,6 +117,18 @@ Instead, `reusable-changes.yml` decides inside the run:
   schedules, manual runs, merge queues, the first commit, and an unknown base.
 - Superseded PR runs are cancelled; runs on `main` are not.
 
+## The latest release
+
+A caller runs what the release it pins holds, so a pin that falls behind keeps
+old rules and old faults. The lint tier's `latest-release` job asks GitHub for
+the latest release of BalrogsGate and holds every `uses:` line of the caller to
+it. A pin behind it is a warning while the release is younger than
+`latest-release-grace-days` (default 3), and fails after that; a branch or a
+commit is no release and fails at once. The job also reads the caller's
+`.github/dependabot.yml`: the `github-actions` ecosystem has to cover `/`, and a
+cooldown there has to exclude BalrogsGate. `latest-release: false` turns the job
+off, for a trial of an unreleased commit.
+
 ## Comment budget
 
 The lint tier's `comments` job keeps comments in proportion to code. scc counts

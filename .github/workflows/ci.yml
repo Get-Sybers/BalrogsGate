@@ -2,7 +2,7 @@
 # BalrogsGate's own CI, built from its reusable planner, docs tier and verdict:
 # changes, docs -> lint -> every gate that can be run on something here -> verdict
 # -> all_green. Documentation runs only the docs tier; any workflow change runs
-# everything. `test` runs the tests through the conform gate, `ansible` the
+# everything. `lint-tier` runs the lint tier on this repository, `test` runs the tests through the conform gate, `ansible` the
 # Ansible gate on the stand-in collection under tests/collections/, `go` and
 # `version` the Go gate and the release workflow on the stand-in module under
 # tests/gomodule/, `image` and `image-version` the container gate and the version
@@ -61,7 +61,6 @@ jobs:
       # job for real; what is left is GitHub's own answers to the second.
       not-run: |
         .github/workflows/reusable-links.yml no job here calls it, so its first whole run is in a caller
-        .github/workflows/reusable-lint.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-release-go.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-release.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-rules.yml no job here calls it, so its first whole run is in a caller
@@ -95,6 +94,20 @@ jobs:
           cache: false
       - name: actionlint and shellcheck
         run: bash .github/scripts/lint.sh
+
+  # The lint tier its callers run, on this repository. The must-have files stay
+  # out: this repository keeps no changelog and is no caller of itself.
+  lint-tier:
+    needs:
+      - changes
+      - lint
+      - docs
+    if: needs.changes.outputs.run != 'false'
+    uses: ./.github/workflows/reusable-lint.yml
+    permissions:
+      contents: read
+    with:
+      structure: false
 
   # The tests, run through the conform gate with every input it takes.
   test:
@@ -207,6 +220,7 @@ jobs:
       - changes
       - docs
       - lint
+      - lint-tier
       - test
       - ansible
       - go
@@ -219,7 +233,7 @@ jobs:
     with:
       results: ${{ toJSON(needs) }}
       # Only a plan that said `false` lets the planned jobs off.
-      not-needed: ${{ needs.changes.outputs.run == 'false' && 'lint test ansible go version image image-version' || '' }}
+      not-needed: ${{ needs.changes.outputs.run == 'false' && 'lint lint-tier test ansible go version image image-version' || '' }}
 
   all_green:
     name: all_green
