@@ -1,15 +1,79 @@
 ---
-# prek (https://prek.j178.dev) hooks for BalrogsGate's own documentation, and
-# the pins its gates read when this repository runs them on itself:
-# reusable-docs.yml markdownlint-cli2, reusable-go.yml golangci-lint (on the
-# stand-in module under tests/gomodule/), reusable-ansible.yml ansible-lint (on
-# the collection). Workflows and scripts are checked by .github/scripts/lint.sh.
+# The hooks of BalrogsGate, run with prek (https://prek.j178.dev), and the place
+# to copy them from: the lint tier fails in a repository that lacks one of the
+# common set (reusable-lint.yml, COMMON). golangci-lint and ansible-lint at the
+# end are the pins that the Go and the Ansible gate read here.
 #
 # Install : uv tool install prek      (or: pipx install prek)
+# Enable  : prek install --config .github/.pre-commit-config.yaml
 # Run all : prek run --config .github/.pre-commit-config.yaml --all-files
 minimum_pre_commit_version: "4.0.0"
+default_install_hook_types:
+  - pre-commit
+  - commit-msg
+default_stages:
+  - pre-commit
+fail_fast: false
+# Committed fixtures are byte-exact by design (golden files, test data).
+exclude: (^|/)(testdata|vendor|third_party|node_modules)/
 
 repos:
+  # ---------------------------------------------------------------- git hygiene
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-added-large-files
+        args:
+          - --maxkb=512
+      - id: check-case-conflict
+      - id: check-executables-have-shebangs
+      - id: check-shebang-scripts-are-executable
+      - id: check-illegal-windows-names
+      - id: check-json
+      - id: check-merge-conflict
+      - id: check-symlinks
+      - id: check-toml
+      # A GitHub link with a #L123 line anchor must use a commit SHA, never a
+      # branch: branch links rot the moment the file changes.
+      - id: check-vcs-permalinks
+      - id: destroyed-symlinks
+      - id: detect-private-key
+      - id: end-of-file-fixer
+      - id: fix-byte-order-marker
+      - id: forbid-submodules
+      - id: mixed-line-ending
+        args:
+          - --fix=lf
+      - id: trailing-whitespace
+        # two trailing spaces are a Markdown hard line break (.editorconfig)
+        args:
+          - --markdown-linebreak-ext=md
+      - id: no-commit-to-branch
+        args:
+          - --branch
+          - main
+
+  # --------------------------------------------------------------- formatting
+  - repo: https://github.com/editorconfig-checker/editorconfig-checker.python
+    rev: 3.11.1
+    hooks:
+      - id: editorconfig-checker
+        alias: ec
+        # gofmt owns the formatting of Go files, and Go raw strings carry
+        # their own spacing.
+        exclude: \.go$
+
+  # --------------------------------------------------------------------- YAML
+  - repo: https://github.com/adrienverge/yamllint
+    rev: v1.38.0
+    hooks:
+      - id: yamllint
+        args:
+          - --strict
+          - --config-file
+          - .github/.yamllint
+
+  # ----------------------------------------------------------------- Markdown
   - repo: https://github.com/DavidAnson/markdownlint-cli2
     rev: v0.25.0
     hooks:
@@ -17,6 +81,79 @@ repos:
         args:
           - --config
           - .github/.markdownlint-cli2.yaml
+
+  # ------------------------------------------------------------------- shell
+  # shellcheck reads .shellcheckrc; shfmt reads the [[shell]] section of
+  # .editorconfig. Both only fire on files identified as shell scripts.
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.12.0.1
+    hooks:
+      - id: shellcheck
+  - repo: https://github.com/scop/pre-commit-shfmt
+    rev: v3.15.0-1
+    hooks:
+      - id: shfmt
+
+  # ----------------------------------------------------------------- secrets
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+        args:
+          - --config
+          - .github/.gitleaks.toml
+
+  # ---------------------------------------------------------- GitHub Actions
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.12
+    hooks:
+      - id: actionlint
+        # GitHub knows the key and actionlint does not yet; .github/scripts/lint.sh leaves it out as well.
+        args:
+          - -ignore
+          - unexpected key "queue" for "concurrency" section
+  - repo: https://github.com/zizmorcore/zizmor-pre-commit
+    rev: v1.33.1
+    hooks:
+      - id: zizmor
+  - repo: https://github.com/python-jsonschema/check-jsonschema
+    rev: "0.40.0"
+    hooks:
+      - id: check-dependabot
+      - id: check-github-workflows
+  - repo: local
+    hooks:
+      # Every `uses:` must be pinned to a full commit SHA (see .github/pinact.yaml).
+      - id: pinact
+        name: pinact (actions are SHA-pinned)
+        language: golang
+        additional_dependencies:
+          - github.com/suzuki-shunsuke/pinact/v4/cmd/pinact@v4.1.1
+        entry: pinact run --check
+        pass_filenames: false
+        files: ^\.github/(workflows/.*\.ya?ml|actions/.*/action\.ya?ml)$
+
+  # ------------------------------------------------------------- commit style
+  - repo: https://github.com/compilerla/conventional-pre-commit
+    rev: v4.5.0
+    hooks:
+      - id: conventional-pre-commit
+        stages:
+          - commit-msg
+        args:
+          - --strict
+          - feat
+          - fix
+          - docs
+          - chore
+          - ci
+          - test
+          - refactor
+          - build
+          - perf
+          - revert
+
+  # ------------------------------------------------ the pins of two gates
   - repo: https://github.com/golangci/golangci-lint
     rev: v2.16.0
     hooks:

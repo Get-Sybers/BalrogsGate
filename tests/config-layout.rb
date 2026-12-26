@@ -110,6 +110,28 @@ end
 _, calls = run_step("reusable-docs.yml", "spelling", "Spelling in documentation", { "_typos.toml" => "", "README.md" => "# R\n" })
 fail!("docs: spelling with a root _typos.toml: #{calls}") unless calls == ["typos --format brief --force-exclude -- README.md"]
 
+# The common hooks: a caller that lacks one is told which, wherever its file sits.
+hooks = YAML.safe_load_file(File.join(ROOT, ".github/workflows/reusable-lint.yml")).dig("jobs", "hooks", "steps")
+common = hooks.find { |step| step["name"].start_with?("The hooks that every repository runs") }
+listed = common.dig("env", "COMMON").split
+fail!("hooks: the common set is switched off by its own input alone") unless common["if"] == "inputs.common-hooks"
+fail!("hooks: the common set is judged before the hooks run") unless hooks.index(common) < hooks.index { |step| step["name"] == "Every hook over every file" }
+fail!("hooks: the common set names a hook twice, or out of order") unless listed == listed.uniq.sort
+with = ->(ids) { "repos:\n" + ids.map { |id| "  - repo: local\n    hooks:\n      - id: #{id}\n" }.join }
+held = ->(files) { run_step("reusable-lint.yml", "hooks", "The hooks that every repository runs", files, env: { "COMMON" => listed.join(" ") }) }
+[".github/.pre-commit-config.yaml", ".pre-commit-config.yaml"].each do |config|
+  ok, _, _, out = held.call(config => with.call(listed + ["one-of-its-own"]))
+  fail!("hooks: the whole set in #{config} was refused: #{out}") unless ok
+  ok, _, _, out = held.call(config => with.call(listed - %w[zizmor shfmt]))
+  fail!("hooks: two hooks are missing in #{config}: #{out}") if ok || !out.include?("file=#{config}::") || !out.include?("not here: shfmt zizmor.")
+end
+ok, = held.call(".github/.pre-commit-config.yaml" => with.call(listed - ["zizmor"]), ".pre-commit-config.yaml" => with.call(listed))
+fail!("hooks: the file under .github/ is the one that counts") if ok
+ok, = held.call(".pre-commit-config.yaml" => with.call(listed.map { |id| id == "gitleaks" ? "gitleaks-docker" : id }))
+fail!("hooks: a hook whose name only begins like a common one is another hook") if ok
+own = YAML.safe_load_file(File.join(ROOT, ".github/.pre-commit-config.yaml"))["repos"].flat_map { |repo| repo["hooks"].map { |hook| hook["id"] } }
+fail!("BalrogsGate, from which callers copy them, lacks the hooks #{(listed - own).join(", ")}") unless (listed - own).empty?
+
 # Go: the golangci-lint pin and .golangci.yml are found under .github/ or at the root.
 { ".github/.pre-commit-config.yaml" => pins([GOLANGCI, "v2.14.0"]), ".pre-commit-config.yaml" => pins([GOLANGCI, "v2.14.0"]) }.each do |config, body|
   ok, _, _, out = run_step("reusable-go.yml", "lint", "Find the golangci-lint pin", { config => body }, env: { "GITHUB_OUTPUT" => "/dev/stdout" })

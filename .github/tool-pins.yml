@@ -30,7 +30,9 @@ pins:
     github: gitleaks/gitleaks
     asset: gitleaks_{version}_linux_x64.tar.gz
   - version: SCC_VERSION
+    checksum: SCC_SHA256
     github: boyter/scc
+    asset: scc_Linux_x86_64.tar.gz
   - version: TYPOS_VERSION
     checksum: TYPOS_SHA256
     github: crate-ci/typos
