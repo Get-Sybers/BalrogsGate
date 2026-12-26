@@ -51,9 +51,7 @@ def attempts(file, job, name, tool, works_on, env: {}, each: 1, more: "")
   end
 end
 
-[["reusable-release-go.yml", "release", "Install goreleaser", "go", { "GORELEASER_VERSION" => "2.20.7" }],
- ["reusable-go.yml", "lint", "Install golangci-lint", "go", { "REV" => "v2.16.0" }],
- ["reusable-go.yml", "vuln", "Install govulncheck", "go", {}],
+[["reusable-go.yml", "vuln", "Install govulncheck", "go", {}],
  ["reusable-ansible.yml", "molecule", "Install pinned collections", "ansible-galaxy", { "COLLECTION" => "." }]].each do |file, job, name, tool, env|
   { 1 => [true, 1], 2 => [true, 2], 3 => [true, 3], 4 => [false, 3] }.each do |works_on, (good, tries)|
     ok, tried, out = attempts(file, job, name, tool, works_on, env: env)

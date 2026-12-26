@@ -6,9 +6,8 @@
 # that checksums.txt names are uploaded. goreleaser publishes nothing itself, so
 # a tap or another publisher in .goreleaser.yaml has no effect.
 #
-# goreleaser is installed with `go install`, which verifies it against the Go
-# checksum database. Nothing comes from a cache: what is released is built from
-# its source alone.
+# goreleaser comes from its own release, held to the checksum pinned here.
+# Nothing comes from a cache: what is released is built from its source alone.
 #
 # The job declares no permission of its own, so it holds what its caller grants
 # and no more: the three of templates/release-go.yml to release, or
@@ -30,6 +29,7 @@ on:
 
 env:
   GORELEASER_VERSION: "2.20.7"
+  GORELEASER_SHA256: "64e922d54505a8ac65e01b8d494833092c28310c49f4601a41a9d5bc7cda8553"
   GOTOOLCHAIN: local
 
 defaults:
@@ -55,17 +55,14 @@ jobs:
         with:
           go-version-file: ${{ inputs.directory }}/go.mod
           cache: false
-      - name: Install goreleaser
-        env:
-          GOTOOLCHAIN: auto
+      - name: Install goreleaser (checksum pinned)
+        working-directory: ${{ runner.temp }}
         run: |
-          for attempt in 1 2 3; do
-            if go install "github.com/goreleaser/goreleaser/v2@v$GORELEASER_VERSION"; then exit 0; fi
-            echo "Attempt $attempt failed."
-            if ((attempt < 3)); then sleep $((attempt * 15)); fi
-          done
-          echo "::error::goreleaser could not be installed in three attempts."
-          exit 1
+          tarball="goreleaser_Linux_x86_64.tar.gz"
+          curl -fsSLO --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/goreleaser/goreleaser/releases/download/v$GORELEASER_VERSION/$tarball"
+          echo "$GORELEASER_SHA256  $tarball" | sha256sum -c -
+          tar xzf "$tarball" goreleaser
+          sudo install goreleaser /usr/local/bin/goreleaser
       - name: Validate GoReleaser checksum configuration
         working-directory: ${{ inputs.directory }}
         run: |

@@ -55,7 +55,9 @@ pins:
     github: oras-project/oras
     asset: oras_{version}_linux_amd64.tar.gz
   - version: GORELEASER_VERSION
+    checksum: GORELEASER_SHA256
     github: goreleaser/goreleaser
+    asset: goreleaser_Linux_x86_64.tar.gz
   - version: PREK_VERSION
     pypi: prek
     requirement: prek==$PREK_VERSION
