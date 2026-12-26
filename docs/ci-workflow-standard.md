@@ -200,6 +200,16 @@ code, moving design notes into `docs/`, or splitting the file.
   `Makefile` or `go.work`. Every tracked `go.mod` outside `testdata/`,
   `vendor/` and `third_party/` is a module; each is linted, built and tested in
   its own directory with `GOWORK=off`, on the Go version its `go.mod` names.
+- A check starts from what an earlier run left in GitHub's cache of the
+  calling repository: hook environments, Python packages, collections,
+  golangci-lint, scc, and Go's modules and builds. The jobs of the pipeline
+  save it themselves; no job is there to fill a cache. A key names what its
+  cache holds, so another version of a tool, of Go or of a requirement makes a
+  new one. GitHub gives a cache to the later runs of the pull request that
+  saved it, and to every pull request where the pipeline saved it on the
+  default branch. Three things start from nothing: the `fetch` job of the Go
+  gate, which stands for somebody else, the builds of the container gate, and
+  whatever is released.
 - The Go gate holds each module to the Go standard's structure: the module
   path is `github.com/<owner>/<repository>`, as GitHub has it or all in lower
   case, then the module's directory, and the major version from `/v2` on, as Go

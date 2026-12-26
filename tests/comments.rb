@@ -24,6 +24,8 @@ fail!("comments: must only read contents") unless JOB["permissions"] == { "conte
 install = STEPS.find { |step| step["name"] == "Install scc" }
 fail!("comments: install scc with go install at SCC_VERSION") unless install["run"].include?('go install "github.com/boyter/scc/v4@v$SCC_VERSION"')
 fail!("comments: scc installation must allow automatic Go toolchains") unless install.dig("env", "GOTOOLCHAIN") == "auto"
+kept = STEPS.find { |step| step["name"] == "Take up the scc of an earlier run" }
+fail!("comments: another version must install scc anew") unless kept.dig("with", "key").end_with?("-${{ env.SCC_VERSION }}") && install["if"] == "steps.#{kept['id']}.outputs.cache-hit != 'true'"
 fail!("comments: SCC_VERSION must be exact") unless WORKFLOW.dig("env", "SCC_VERSION").to_s.match?(/\A\d+\.\d+\.\d+\z/)
 count = STEPS.find { |step| step["name"] == "Count comment and code lines" }.fetch("run")
 fail!("comments: count every file, skipping generated and minified ones") unless count.include?("scc --by-file --format json") && count.include?("--no-min-gen")
