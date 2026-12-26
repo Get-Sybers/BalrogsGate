@@ -9,6 +9,8 @@
 # and the permission `issues: write`.
 # Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
 name: Release an image
+# The name under which GitHub asks for the approval.
+run-name: ${{ inputs.image && format('Release {0}', inputs.image) || 'Check of the release workflow' }}
 
 on:
   workflow_dispatch:

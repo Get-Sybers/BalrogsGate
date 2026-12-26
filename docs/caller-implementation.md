@@ -560,10 +560,11 @@ stands in the repository.
 | `template` | A folder below `templates/`, in place of `image`. It is baked with the repository's own `playbooks/bake-template.yml` and published the same way |
 | `version-arg` | For an image, the build argument that holds its version in its Dockerfile. A template's is `lxc_template_version` in its manifest |
 | `platforms` | Platforms an image is built and scanned for, `linux/amd64,linux/arm64` unless given |
-| `latest` | Moves the tag `latest` to the released version too |
+| `latest` | Moves the tag `latest` to the released version too. Hand an input of your own on as `${{ inputs.latest == true }}`: it is empty on a pull request, and GitHub refuses an empty value here |
 
 **The owner of the repository is asked for every release, and nobody else can
-answer.** No input turns that off.
+answer.** No input turns that off. `run-name` in the caller names each run after
+what it releases, so that the owner can tell several requests apart.
 
 - *In a public repository* GitHub asks, in the environment `release`. Create it
   before the first release, exactly so, or the workflow stops:
