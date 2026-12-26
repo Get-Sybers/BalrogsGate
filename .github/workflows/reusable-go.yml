@@ -208,9 +208,10 @@ jobs:
             printf '%s\n' "$getters"
           fi
 
+          # Modules with the same dependencies have the same go.sum, and each needs its own.
           # The checksum of an empty file: empty files are not copies of each other.
           empty=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
-          copies="$(tracked | xargs -0 -r sha256sum | awk -v empty="$empty" '
+          copies="$(tracked ':(exclude,glob)**/go.sum' | xargs -0 -r sha256sum | awk -v empty="$empty" '
             $1 != empty { count[$1]++; files[$1] = files[$1] "  " substr($0, 67) }
             END { for (sum in count) if (count[sum] > 1) print files[sum] }' | sort)"
           if [[ -n "$copies" ]]; then
