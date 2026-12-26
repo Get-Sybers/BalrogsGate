@@ -1,0 +1,108 @@
+---
+# A caller runs what the release of BalrogsGate it pins holds, so a pin that
+# falls behind keeps old rules and old faults. This holds every pin of the
+# repository to the latest release, and Dependabot to look for the next one.
+#
+# The lint tier calls it. A repository with a CI of its own, which calls
+# BalrogsGate only to release or to raise its pins, calls it by itself.
+name: Reusable | Latest release of BalrogsGate
+
+on:
+  workflow_call:
+    inputs:
+      grace-days:
+        description: Days a new release may be out before a pin behind it fails; until then it is a warning
+        type: number
+        default: 3
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  latest-release:
+    name: Latest release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Every pin names the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GRACE_DAYS: ${{ inputs.grace-days }}
+        run: |
+          set -euo pipefail
+          # File names and pins come from the change under test: escape them before they reach a workflow command.
+          property() {
+            local text=$1
+            text="${text//'%'/%25}"
+            text="${text//$'\r'/%0D}"
+            text="${text//$'\n'/%0A}"
+            text="${text//:/%3A}"
+            printf '%s' "${text//,/%2C}"
+          }
+          for try in 1 2 3; do
+            if answer="$(gh api repos/Get-Sybers/BalrogsGate/releases/latest --jq '"\(.tag_name) \(.published_at)"')"; then break; fi
+            answer=""
+            sleep "$((try * 5))"
+          done
+          read -r latest published <<< "$answer"
+          if [[ ! "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::GitHub does not say which release of BalrogsGate is the latest."
+            exit 1
+          fi
+          pins="$(git grep -niE '^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*["'"'"']?get-sybers/balrogsgate/[^@]+@' -- .github/workflows .github/actions || true)"
+          if [[ -z "$pins" ]]; then
+            echo "No workflow here calls a release of BalrogsGate. The latest is $latest."
+            exit 0
+          fi
+          # A release is not in every repository the minute it is out: Dependabot asks for it once a day.
+          kind=error
+          (( $(date -u +%s) >= $(date -u -d "$published" +%s) + GRACE_DAYS * 86400 )) || kind=warning
+          status=0
+          while IFS=: read -r file line text; do
+            ref="${text##*@}"
+            ref="${ref%%[[:space:]]*}"
+            ref="${ref%[\"\']}"
+            if [[ ! "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              printf '::error file=%s,line=%s::This is no release of BalrogsGate. Pin %s.\n' "$(property "$file")" "$line" "$latest"
+              status=1
+            elif [[ "$(printf '%s\n' "$latest" "$ref" | sort -V | tail -n 1)" != "$ref" ]]; then
+              printf '::%s file=%s,line=%s::BalrogsGate %s is out, and this pins %s. Raise the tag in every uses line together.\n' "$kind" "$(property "$file")" "$line" "$latest" "$ref"
+              [[ "$kind" == warning ]] || status=1
+            fi
+          done <<< "$pins"
+          printf 'The latest release of BalrogsGate is %s, of %s; %s pins read.\n' "$latest" "${published%T*}" "$(wc -l <<< "$pins")" \
+            | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          exit "$status"
+      - name: Dependabot looks for the next one
+        run: |
+          set -euo pipefail
+          if ! git grep -qiE '^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*["'"'"']?get-sybers/balrogsgate/' -- .github/workflows .github/actions; then
+            echo "No workflow here calls a release of BalrogsGate."
+            exit 0
+          fi
+          file=.github/dependabot.yml
+          [[ -f "$file" ]] || file=.github/dependabot.yaml
+          if [[ ! -f "$file" ]]; then
+            echo "::error::There is no .github/dependabot.yml, so nothing raises the pins of BalrogsGate."
+            exit 1
+          fi
+          entry="$(yq -o=json '[.updates[] | select(."package-ecosystem" == "github-actions")]' "$file")"
+          if ! jq -e 'any(.[]; .directory == "/" or ((.directories // []) | index("/") != null))' <<< "$entry" > /dev/null; then
+            echo "::error file=$file::Dependabot does not look at the workflows: add package-ecosystem github-actions for the directory /."
+            exit 1
+          fi
+          # A cooldown holds a new release back; the one of BalrogsGate is to be taken at once.
+          if ! jq -e 'all(.[]; (.cooldown == null) or any(.cooldown.exclude[]?; ascii_downcase | . == "*" or startswith("get-sybers/balrogsgate") or . == "get-sybers/*"))' <<< "$entry" > /dev/null; then
+            echo "::error file=$file::The cooldown holds back new releases of BalrogsGate: add Get-Sybers/BalrogsGate* under cooldown, exclude."
+            exit 1
+          fi
+          echo "Dependabot looks for new releases of BalrogsGate."

@@ -533,6 +533,19 @@ not ask for a new version.
 
 **One image is released at a time**, by the workflow of the next section.
 
+### A repository with a CI of its own
+
+A repository may call BalrogsGate only to release, or only to raise its pins,
+and keep a CI of its own. The lint tier is then not there to notice an old pin,
+so its CI gets the check as a job, and its `all_green` waits for it:
+
+```yaml
+  balrogsgate:
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-latest-release.yml@vX.Y.Z
+    permissions:
+      contents: read
+```
+
 ### Images and LXC templates
 
 Copy `templates/release-image.yml`, or `templates/release-template.yml` for a
@@ -573,6 +586,11 @@ GitHub knows accounts, not people: whoever holds a token of the owner's with
 the right to review deployments or to comment on issues can answer in the
 owner's name. Give automation a token without **Deployments: write** and
 **Issues: write**, and it can start a release but not approve one.
+
+The caller is checked on every pull request that changes it. The first job
+reads the list the caller offers, and stops if an entry has no version, if a
+template or an image of the repository is missing from the list, or if somebody
+beside the owner could approve. It releases nothing.
 
 A version that is published already is refused before the owner is asked, and
 again right before the version is given. A registry that gives no clear answer

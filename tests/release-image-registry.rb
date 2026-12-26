@@ -57,7 +57,7 @@ begin
     digest_of = ->(ref) { docker("buildx", "imagetools", "inspect", "--builder", BUILDER, ref, "--format", "{{.Manifest.Digest}}") }
 
     { "base" => "false", "greeting" => "true" }.each do |target, latest|
-      ok, named, out = step.call("ready", "Name the image and read its version", { "NAME" => target })
+      ok, named, out = step.call("ready", "Name the image and read its version", { "NEXT" => "release", "NAMES" => target })
       fail!("#{target}: name: #{out}") unless ok && named["image"] == "#{host}/owner/repo/#{target}" && named["version"].match?(/\Av0\.\d\.0\z/) && named["tag"] == "#{target}/#{named['version']}"
       env = { "BAKE_TARGET" => target, "IMAGE" => named["image"], "VERSION" => named["version"], "LATEST" => latest }
       # Nothing is there yet: the registry has never heard of the image, let alone the version.

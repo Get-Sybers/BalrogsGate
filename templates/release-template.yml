@@ -20,6 +20,10 @@ on:
         type: choice
         options:
           - REPLACE_WITH_TEMPLATE
+  # Checks this file, and releases nothing: a pull request that changes it.
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
   # private: the owner's answer
   issue_comment:
     types:
@@ -30,7 +34,7 @@ permissions:
 
 # One release of a template at a time, and never one cut off halfway.
 concurrency:
-  group: release-${{ inputs.template || github.event.issue.number }}
+  group: release-${{ inputs.template || github.event.issue.number || github.ref }}
   cancel-in-progress: false
 
 jobs:
