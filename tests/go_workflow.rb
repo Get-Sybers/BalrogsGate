@@ -30,6 +30,44 @@ fail!("reusable-go.yml: the Go gate must not require go.work") if text.include?(
     jobs.dig(job, "strategy", "matrix", "module") == "${{ fromJSON(needs.modules.outputs.modules) }}"
   setup = jobs.dig(job, "steps").find { |item| item["uses"].to_s.start_with?("actions/setup-go@") }
   fail!("reusable-go.yml: #{job} must take Go from the module's go.mod") unless setup.dig("with", "go-version-file") == "${{ matrix.module }}/go.mod"
+  fail!("reusable-go.yml: #{job}: setup-go must not keep a second cache") unless setup.dig("with", "cache") == false
+end
+
+# A check starts from the modules and builds of an earlier run, told apart by all that decides what they are.
+is_cache = ->(item) { item["uses"].to_s.start_with?("actions/cache") }
+runner = "${{ runner.os }}-${{ runner.arch }}"
+{ "lint" => runner, "test" => "${{ matrix.os }}", "vuln" => runner }.each do |job, where|
+  steps = jobs.dig(job, "steps")
+  kept = step.call(job, "Take up the modules and builds of an earlier run")
+  fail!("reusable-go.yml: #{job} must take them up before it runs Go") unless steps.index(kept) < steps.index { |item| item["run"].to_s.match?(/\bgo\b/) }
+  prefix = "go-#{job}-#{where}-${{ matrix.module }}-${{ steps.go.outputs.go-version }}-"
+  requirements = "${{ hashFiles(format('{0}/go.mod', matrix.module), format('{0}/go.sum', matrix.module)) }}"
+  fail!("reusable-go.yml: #{job}: the cache must name job, runner, module, Go and requirements") unless
+    kept.dig("with", "key") == prefix + requirements && kept.dig("with", "restore-keys").strip == prefix && steps.any? { |item| item["id"] == "go" }
+  folders = kept.dig("with", "path").lines(chomp: true)
+  fail!("reusable-go.yml: #{job} must keep Go's modules and builds") unless (%w[~/go/pkg/mod ~/.cache/go-build] - folders).empty?
+end
+linter_cache = step.call("lint", "Take up the golangci-lint of an earlier run")
+fail!("reusable-go.yml: another pin or another Go must install golangci-lint anew") unless
+  linter_cache.dig("with", "key").end_with?("-${{ steps.go.outputs.go-version }}-${{ hashFiles('.github/.pre-commit-config.yaml', '.pre-commit-config.yaml') }}") &&
+  step.call("lint", "Install golangci-lint")["if"] == "steps.#{linter_cache['id']}.outputs.cache-hit != 'true'"
+fail!("reusable-go.yml: what golangci-lint is made of must stay out of the module's cache") unless
+  %w[GOCACHE GOMODCACHE].all? { |name| step.call("lint", "Install golangci-lint").dig("env", name).to_s.start_with?("${{ runner.temp }}/") }
+
+# The proof that somebody else can fetch and build the module starts from nothing, and so does what is released.
+# As in tests/retries.rb, a workflow that no job of ci.yml runs is held to it once one does.
+fail!("reusable-go.yml: fetch must start from nothing") if jobs.dig("fetch", "steps").any?(&is_cache)
+not_run = load_workflow(".github/workflows/ci.yml").dig("jobs", "changes", "with", "not-run").lines.map { |line| File.basename(line.split.first) }
+releases = Dir[File.join(ROOT, ".github/workflows/reusable-release*.yml")].reject { |file| not_run.include?(File.basename(file)) }
+fail!("only #{releases.size} release workflows were found") if releases.size < 2
+releases.each do |file|
+  YAML.safe_load_file(file)["jobs"].each do |job, body|
+    Array(body["steps"]).each do |item|
+      uses, cache = item["uses"].to_s, item.dig("with", "cache")
+      warm = is_cache.call(item) || (uses.start_with?("actions/setup-go@") && cache != false) || (uses.start_with?("actions/setup-") && cache)
+      fail!("#{File.basename(file)}: #{job}: what is released must not start from a cache: #{item['name']}") if warm
+    end
+  end
 end
 { "lint" => "Install golangci-lint", "vuln" => "Install govulncheck" }.each do |job, name|
   install = step.call(job, name)
@@ -37,14 +75,7 @@ end
   fail!("reusable-go.yml: #{name} must use go install") unless install["run"].include?("go install ")
 end
 fail!("reusable-go.yml: golangci-lint must come from the caller pre-commit pin") unless
-  step.call("lint", "Find the golangci-lint pin")["run"].include?('select(.repo == "https://github.com/golangci/golangci-lint")')
-# It is compiled once for a version of it, of Go and of the runner, and only the very same is taken from the cache.
-cache = step.call("lint", "Cache golangci-lint")
-parts = %w[runner.os runner.arch steps.golangci.outputs.rev steps.golangci.outputs.go]
-fail!("reusable-go.yml: the cache of golangci-lint must be kept by version, Go and runner") unless
-  cache.dig("with", "key") == "golangci-lint-#{parts.map { |part| "${{ #{part} }}" }.join("-")}" && !cache["with"].key?("restore-keys")
-fail!("reusable-go.yml: golangci-lint is compiled unless that very program is there") unless
-  step.call("lint", "Install golangci-lint")["if"] == "steps.#{cache["id"]}.outputs.cache-hit != 'true'"
+  step.call("lint", "Install golangci-lint")["run"].include?('select(.repo == "https://github.com/golangci/golangci-lint")')
 { "gofmt" => "gofmt -l", "go vet" => 'go vet "${flags[@]}" ./...', "go mod tidy" => "go mod tidy -diff",
   "golangci-lint" => 'golangci-lint run "${config[@]}" ./...' }.each do |name, command|
   fail!("reusable-go.yml: lint must run #{command}") unless step.call("lint", name)["run"].include?(command)

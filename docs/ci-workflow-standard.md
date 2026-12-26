@@ -140,26 +140,6 @@ shell scripts carries `shellcheck` as well. What a repository runs beside the
 set, such as golangci-lint or ansible-lint, it adds itself. `common-hooks: false`
 turns the check off.
 
-## Caches
-
-[GitHub's rules](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching)
-decide what a cache is worth, and each has a consequence here:
-
-- **A caller runs on its default branch.** A cache that a pull request saves is
-  given to that pull request alone, and what a run on the default branch saves is
-  given to every one. The templates start on a push to `main`. A caller without
-  that trigger begins each pull request with empty caches.
-- **A key names all that decides the content.** A cache that is found under its
-  exact key is never written again. golangci-lint, which takes about a minute to
-  compile, is kept under its version, Go's and the runner's.
-- **A job does without.** What nobody used for seven days is deleted, and all the
-  caches of a repository together have 10 GB. A tool with a release archive is
-  not cached: it is downloaded and held to its checksum.
-- **Nothing that is published comes from a cache.** Cached files are not signed,
-  so no release workflow of BalrogsGate reads one.
-- **No secret goes into a cached folder.** Whoever can open a pull request can
-  read what the default branch has cached.
-
 ## The latest release
 
 A caller runs what the release it pins holds, so a pin that falls behind keeps
@@ -241,6 +221,18 @@ code, moving design notes into `docs/`, or splitting the file.
   `Makefile` or `go.work`. Every tracked `go.mod` outside `testdata/`,
   `vendor/` and `third_party/` is a module; each is linted, built and tested in
   its own directory with `GOWORK=off`, on the Go version its `go.mod` names.
+- A check starts from what an earlier run left in GitHub's cache of the
+  calling repository: hook environments, Python packages, collections,
+  golangci-lint, and Go's modules and builds. The jobs of the pipeline
+  save it themselves; no job is there to fill a cache. A key names what its
+  cache holds, so another version of a tool, of Go or of a requirement makes a
+  new one. GitHub gives a cache to the later runs of the pull request that
+  saved it, and to every pull request where the pipeline saved it on the
+  default branch: a caller that never runs there begins each pull request with
+  nothing. Whoever can open a pull request can read a cache, so no secret goes
+  into one. Three things start from nothing: the `fetch` job of the Go
+  gate, which stands for somebody else, the builds of the container gate, and
+  whatever is released.
 - The Go gate holds each module to the Go standard's structure: the module
   path is `github.com/<owner>/<repository>`, as GitHub has it or all in lower
   case, then the module's directory, and the major version from `/v2` on, as Go

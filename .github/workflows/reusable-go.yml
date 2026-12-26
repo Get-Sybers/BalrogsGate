@@ -5,6 +5,9 @@
 # its structure is held to the Go standard too, then built and tested on every
 # platform, fetched and built as Go's proxy would serve it, and checked with
 # govulncheck. Its fuzz tests get inputs of their own where the caller asks for it.
+# lint, test and vuln start from the modules and builds that an earlier run left in
+# GitHub's cache of the calling repository. Go looks each of them up by its content,
+# and every test runs. fetch starts from nothing: it stands for somebody else.
 # Reads each go.mod, .golangci.yml and the golangci-lint pin in
 # .pre-commit-config.yaml; the two configuration files sit under .github/ or at
 # the root (.github/ wins).
@@ -142,13 +145,36 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Go
+        id: go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: ${{ matrix.module }}/go.mod
           cache: false
-      - name: Find the golangci-lint pin in .pre-commit-config.yaml
-        id: golangci
+      - name: Take up the modules and builds of an earlier run
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-lint-${{ runner.os }}-${{ runner.arch }}-${{ matrix.module }}-${{ steps.go.outputs.go-version }}-${{ hashFiles(format('{0}/go.mod', matrix.module), format('{0}/go.sum', matrix.module)) }}
+          restore-keys: |
+            go-lint-${{ runner.os }}-${{ runner.arch }}-${{ matrix.module }}-${{ steps.go.outputs.go-version }}-
+      - name: Take up the golangci-lint of an earlier run
+        id: linter
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/bin/golangci-lint
+          key: golangci-lint-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('.github/.pre-commit-config.yaml', '.pre-commit-config.yaml') }}
+      - name: Install golangci-lint at the .pre-commit-config.yaml pin
+        # `go install` verifies the module against the Go checksum database, which
+        # drops a connection now and then: three attempts.
+        if: steps.linter.outputs.cache-hit != 'true'
         working-directory: .
+        env:
+          GOTOOLCHAIN: auto
+          # What the linter is made of stays out of the cache of the module's own.
+          GOCACHE: ${{ runner.temp }}/golangci-lint/build
+          GOMODCACHE: ${{ runner.temp }}/golangci-lint/modules
         run: |
           config=.pre-commit-config.yaml
           [[ -f .github/.pre-commit-config.yaml ]] && config=.github/.pre-commit-config.yaml
@@ -157,31 +183,8 @@ jobs:
             echo "::error::.pre-commit-config.yaml must pin golangci-lint to a v2.x.y rev (got '$rev')"
             exit 1
           fi
-          {
-            echo "rev=$rev"
-            echo "go=$(go env GOVERSION)"
-            echo "file=$(go env GOPATH)/bin/golangci-lint"
-          } >> "$GITHUB_OUTPUT"
-      - name: Cache golangci-lint
-        # Compiling it takes about a minute, and the same version compiled with
-        # the same Go is the same program. A pull request reads what a run on the
-        # default branch saved, and what it saves itself nobody else is given.
-        id: golangci-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.golangci.outputs.file }}
-          key: golangci-lint-${{ runner.os }}-${{ runner.arch }}-${{ steps.golangci.outputs.rev }}-${{ steps.golangci.outputs.go }}
-      - name: Install golangci-lint
-        # `go install` verifies the module against the Go checksum database, which
-        # drops a connection now and then: three attempts.
-        if: steps.golangci-cache.outputs.cache-hit != 'true'
-        working-directory: .
-        env:
-          GOTOOLCHAIN: auto
-          REV: ${{ steps.golangci.outputs.rev }}
-        run: |
           for attempt in 1 2 3; do
-            if go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$REV"; then exit 0; fi
+            if go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$rev"; then exit 0; fi
             echo "Attempt $attempt failed."
             if ((attempt < 3)); then sleep $((attempt * 15)); fi
           done
@@ -346,10 +349,22 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Go
+        id: go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: ${{ matrix.module }}/go.mod
           cache: false
+      - name: Take up the modules and builds of an earlier run
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/Library/Caches/go-build
+            ~/AppData/Local/go-build
+          key: go-test-${{ matrix.os }}-${{ matrix.module }}-${{ steps.go.outputs.go-version }}-${{ hashFiles(format('{0}/go.mod', matrix.module), format('{0}/go.sum', matrix.module)) }}
+          restore-keys: |
+            go-test-${{ matrix.os }}-${{ matrix.module }}-${{ steps.go.outputs.go-version }}-
       - name: Build
         run: go build ./...
       - name: Test
@@ -806,10 +821,20 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Go
+        id: go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: ${{ matrix.module }}/go.mod
           cache: false
+      - name: Take up the modules and builds of an earlier run
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-vuln-${{ runner.os }}-${{ runner.arch }}-${{ matrix.module }}-${{ steps.go.outputs.go-version }}-${{ hashFiles(format('{0}/go.mod', matrix.module), format('{0}/go.sum', matrix.module)) }}
+          restore-keys: |
+            go-vuln-${{ runner.os }}-${{ runner.arch }}-${{ matrix.module }}-${{ steps.go.outputs.go-version }}-
       - name: Install govulncheck
         # Deliberately @latest: a vulnerability checker's value is the freshness
         # of its database (handbook build-and-test §8.6). `go install` verifies
