@@ -310,6 +310,9 @@ result = push.call({ "build/op-connect/#{FILE}" => "changed since it was sealed"
 fail!("template: a file that is not the sealed one was pushed") if result[:ok] || result[:calls].any? { |call| call.start_with?("blob") }
 bake = script("candidate", "Install what bakes a template")
 fail!("template: nothing is carried over from an earlier bake") if steps("candidate").any? { |item| item["uses"].to_s.include?("actions/cache") } || !bake.include?("--no-cache")
+# The log is spared ansible-core's own warning about DSA and no other, and root is handed the filter: sudo passes no variable on.
+fail!("template: the filter hides one message and no other") unless WORKFLOW.dig("env", "PYTHONWARNINGS") == "ignore:DSA is deprecated:UserWarning"
+fail!("template: the bake is handed the filter") unless script("candidate", "Bake the template").match?(/sudo env [^\n]*"PYTHONWARNINGS=\$PYTHONWARNINGS"/)
 packages = ->(count) { (1..count).map { |number| { "Name" => "p#{number}" } } }
 hole = ->(severity, fixed) { { "VulnerabilityID" => "CVE-1", "PkgName" => "p1", "InstalledVersion" => "1", "Severity" => severity }.merge(fixed ? { "FixedVersion" => fixed } : {}) }
 checked = lambda do |count, holes, programs = []|

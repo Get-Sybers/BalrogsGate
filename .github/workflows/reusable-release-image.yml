@@ -65,6 +65,10 @@ env:
   ORAS_VERSION: "1.5.0"
   ORAS_SHA256: "a3f9600ede822fa0eacc1160cb27243c1253f62cf2ddada7bebe203c551e6bb6"
   ANSIBLE_CORE_VERSION: "2.22.1"
+  # ansible-core imports DSA from cryptography, which warns about it on every
+  # command. No release leaves it out yet: ansible/ansible issue 88014, whose
+  # maintainers name this filter. It hides that one message and no other.
+  PYTHONWARNINGS: "ignore:DSA is deprecated:UserWarning"
 
 defaults:
   run:
@@ -586,7 +590,7 @@ jobs:
         run: |
           set -euo pipefail
           # Root on the runner, never on a node: the play unpacks a root filesystem and works in it.
-          sudo env "ANSIBLE_COLLECTIONS_PATH=$PWD/build/collections" \
+          sudo env "ANSIBLE_COLLECTIONS_PATH=$PWD/build/collections" "PYTHONWARNINGS=$PYTHONWARNINGS" \
             build/venv/bin/ansible-playbook playbooks/bake-template.yml \
             -e "lxc_template_dir=$PWD/templates/$NAME" -e "lxc_template_workdir=$PWD/build/$NAME"
           sudo chown -R "$(id -u):$(id -g)" "build/$NAME"
