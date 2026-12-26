@@ -101,7 +101,8 @@ jobs:
             echo "::error::missing must-have file: SECURITY.md (root, .github/ or docs/)"
             missing=1
           fi
-          if [[ -f CHANGELOG.md ]] && ! grep -q '^## \[Unreleased\]' CHANGELOG.md; then
+          # antsibull-changelog keeps what is unreleased in fragments and writes the file from them at a release.
+          if [[ -f CHANGELOG.md && ! -f changelogs/config.yaml ]] && ! grep -q '^## \[Unreleased\]' CHANGELOG.md; then
             echo "::error::CHANGELOG.md has no ## [Unreleased] section"
             missing=1
           fi
