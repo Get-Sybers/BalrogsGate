@@ -8,6 +8,9 @@
 # Reads each go.mod, .golangci.yml and the golangci-lint pin in
 # .pre-commit-config.yaml; the two configuration files sit under .github/ or at
 # the root (.github/ wins).
+#
+# This file takes no permission away at the top: `fuzz-issues` holds what the
+# caller grants, `issues: write` or nothing. Every other job names its own.
 name: Reusable | Go
 
 on:
@@ -47,9 +50,6 @@ on:
         description: Accept exported Get names, for a module that mirrors a foreign API
         type: boolean
         default: false
-
-permissions:
-  contents: none
 
 defaults:
   run:
@@ -503,8 +503,10 @@ jobs:
 
   fuzz:
     # Every fuzz test, with inputs nobody thought of: briefly for a change and
-    # longer on a schedule. `test` runs their seeds alone. What a run learns is
-    # kept for the next one. No name of its own, as for `lint`.
+    # longer on a schedule. What a run learns is kept for the next one. An input
+    # that breaks a test turns nothing red: `fuzz-issues` logs it as an issue.
+    # Once it is committed below testdata/fuzz/, `test` runs it, and there it
+    # counts. No name of its own, as for `lint`.
     needs:
       - modules
       - lint
@@ -513,6 +515,8 @@ jobs:
     timeout-minutes: 180
     permissions:
       contents: read
+    outputs:
+      findings: ${{ steps.fuzz.outputs.findings }}
     strategy:
       fail-fast: false
       matrix:
@@ -546,13 +550,80 @@ jobs:
           restore-keys: |
             fuzz-${{ matrix.module }}-
       - name: Every fuzz test, for a while
+        id: fuzz
         env:
           SECONDS_EACH: ${{ github.event_name == 'schedule' && inputs.fuzz-seconds-scheduled || inputs.fuzz-seconds }}
+          JOB: ${{ strategy.job-index }}
         run: |
           set -euo pipefail
           status=0
           count=0
           log="$(mktemp)"
+          findings="$RUNNER_TEMP/fuzz-findings"
+          mkdir -p "$findings"
+
+          # What somebody needs to repair a finding, as the text of an issue. All that comes from
+          # the run stands indented, which Markdown takes for code whatever is in it.
+          code() { tr -d '\000-\010\013-\037' | { head -c "$1"; cat > /dev/null; } | sed 's/^/    /'; echo; }
+          describe() {
+            local package="$1" folder="$2" name="$3" entry input place kind advice repeated=""
+            entry="$(sed -nE 's|^ *Failing input written to testdata/fuzz/[^/]+/([A-Za-z0-9_.-]+)$|\1|p; s|^failure while testing seed corpus entry: [^/]+/([A-Za-z0-9_.#-]+)$|\1|p' "$log" | sed -n 1p)"
+            input="testdata/fuzz/$name/$entry"
+            # Go says of a fatal error only that the process ended. The input alone, run again, says why.
+            if [[ -n "$entry" ]] && ! grep -q 'panic: ' "$log"; then
+              if timeout 120 go test -run="^$name\$/^$entry\$" "$package" > "$log.again" 2>&1; then
+                repeated="Run again by itself, the input passed: what it breaks depends on time, on memory or on what ran before."
+              elif grep -qE '(panic|fatal error): ' "$log.again"; then
+                cat "$log.again" >> "$log"
+              fi
+            fi
+            # The first function of this module in the trace of a panic; without one, the line of the test that objects.
+            place="$(awk -v root="$PWD/" '
+              { sub(/^[ \t]+/, "") }
+              found == "" && called != "" && index($0, root) == 1 && $0 !~ /_test\.go:/ { file = substr($0, length(root) + 1); sub(/ \+0x.*$/, "", file); found = called " (" file ")" }
+              { called = ""; if ($0 ~ /^[^ ]+\(.*\)$/) { called = $0; sub(/\([^()]*\)$/, "", called) } }
+              END { print found }' "$log")"
+            [[ -n "$place" ]] || place="$(grep -oE '[A-Za-z0-9_]+_test\.go:[0-9]+' "$log" | sed -n 1p || true)"
+            kind="$(grep -oE '(panic|fatal error): .*' "$log" | sed -n 1p || true)"
+            case "$kind" in
+              *'out of range'*) advice="A number is used as an index, a length or a size and was not held against what is there. Check it before it is used, and return the function's error for such an input." ;;
+              *'nil pointer'* | *'nil map'*) advice="Something is missing for this input and is used all the same. Check for it where it is read." ;;
+              *'out of memory'* | *'cannot allocate'*) advice="A size is taken from the input and allocated as it is. Limit it to what the input can really hold." ;;
+              *'stack overflow'*) advice="The code calls itself as deep as the input says. Limit the depth, and return an error beyond it." ;;
+              *'divide by zero'*) advice="A number from the input is used to divide. Return an error when it is 0." ;;
+              '') advice="The test says what has to hold for every input, and for this one it does not. The output names the claim. Decide whether the code or the claim is wrong, and repair that one." ;;
+              *) advice="No input may end the program. Find out what this one makes the code do, and return an error in its place." ;;
+            esac
+            {
+              echo "The fuzz test \`$name\` in \`$package\` breaks on an input that a run of the CI found."
+              echo
+              echo "## Recommended fix"
+              echo
+              [[ -z "$place" ]] || { echo "Look at \`${place//\`/}\` first."; echo; }
+              echo "$advice${repeated:+ $repeated}"
+              echo
+              echo "Commit the input below together with the repair: from then on, \`go test\` runs it every time."
+              echo
+              echo "## What happened"
+              echo
+              sed -E '/^fuzz: (elapsed|minimizing)/d' "$log" | code 6000
+              echo "## The input"
+              echo
+              if [[ -n "$entry" && -f "$folder/$input" ]]; then
+                echo "Save it as \`$input\` in the folder of the package, and run \`go test -run='^$name\$/^$entry\$' $package\`. The artifact \`fuzz-$JOB\` of the run holds the file."
+                echo
+                code 4000 < "$folder/$input"
+              elif [[ -n "$entry" ]]; then
+                echo "It is one that the test itself adds: run \`go test -run='^$name\$/^$entry\$' $package\`."
+              else
+                echo "Go named none. Run the test again: \`go test -run='^\$' -fuzz='^$name\$' $package\`."
+              fi
+            } > "$findings/$JOB-$count.md"
+            jq -n --arg title "Fuzzing: $name in $package breaks" --arg place "${place%% (*}" --rawfile body "$findings/$JOB-$count.md" \
+              '{title: $title, place: $place, body: $body}' > "$findings/$JOB-$count.json"
+            echo "findings=true" >> "$GITHUB_OUTPUT"
+          }
+
           # Read first: a module that Go cannot read is no module without fuzz tests.
           module="$(go list -m)"
           packages="$(go list -f '{{.ImportPath}} {{.Dir}}' ./...)"
@@ -567,17 +638,24 @@ jobs:
             for name in $(grep '^Fuzz' <<< "$listed" || true); do
               count=$((count + 1))
               echo "== $package $name, for $SECONDS_EACH seconds"
-              if go test -run='^$' -fuzz="^$name\$" -fuzztime="${SECONDS_EACH}s" -fuzzminimizetime=10s "$package" 2>&1 | tee "$log"; then
+              # By default Go shortens each input it likes for up to a minute, which eats a short run. A hundred tries do.
+              if go test -run='^$' -fuzz="^$name\$" -fuzztime="${SECONDS_EACH}s" -fuzzminimizetime=100x "$package" 2>&1 | tee "$log"; then
                 result="holds"
               elif ! grep -q 'Failing input written to' "$log" && grep -q 'context deadline exceeded' "$log" && ! grep -qE 'panic:|fatal error:' "$log"; then
                 # The time ran out while an input was still running: that is the end of the run and no finding.
                 result="holds"
               else
                 result="**broken**"
-                status=1
-                echo "::error title=Fuzzing::$name in $package breaks on an input that the run found. Repair it, and commit the file below testdata/fuzz: from then on, 'go test' runs it every time."
+                echo "::warning title=Fuzzing::$name in $package breaks on an input that the run found. The job fuzz-issues logs it as an issue, with a recommended fix."
+                describe "$package" "$folder" "$name"
               fi
-              echo "| \`$name\` | \`$package\` | $(sed -nE 's/^fuzz: elapsed: .* execs: ([0-9]+) .*$/\1/p' "$log" | tail -n 1) | $result |" >> "$log.rows"
+              tried="$(sed -nE 's/^fuzz: elapsed: .* execs: ([0-9]+) .*$/\1/p' "$log" | tail -n 1)"
+              if [[ "$result" == holds ]] && ((${tried:-0} < 10)); then
+                # Go ends an input that runs without end together with the run, and says nothing.
+                result="hardly tried"
+                echo "::warning title=Fuzzing::$name in $package tried ${tried:-no} input(s). One of them may run without end, which Go does not report: give the test a limit of its own."
+              fi
+              echo "| \`$name\` | \`$package\` | ${tried:-few} | $result |" >> "$log.rows"
             done
           done <<< "$packages"
           if (( count == 0 && status == 0 )); then
@@ -589,15 +667,20 @@ jobs:
             echo "| --- | --- | --- | --- |"
             [[ ! -f "$log.rows" ]] || cat "$log.rows"
           } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
-          # The inputs that broke something, so that the log alone is enough to repeat it.
-          git ls-files --others --exclude-standard -- ':(glob)**/testdata/fuzz/**' | while read -r file; do
-            echo "== $file"
-            head -c 2000 "$file"
-            echo
+          # The whole text here too: where no issue can be logged, this is where it stands.
+          for text in "$findings"/*.md; do
+            [[ ! -f "$text" ]] || { echo; cat "$text"; } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
           done
           exit "$status"
+      - name: Keep what is to be logged
+        if: steps.fuzz.outputs.findings == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-findings-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/fuzz-findings/*.json
+          retention-days: 7
       - name: Keep the inputs that broke something
-        if: failure()
+        if: steps.fuzz.outputs.findings == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fuzz-${{ strategy.job-index }}
@@ -610,6 +693,70 @@ jobs:
         with:
           path: ${{ steps.corpus.outputs.folder }}
           key: fuzz-${{ matrix.module }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+  fuzz-issues:
+    # One issue for each fuzz test that breaks. This job runs nothing of the
+    # caller's, and declares no permission: it holds what the caller grants the job
+    # that calls this workflow. Without `issues: write`, which a pull request from a
+    # fork never has, it says so and logs nothing.
+    name: Log what fuzzing found
+    needs: fuzz
+    if: ${{ !cancelled() && needs.fuzz.outputs.findings == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Take what the fuzz jobs found
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: fuzz-findings-*
+          path: findings
+          # All in one folder. Without this, one artifact alone gets none and several get one each.
+          merge-multiple: true
+      - name: Log an issue for each, unless it is known
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          LABEL: fuzzing
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          PULL: ${{ github.event.pull_request.number }}
+          REF: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          refused=false
+          source="\`$REF\`"
+          [[ -z "$PULL" ]] || source="pull request #$PULL"
+          open="$(gh issue list --state open --limit 1000 --json number,title || echo '[]')"
+          gh label create "$LABEL" --force --color D93F0B --description "An input that breaks a fuzz test" > /dev/null 2>&1 || true
+          for file in findings/*.json; do
+            title="$(jq -r .title "$file")"
+            place="$(jq -r '.place | gsub("[^A-Za-z0-9_./*()\\[\\]:-]"; "")' "$file")"
+            mark="<!-- fuzzing found: ${place:-no place} -->"
+            { jq -r .body "$file"; printf '\nFound by [this run](%s) for %s.\n\n%s\n' "$RUN" "$source" "$mark"; } > body.md
+            number="$(jq -r --arg title "$title" '[.[] | select(.title == $title)][0].number // empty' <<< "$open")"
+            if [[ -z "$number" ]]; then
+              if address="$(gh issue create --title "$title" --label "$LABEL" --body-file body.md || gh issue create --title "$title" --body-file body.md)"; then
+                echo "Logged: $title: $address" | tee -a "$GITHUB_STEP_SUMMARY"
+              else
+                refused=true
+              fi
+              continue
+            fi
+            if ! said="$(gh issue view "$number" --json body,comments --jq '[.body, .comments[].body] | join("\n")')"; then
+              refused=true
+            elif [[ "$said" == *"$mark"* ]]; then
+              echo "Known already: #$number: $title" | tee -a "$GITHUB_STEP_SUMMARY"
+            elif gh issue comment "$number" --body-file body.md; then
+              echo "Another place, added to #$number: $title" | tee -a "$GITHUB_STEP_SUMMARY"
+            else
+              refused=true
+            fi
+          done
+          if [[ "$refused" == true ]]; then
+            echo "::warning title=Fuzzing::What fuzzing found could not be logged as an issue. The job that calls this workflow has to grant 'issues: write', and a pull request from a fork never has it. The summary of the fuzz job holds the whole text."
+          fi
 
   vuln:
     # govulncheck. No name of its own, as for `lint`.
