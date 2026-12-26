@@ -463,6 +463,10 @@ line, such as the Go file that holds a `Version` constant: the job fails when
 one does not, whichever of the two was raised alone. `changelog` names
 another file than `CHANGELOG.md`.
 
+With a `go.mod` at the root, the version also has to be one that Go can find:
+from 2.0.0 on, the module's path ends in the major version, such as `/v2`. The
+job stops there, because a released version cannot be changed afterwards.
+
 The job declares no permission of its own, so it holds what the caller
 grants. With `contents: write` it releases, and only from the default branch:
 a run for another ref fails. With `publish: false` and `contents: read` it

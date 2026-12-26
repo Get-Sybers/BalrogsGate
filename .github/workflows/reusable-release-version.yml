@@ -83,6 +83,18 @@ jobs:
             fi
           done <<< "$NAMES"
           (( status == 0 )) || exit 1
+          # A released version stays as it is, so one that Go cannot find is stopped here.
+          if [[ -f go.mod ]]; then
+            module="$(awk '$1 == "module" { gsub(/"/, "", $2); print $2; exit }' go.mod)"
+            major=$(( 10#${version%%.*} ))
+            named=1
+            if [[ "$module" =~ /v([2-9]|[1-9][0-9]+)$ ]]; then named="${BASH_REMATCH[1]}"; fi
+            if (( (major < 2 ? 1 : major) != named )); then
+              echo "::error::Go would not find version $version of the module: its path in go.mod ends in the major version from /v2 on, and in none before."
+              printf 'go.mod names the module %s\n' "$module"
+              exit 1
+            fi
+          fi
           # The section's own text: everything up to the next section.
           awk -v head="## [$version] - " '
             index($0, "## [") == 1 { on = index($0, head) == 1; next }

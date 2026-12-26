@@ -147,6 +147,15 @@ fail!("structure: empty files are not copies of each other: #{out}") unless ok
 # The Go standard writes a module path in lower case, whatever the repository's name on GitHub.
 ok, out = run_go_step(structure, GOOD.merge("go.mod" => MOD.sub("Owner/Repo", "owner/repo")))
 fail!("structure: a module path in lower case was rejected: #{out}") unless ok
+# From the second major version on, Go wants that version at the end of the path, and never /v0, /v1 or a leading zero.
+["Owner/Repo/v2", "Owner/Repo/v3", "Owner/Repo/v12", "owner/repo/v2"].each do |path|
+  ok, out = run_go_step(structure, GOOD.merge("go.mod" => MOD.sub("Owner/Repo", path)))
+  fail!("structure: the module path #{path} was rejected: #{out}") unless ok
+end
+["Owner/Repo/v1", "Owner/Repo/v0", "Owner/Repo/v02", "Owner/Repo/v2/v3", "Owner/Repo/version2", "Owner/Other/v2"].each do |path|
+  ok, out = run_go_step(structure, GOOD.merge("go.mod" => MOD.sub("Owner/Repo", path)))
+  fail!("structure: the module path #{path} was accepted") if ok || !out.include?("it has to be github.com/Owner/Repo:")
+end
 # Two test cases may well expect the same output, and vendored code is not ours to change.
 ok, out = run_go_step(structure, GOOD.merge("testdata/a.golden" => "same\n", "x/testdata/b.golden" => "same\n", "vendor/y/LICENSE" => "same\n", "third_party/z.txt" => "same\n"))
 fail!("structure: equal test data was taken for a file kept twice: #{out}") unless ok
@@ -159,6 +168,8 @@ ok, out = run_go_step(structure, nested, chdir: "sub")
 fail!("structure: a module in a directory was rejected: #{out}") unless ok
 ok, = run_go_step(structure, nested.merge("sub/go.mod" => MOD), chdir: "sub")
 fail!("structure: a module in a directory must name the directory") if ok
+ok, out = run_go_step(structure, nested.merge("sub/go.mod" => MOD.sub("Repo", "Repo/sub/v2")), chdir: "sub")
+fail!("structure: the second major version of a module in a directory was rejected: #{out}") unless ok
 upper = nested.reject { |path, _| path.start_with?("sub/") }.merge("Sub/go.mod" => MOD.sub("Owner/Repo", "owner/repo/Sub"), "Sub/lib.go" => LIB, "Sub/lib_test.go" => LIB_TEST)
 ok, out = run_go_step(structure, upper, chdir: "Sub")
 fail!("structure: a module in a directory of a lower-case path was rejected: #{out}") unless ok

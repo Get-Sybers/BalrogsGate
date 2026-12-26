@@ -108,6 +108,18 @@ fail!("read: files that carry the version were rejected: #{result[:out]}") unles
 end
 fail!("read: a named file that is not there was accepted") if read.call({ "CHANGELOG.md" => CHANGELOG }, "missing.go")[:ok]
 
+# Go finds a version by the major version at the end of the module's path, and a release cannot be changed.
+major = ->(version, path) { read.call("CHANGELOG.md" => CHANGELOG.sub("1.4.0", version), "go.mod" => "module #{path}\n\ngo 1.22\n") }
+[["1.4.0", "github.com/Owner/Repo"], ["0.4.0", "github.com/Owner/Repo"], ["2.0.0", "github.com/Owner/Repo/v2"],
+ ["12.1.0", "github.com/Owner/Repo/v12"], ["3.0.0", '"github.com/Owner/Repo/v3" // quoted']].each do |version, path|
+  result = major.call(version, path)
+  fail!("read: #{version} of #{path} was rejected: #{result[:out]}") unless result[:ok] && result[:output] == "version=#{version}\n"
+end
+[["2.0.0", "github.com/Owner/Repo"], ["3.0.0", "github.com/Owner/Repo/v2"], ["1.4.0", "github.com/Owner/Repo/v2"], ["0.4.0", "github.com/Owner/Repo/v3"]].each do |version, path|
+  result = major.call(version, path)
+  fail!("read: #{version} of #{path}, which Go would not find, was accepted") if result[:ok] || result[:output] != "" || !result[:out].include?("Go would not find version #{version}")
+end
+
 # Releasing: once, on this run's commit, and never on an answer that is not a clear "not found".
 NOT_FOUND = 'echo "gh: Not Found (HTTP 404)" >&2; exit 1'
 release = ->(env = {}, gh = NOT_FOUND) { run_step("Tag and release the version unless its tag is there", { "VERSION" => "1.4.0", "PUBLISH" => "true" }.merge(env), gh: gh) }
