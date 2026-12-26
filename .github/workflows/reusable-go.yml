@@ -171,31 +171,28 @@ jobs:
             exit 1
           fi
           echo "rev=$rev" >> "$GITHUB_OUTPUT"
-      - name: Take up the golangci-lint of an earlier run
-        id: linter
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/go/bin/golangci-lint
-          key: golangci-lint-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ steps.golangci.outputs.rev }}
-      - name: Install golangci-lint
-        # `go install` verifies the module against the Go checksum database, which
-        # drops a connection now and then: three attempts.
-        if: steps.linter.outputs.cache-hit != 'true'
-        working-directory: .
+      - name: Install golangci-lint from its release
+        # The version is the caller's, so no checksum of it can stand here. GitHub
+        # keeps on record who built an archive: this one has to come from the
+        # project's own release workflow, for the very tag that the caller pins.
+        working-directory: ${{ runner.temp }}
         env:
-          GOTOOLCHAIN: auto
-          # What the linter is made of stays out of the cache of the module's own.
-          GOCACHE: ${{ runner.temp }}/golangci-lint/build
-          GOMODCACHE: ${{ runner.temp }}/golangci-lint/modules
+          GH_TOKEN: ${{ github.token }}
           REV: ${{ steps.golangci.outputs.rev }}
         run: |
+          archive="golangci-lint-${REV#v}-linux-amd64"
+          curl -fsSLO --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/golangci/golangci-lint/releases/download/$REV/$archive.tar.gz"
           for attempt in 1 2 3; do
-            if go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$REV"; then exit 0; fi
+            if gh attestation verify "$archive.tar.gz" --repo golangci/golangci-lint --signer-workflow golangci/golangci-lint/.github/workflows/release.yml --source-ref "refs/tags/$REV"; then break; fi
             echo "Attempt $attempt failed."
-            if ((attempt < 3)); then sleep $((attempt * 15)); fi
+            if ((attempt == 3)); then
+              echo "::error::GitHub has no record that golangci-lint's own release workflow built $archive.tar.gz for $REV. An old release may lack one: pin a newer one."
+              exit 1
+            fi
+            sleep $((attempt * 15))
           done
-          echo "::error::golangci-lint could not be installed in three attempts."
-          exit 1
+          tar xzf "$archive.tar.gz" "$archive/golangci-lint"
+          sudo install "$archive/golangci-lint" /usr/local/bin/golangci-lint
       - name: Structure of the module
         # The Go standard's structural rules, each over this module's own
         # directory: the module path, no replace and no exclude, no unreleased

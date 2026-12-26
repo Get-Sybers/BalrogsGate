@@ -47,13 +47,6 @@ runner = "${{ runner.os }}-${{ runner.arch }}"
   folders = kept.dig("with", "path").lines(chomp: true)
   fail!("reusable-go.yml: #{job} must keep Go's modules and builds") unless (%w[~/go/pkg/mod ~/.cache/go-build] - folders).empty?
 end
-linter_cache = step.call("lint", "Take up the golangci-lint of an earlier run")
-fail!("reusable-go.yml: another pin or another Go must install golangci-lint anew") unless
-  linter_cache.dig("with", "key") == "golangci-lint-#{runner}-${{ steps.go.outputs.go-version }}-${{ steps.golangci.outputs.rev }}" && !linter_cache["with"].key?("restore-keys") &&
-  step.call("lint", "Install golangci-lint")["if"] == "steps.#{linter_cache['id']}.outputs.cache-hit != 'true'"
-fail!("reusable-go.yml: what golangci-lint is made of must stay out of the module's cache") unless
-  %w[GOCACHE GOMODCACHE].all? { |name| step.call("lint", "Install golangci-lint").dig("env", name).to_s.start_with?("${{ runner.temp }}/") }
-
 # The proof that somebody else can fetch and build the module starts from nothing, and so does what is released.
 fail!("reusable-go.yml: fetch must start from nothing") if jobs.dig("fetch", "steps").any?(&is_cache)
 releases = Dir[File.join(ROOT, ".github/workflows/reusable-release*.yml")]
@@ -67,14 +60,19 @@ releases.each do |file|
     end
   end
 end
-{ "lint" => "Install golangci-lint", "vuln" => "Install govulncheck" }.each do |job, name|
-  install = step.call(job, name)
-  fail!("reusable-go.yml: #{name} must allow automatic Go toolchains") unless install.dig("env", "GOTOOLCHAIN") == "auto"
-  fail!("reusable-go.yml: #{name} must use go install") unless install["run"].include?("go install ")
+# A tool that has a release is taken from it and never compiled. What is left is govulncheck, which has none, and the
+# two proofs that a module can be fetched and installed by anybody.
+compiling = Dir[File.join(ROOT, ".github/workflows/*.yml")].sort.flat_map do |file|
+  YAML.safe_load_file(file)["jobs"].values.flat_map { |job| Array(job["steps"]) }.select { |item| item["run"].to_s.match?(/^\s*(?:if |\()*(?:cd \S+ && )?(?:[A-Z]+=\S+ )*go (?:install|run) /) }.map { |item| item["name"] }
 end
+fail!("only a tool without a release is compiled: #{compiling}") unless
+  compiling == ["Fetch the module and build it from outside", "Install govulncheck", "Fetch and install the release as anybody would"]
+vulncheck = step.call("vuln", "Install govulncheck")
+fail!("reusable-go.yml: govulncheck must be the newest, on a Go toolchain of its own choice") unless
+  vulncheck["run"].include?("go install golang.org/x/vuln/cmd/govulncheck@latest") && vulncheck.dig("env", "GOTOOLCHAIN") == "auto"
+pin, linter_install = step.call("lint", "Find the golangci-lint pin"), step.call("lint", "Install golangci-lint")
 fail!("reusable-go.yml: golangci-lint must come from the caller pre-commit pin") unless
-  step.call("lint", "Find the golangci-lint pin")["run"].include?('select(.repo == "https://github.com/golangci/golangci-lint")') && step.call("lint", "Find the golangci-lint pin")["id"] == "golangci" &&
-  step.call("lint", "Install golangci-lint").dig("env", "REV") == "${{ steps.golangci.outputs.rev }}"
+  pin["run"].include?('select(.repo == "https://github.com/golangci/golangci-lint")') && linter_install.dig("env", "REV") == "${{ steps.#{pin['id']}.outputs.rev }}"
 { "gofmt" => "gofmt -l", "go vet" => 'go vet "${flags[@]}" ./...', "go mod tidy" => "go mod tidy -diff",
   "golangci-lint" => 'golangci-lint run "${config[@]}" ./...' }.each do |name, command|
   fail!("reusable-go.yml: lint must run #{command}") unless step.call("lint", name)["run"].include?(command)
@@ -153,6 +151,28 @@ fail!("inputs: well-formed ones were rejected") unless
   values.each do |value|
     ok, out = well.call(name => value)
     fail!("inputs: #{name}=#{value.inspect} was accepted") if ok || !out.include?("::error::")
+  end
+end
+
+# golangci-lint: stand-ins for the download, for GitHub's record and for the installation. Without the record of the
+# project's own workflow and of the pinned tag nothing is unpacked, and a record that cannot be read is asked for again.
+{ 1 => [true, 1], 3 => [true, 3], 4 => [false, 3] }.each do |works_on, (good, tries)|
+  Dir.mktmpdir("linter-") do |bin|
+    { "curl" => "name=\"$(basename \"${@: -1}\" .tar.gz)\"; mkdir \"$name\"; echo linter > \"$name/golangci-lint\"; tar czf \"$name.tar.gz\" \"$name\"; rm -r \"$name\"",
+      "gh" => "echo \"$*\" >> #{bin}/asked; [ \"$(wc -l < #{bin}/asked)\" -ge #{works_on} ]",
+      "sudo" => "[ -s \"$2\" ] && echo \"$*\" >> #{bin}/installed", "sleep" => "" }.each do |name, body|
+      File.write(File.join(bin, name), "#!/usr/bin/env bash\n#{body}\n")
+      File.chmod(0o755, File.join(bin, name))
+    end
+    ok, out = run_go_step(linter_install["run"], {}, env: { "PATH" => "#{bin}:#{ENV.fetch('PATH')}", "REV" => "v2.16.0" }, commit: false)
+    asked = File.readlines(File.join(bin, "asked"), chomp: true)
+    installed = File.exist?(File.join(bin, "installed")) ? File.read(File.join(bin, "installed")) : ""
+    fail!("golangci-lint: a record on attempt #{works_on}: #{ok}, #{asked.size} tries: #{out}") unless ok == good && asked.size == tries
+    fail!("golangci-lint: GitHub must be asked for this archive, this workflow and this tag: #{asked}") unless asked.uniq ==
+      ["attestation verify golangci-lint-2.16.0-linux-amd64.tar.gz --repo golangci/golangci-lint --signer-workflow golangci/golangci-lint/.github/workflows/release.yml --source-ref refs/tags/v2.16.0"]
+    fail!("golangci-lint: installed is what the record is about, and nothing without one: #{installed}") unless
+      installed == (good ? "install golangci-lint-2.16.0-linux-amd64/golangci-lint /usr/local/bin/golangci-lint\n" : "")
+    fail!("golangci-lint: a missing record has to be told: #{out}") unless good || out.include?("::error::")
   end
 end
 
@@ -425,7 +445,7 @@ end
 go_release = load_workflow(".github/workflows/reusable-release-go.yml")
 release_steps = go_release.dig("jobs", "release", "steps")
 ancestry = release_steps.index { |step| step["name"] == "Require the release tag on origin/main" }
-install = release_steps.index { |step| step["name"] == "Install goreleaser" }
+install = release_steps.index { |step| step["name"] == "Install goreleaser (checksum pinned)" }
 build = release_steps.index { |step| step["name"] == "Build the archives" }
 config = release_steps.index { |step| step["name"] == "Validate GoReleaser checksum configuration" }
 verify = release_steps.index { |step| step["name"] == "Verify configured GoReleaser checksums" }
@@ -433,7 +453,8 @@ attest = release_steps.index { |step| step["name"] == "Attest build provenance" 
 upload = release_steps.index { |step| step["name"] == "Upload what was attested" }
 
 fail!("reusable-release-go.yml: tag ancestry must be checked before GoReleaser") unless ancestry && install && build && ancestry < install && ancestry < build
-fail!("reusable-release-go.yml: goreleaser installation must allow automatic Go toolchains") unless release_steps[install].dig("env", "GOTOOLCHAIN") == "auto"
+fail!("reusable-release-go.yml: goreleaser comes from its release and is checked before it is unpacked") unless
+  release_steps[install]["run"].match?(%r{goreleaser/releases/download/v\$GORELEASER_VERSION/.*\$GORELEASER_SHA256 .*sha256sum -c -.*tar xzf}m) && go_release.dig("env", "GORELEASER_SHA256").to_s.match?(/\A[0-9a-f]{64}\z/)
 fail!("reusable-release-go.yml: release commands must use the installed Go toolchain") unless go_release.dig("env", "GOTOOLCHAIN") == "local"
 fail!("reusable-release-go.yml: checksum configuration must be validated before publishing") unless config && build && config < build
 fail!("reusable-release-go.yml: checksum configuration must fix the attested filename and algorithm") unless release_steps[config].dig("run").include?(".checksum.name_template // \"\"") &&
