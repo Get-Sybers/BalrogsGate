@@ -156,6 +156,7 @@ jobs:
     uses: ./.github/workflows/reusable-go.yml
     permissions:
       contents: read
+      issues: write
     with:
       # Every kind of runner a caller may name: the gate's scripts are bash on each.
       platforms: '["ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025", "macos-15"]'

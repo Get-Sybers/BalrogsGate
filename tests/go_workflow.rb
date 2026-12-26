@@ -231,7 +231,7 @@ fail!("generate: a stale artefact was accepted beside other line endings") if ok
 
 # fuzz: every fuzz test of the module, and of no other one in its folders; what breaks one is named, shown and kept.
 fuzz = step.call("fuzz", "Every fuzz test, for a while")
-fail!("reusable-go.yml: fuzzing must be longer on a schedule") unless fuzz["env"] == { "SECONDS_EACH" => "${{ github.event_name == 'schedule' && inputs.fuzz-seconds-scheduled || inputs.fuzz-seconds }}" }
+fail!("reusable-go.yml: fuzzing must be longer on a schedule") unless fuzz["env"] == { "SECONDS_EACH" => "${{ github.event_name == 'schedule' && inputs.fuzz-seconds-scheduled || inputs.fuzz-seconds }}", "JOB" => "${{ strategy.job-index }}" }
 fail!("reusable-go.yml: each fuzz test runs for a change, and 0 turns it off") unless inputs.dig("fuzz-seconds", "default") == 30 && inputs.dig("fuzz-seconds-scheduled", "default") == 300 && jobs.dig("fuzz", "if") == "inputs.fuzz-seconds > 0"
 restore, save = ["Take up what earlier runs learned", "Keep what this run learned"].map { |name| step.call("fuzz", name).fetch("with") }
 fail!("reusable-go.yml: a run must take up what an earlier one kept") unless restore.values_at("path", "key") == save.values_at("path", "key") && save["key"].start_with?(restore["restore-keys"].strip)
@@ -239,12 +239,101 @@ target = ->(name, body) { "package x\n\nimport \"testing\"\n\nfunc #{name}(f *te
 HOLDS = "_ = len(data)".freeze
 BREAKS = "if len(data) > 1 {\n\t\t\tpanic(\"two\")\n\t\t}".freeze
 MODULE = { "go.mod" => "module example.invalid/x\n\ngo 1.21\n", "x.go" => "package x\n" }.freeze
-run_fuzz = ->(files) { Dir.mktmpdir("fuzz-") { |temp| run_go_step(fuzz["run"], MODULE.merge(files), env: { "TMPDIR" => temp, "SECONDS_EACH" => "1", "GOWORK" => "off", "GOFLAGS" => "" }) } }
+# What was found, as the job that logs it gets it. A run without a finding has none.
+FOUND = []
+run_fuzz = lambda do |files|
+  Dir.mktmpdir("fuzz-") do |temp|
+    result = run_go_step(fuzz["run"], MODULE.merge(files), env: { "TMPDIR" => temp, "RUNNER_TEMP" => temp, "GITHUB_OUTPUT" => File.join(temp, "output"), "JOB" => "0", "SECONDS_EACH" => "1", "GOWORK" => "off", "GOFLAGS" => "", "GOMAXPROCS" => "4" })
+    fail!("fuzz: a file without the number of its job would be overwritten by another module's") if Dir[File.join(temp, "fuzz-findings/*")].any? { |file| !File.basename(file).start_with?("0-") }
+    FOUND.replace(Dir[File.join(temp, "fuzz-findings/*.json")].sort.map { |file| JSON.parse(File.read(file)) })
+    said = File.exist?(File.join(temp, "output")) && File.read(File.join(temp, "output")).include?("findings=true")
+    fail!("fuzz: the output has to say whether there is something to log: #{result.last}") unless said == FOUND.any?
+    result
+  end
+end
 ok, out = run_fuzz.call({ "a_test.go" => target.call("FuzzOne", HOLDS), "deep/x.go" => "package x\n", "deep/b_test.go" => target.call("FuzzTwo", HOLDS) })
 fail!("fuzz: tests that hold were refused: #{out}") unless ok && %w[FuzzOne FuzzTwo].all? { |name| out.match?(/\| `#{name}` \| `example.invalid\/x(\/deep)?` \| [1-9][0-9]* \| holds \|/) }
 ok, out = run_fuzz.call({ "a_test.go" => target.call("FuzzOne", BREAKS), "deep/x.go" => "package x\n", "deep/b_test.go" => target.call("FuzzTwo", HOLDS) })
-fail!("fuzz: a test that breaks was accepted: #{out}") if ok
-["::error title=Fuzzing::FuzzOne in example.invalid/x breaks", "| `FuzzOne` | `example.invalid/x` |", "| **broken** |", "== testdata/fuzz/FuzzOne/", "go test fuzz v1", "| `FuzzTwo` | `example.invalid/x/deep` |"].each { |text_| fail!("fuzz: the finding lacks #{text_}: #{out}") unless out.include?(text_) }
+fail!("fuzz: a finding is logged and turns nothing red: #{out}") unless ok && FOUND.size == 1 && FOUND[0]["title"] == "Fuzzing: FuzzOne in example.invalid/x breaks"
+["::warning title=Fuzzing::FuzzOne in example.invalid/x breaks", "| `FuzzOne` | `example.invalid/x` |", "| **broken** |", "| `FuzzTwo` | `example.invalid/x/deep` |"].each { |text_| fail!("fuzz: the finding lacks #{text_}: #{out}") unless out.include?(text_) }
+
+# Each kind of failure is told with its place, the fix it asks for, and an input that repeats it.
+KINDS = { "FuzzIndex" => ["_ = Index(data)", "func Index(b []byte) byte {\n\tif len(b) > 1 {\n\t\treturn b[len(b)+int(b[0])]\n\t}\n\treturn 0\n}", "example.invalid/x.Index", "used as an index", "index out of range"],
+          "FuzzMissing" => ["(&T{}).Set(data)", "type T struct{ m map[string]int }\n\nfunc (t *T) Set(b []byte) {\n\tif len(b) > 1 {\n\t\tt.m[string(b)] = 1\n\t}\n}", "example.invalid/x.(*T).Set", "Something is missing", "nil map"],
+          "FuzzDeep" => ["_ = Deep(data)", "import \"runtime/debug\"\n\n// A small stack is full at once.\nfunc init() { debug.SetMaxStack(1 << 20) }\n\nfunc Deep(b []byte) int {\n\tif len(b) > 1 {\n\t\treturn Deep(b) + 1\n\t}\n\treturn 0\n}", "example.invalid/x.Deep", "Limit the depth", "fatal error: stack overflow"],
+          "FuzzClaim" => ["if len(data) > 1 {\n\t\t\tt.Errorf(\"two are too many\")\n\t\t}", "", "a_test.go:9", "Decide whether the code or the claim is wrong", "two are too many"] }.freeze
+KINDS.each do |name, (body, code, place, advice, reason)|
+  ok, out = run_fuzz.call({ "a_test.go" => target.call(name, body), "y.go" => "package x\n\n#{code}\n" })
+  text_ = FOUND.dig(0, "body").to_s
+  fail!("fuzz: #{name}: #{FOUND}: #{out}") unless ok && FOUND.size == 1 && FOUND[0]["place"] == place
+  recommended = text_[/## Recommended fix\n(.*?)## What happened/m, 1].to_s
+  fail!("fuzz: #{name}: the recommended fix: #{text_}") unless recommended.include?(advice) && recommended.include?("Look at `#{place}")
+  fail!("fuzz: #{name}: what happened is missing: #{text_}") unless text_[/## What happened\n(.*?)## The input/m, 1].to_s.include?(reason)
+  repeat = text_[/run `go test -run='\^#{name}\$\/\^([0-9a-f]+)\$' example\.invalid\/x`/, 1]
+  fail!("fuzz: #{name}: the input is missing: #{text_}") unless repeat && text_.include?("testdata/fuzz/#{name}/#{repeat}") && text_.include?("    go test fuzz v1\n    []byte(")
+  # Only what the run printed can hold anything, and it stands indented: no line of it is Markdown.
+  fail!("fuzz: #{name}: a line of the output is not indented: #{text_}") if text_[/## What happened\n(.*?)## The input/m, 1].lines.any? { |line| !line.start_with?("    ") && line != "\n" }
+end
+# A seed that breaks has no file of its own, and an input that runs without end is no finding for Go.
+ok, out = run_fuzz.call({ "a_test.go" => target.call("FuzzSeed", "if len(data) == 1 {\n\t\t\tt.Errorf(\"one is too few\")\n\t\t}") })
+fail!("fuzz: a seed that breaks: #{FOUND}: #{out}") unless ok && FOUND.dig(0, "body").to_s.include?("run `go test -run='^FuzzSeed$/^seed#0$' example.invalid/x`")
+ok, out = run_fuzz.call({ "a_test.go" => target.call("FuzzLoop", "for len(data) > 0 {\n\t\t}") })
+fail!("fuzz: a test that hardly ran has to be told: #{out}") unless ok && FOUND.empty? && out.include?("One of them may run without end") && out.include?("| hardly tried |")
+
+# The job that logs it runs nothing of the caller's, and holds what the caller grants.
+issues = jobs.fetch("fuzz-issues")
+fail!("reusable-go.yml: the job that logs has no permission of its own, no checkout, and runs only for a finding") if
+  issues.key?("permissions") || issues["steps"].any? { |item| item["uses"].to_s.include?("checkout") } || issues["if"] != "${{ !cancelled() && needs.fuzz.outputs.findings == 'true' }}"
+# A line at the top would hold for this job too, whatever the caller grants, so every other job names its own.
+fail!("reusable-go.yml: a permission at the top would take the caller's grant from the job that logs") if go_workflow.key?("permissions")
+bare = jobs.except("fuzz-issues").reject { |_, job| job["permissions"] == { "contents" => "read" } }.keys
+fail!("reusable-go.yml: #{bare} must name their permission, or they hold all that the caller grants") unless bare.empty?
+logs = issues["steps"].last
+# Two modules write into one folder, so each file carries the number of its job, and where the folder is does not hang on how many there are.
+fail!("reusable-go.yml: what several jobs found has to end up in one folder") unless issues["steps"].first["with"] == { "pattern" => "fuzz-findings-*", "path" => "findings", "merge-multiple" => true } && logs["run"].include?("for file in findings/*.json; do")
+# `known` maps the number of an open issue to its title and its text; `can` says what the token may do.
+log_issues = lambda do |findings, known: {}, can: true, pull: "7"|
+  Dir.mktmpdir("fuzz-issues-") do |dir|
+    bin = File.join(dir, "bin")
+    FileUtils.mkdir_p([bin, File.join(dir, "findings")])
+    findings.each_with_index { |finding, index| File.write(File.join(dir, "findings", "0-#{index}.json"), JSON.generate(finding)) }
+    File.write(File.join(dir, "open.json"), JSON.generate(known.map { |number, (title, _)| { "number" => number, "title" => title } }))
+    known.each { |number, (_, text_)| File.write(File.join(dir, "issue-#{number}"), text_) }
+    File.write(File.join(bin, "gh"), <<~SH, perm: 0o755)
+      #!/usr/bin/env bash
+      case "$1 $2" in
+        "issue list") cat #{dir}/open.json ;;
+        "issue view") cat "#{dir}/issue-$3" ;;
+        "issue create" | "issue comment") #{can ? '' : 'echo "HTTP 403: Resource not accessible by integration" >&2; exit 1'}
+          echo "$*" >> #{dir}/calls; cp body.md "#{dir}/body-$(wc -l < #{dir}/calls)"; echo "https://github.com/Owner/Repo/issues/9" ;;
+      esac
+    SH
+    env = { "PATH" => "#{bin}:#{ENV.fetch('PATH')}", "GITHUB_STEP_SUMMARY" => File::NULL, "GH_REPO" => "Owner/Repo", "LABEL" => "fuzzing", "RUN" => "https://github.com/Owner/Repo/actions/runs/1", "PULL" => pull, "REF" => "main" }
+    out, status = Open3.capture2e(env, "bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", logs["run"], chdir: dir)
+    calls = File.exist?(File.join(dir, "calls")) ? File.readlines(File.join(dir, "calls"), chomp: true) : []
+    [status.success?, out, calls, (1..calls.size).map { |number| File.read(File.join(dir, "body-#{number}")) }]
+  end
+end
+one = { "title" => "Fuzzing: FuzzOne in example.invalid/x breaks", "place" => "example.invalid/x.(*T).Set", "body" => "The text\n" }
+mark = "<!-- fuzzing found: example.invalid/x.(*T).Set -->"
+fail!("issues: the step must be told where the run comes from") unless logs["env"].values_at("PULL", "REF", "RUN") ==
+  ["${{ github.event.pull_request.number }}", "${{ github.ref_name }}", "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"]
+_, _, _, bodies = log_issues.call([one], pull: "")
+fail!("issues: a run for no pull request names its branch: #{bodies}") unless bodies[0].include?("Found by [this run](https://github.com/Owner/Repo/actions/runs/1) for `main`.")
+ok, out, calls, bodies = log_issues.call([one])
+fail!("issues: a new finding: #{calls}: #{out}") unless ok && calls == ["issue create --title #{one['title']} --label fuzzing --body-file body.md"] && bodies[0].start_with?("The text\n") && bodies[0].include?(mark) &&
+  bodies[0].include?("[this run](https://github.com/Owner/Repo/actions/runs/1) for pull request #7")
+ok, out, calls, = log_issues.call([one], known: { 5 => [one["title"], "The text\n#{mark}\n"], 6 => ["Fuzzing: FuzzOther in example.invalid/x breaks", ""] })
+fail!("issues: a finding that is known must add nothing: #{calls}: #{out}") unless ok && calls.empty? && out.include?("Known already: #5")
+ok, out, calls, = log_issues.call([one], known: { 5 => [one["title"], "<!-- fuzzing found: example.invalid/x.Other -->"] })
+fail!("issues: the same test at another place belongs to its issue: #{calls}: #{out}") unless ok && calls == ["issue comment 5 --body-file body.md"]
+ok, out, calls, = log_issues.call([one, one.merge("title" => "Fuzzing: FuzzTwo in example.invalid/x breaks")])
+fail!("issues: each test gets an issue of its own: #{calls}: #{out}") unless ok && calls.size == 2
+ok, out, calls, = log_issues.call([one], can: false)
+fail!("issues: a token that may not write turns nothing red and is told: #{out}") unless ok && calls.empty? && out.include?("has to grant 'issues: write'")
+hostile = one.merge("place" => "x --> <img src=x> `$(touch hacked)`")
+ok, out, _, bodies = log_issues.call([hostile])
+fail!("issues: a place is a name and nothing else: #{bodies}: #{out}") unless ok && bodies[0].lines.last == "<!-- fuzzing found: x--imgsrcx(touchhacked) -->\n"
 ok, out = run_fuzz.call({ "a_test.go" => "package x\n\nimport \"testing\"\n\nfunc TestOne(t *testing.T) {}\n" })
 fail!("fuzz: a module without a fuzz test is told so: #{out}") unless ok && out.include?("::warning title=Fuzzing::The module example.invalid/x has no fuzz test.")
 ok, out = run_fuzz.call({ "a_test.go" => target.call("FuzzOne", "undefined()"), "deep/x.go" => "package x\n", "deep/b_test.go" => target.call("FuzzTwo", HOLDS) })
