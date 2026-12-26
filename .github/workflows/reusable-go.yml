@@ -124,6 +124,8 @@ jobs:
       GOWORK: "off"
     defaults:
       run:
+        # A job's run defaults replace the file's: without this line it is PowerShell on Windows.
+        shell: bash
         working-directory: ${{ matrix.module }}
     steps:
       - name: Checkout
@@ -276,6 +278,8 @@ jobs:
       GOWORK: "off"
     defaults:
       run:
+        # A job's run defaults replace the file's: without this line it is PowerShell on Windows.
+        shell: bash
         working-directory: ${{ matrix.module }}
     steps:
       - name: Checkout
@@ -351,6 +355,8 @@ jobs:
       GOWORK: "off"
     defaults:
       run:
+        # A job's run defaults replace the file's: without this line it is PowerShell on Windows.
+        shell: bash
         working-directory: ${{ matrix.module }}
     steps:
       - name: Checkout

@@ -95,6 +95,15 @@ ORDER.each do |file, edges|
     fail!("#{file}: #{job} must need #{parent}") unless needs(jobs.fetch(job)) == Array(parent)
   end
 end
+# GitHub does not merge the run defaults of a job into the file's: a job that has
+# its own and names no shell runs `bash -e` without pipefail, and PowerShell on Windows.
+Dir[File.join(ROOT, ".github/workflows/*.yml"), File.join(ROOT, "templates/*.yml")].each do |file|
+  YAML.safe_load_file(file).fetch("jobs").each do |name, job|
+    run = job.dig("defaults", "run") or next
+    fail!("#{File.basename(file)}: #{name} has run defaults of its own and must name its shell") unless run["shell"] == "bash"
+  end
+end
+
 # A skipped matrix job is listed under its name as written, so a job that can be skipped has no name expression.
 Dir[File.join(ROOT, ".github/workflows/reusable-*.yml")].each do |file|
   YAML.safe_load_file(file).fetch("jobs").each do |id, job|
