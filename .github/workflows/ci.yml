@@ -3,9 +3,9 @@
 # changes, docs -> lint -> every gate that can be run on something here -> verdict
 # -> all_green. Documentation runs only the docs tier; any workflow change runs
 # everything. `lint-tier` runs the lint tier on this repository, `test` runs the tests through the conform gate, `ansible` the
-# Ansible gate on the stand-in collection under tests/collections/, `go` and
-# `version` the Go gate and the release workflow on the stand-in module under
-# tests/gomodule/, `image` and `image-version` the container gate and the version
+# Ansible gate on the stand-in collection under tests/collections/, `go`,
+# `version` and `release-go` the Go gate and the two release workflows on the
+# stand-in module under tests/gomodule/, `image` and `image-version` the container gate and the version
 # rule on the stand-in images under tests/images/, `shell` the shell gate with
 # this repository's lint, and `links` the link check without its report, so a
 # change to any of them is run here.
@@ -67,7 +67,6 @@ jobs:
       # request against a stand-in for GitHub, while update.yml runs the first
       # job for real; what is left is GitHub's own answers to the second.
       not-run: |
-        .github/workflows/reusable-release-go.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-release.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-rules.yml no job here calls it, so its first whole run is in a caller
 
@@ -182,6 +181,22 @@ jobs:
       go-modules: tests/gomodule
       publish: false
 
+  # The GoReleaser workflow, run without publishing: it builds the archives of the
+  # stand-in module and checks them. With `contents: read` it could not upload
+  # them if it tried; the attestation and the upload are what is left to a caller.
+  release-go:
+    needs:
+      - changes
+      - lint
+      - docs
+    if: needs.changes.outputs.run != 'false'
+    uses: ./.github/workflows/reusable-release-go.yml
+    permissions:
+      contents: read
+    with:
+      directory: tests/gomodule
+      publish: false
+
   # The container gate, run on the two stand-in images.
   image:
     needs:
@@ -258,6 +273,7 @@ jobs:
       - ansible
       - go
       - version
+      - release-go
       - image
       - image-version
       - shell
@@ -268,7 +284,7 @@ jobs:
     with:
       results: ${{ toJSON(needs) }}
       # Only a plan that said `false` lets the planned jobs off.
-      not-needed: ${{ needs.changes.outputs.run == 'false' && 'lint lint-tier test ansible go version image image-version shell links' || '' }}
+      not-needed: ${{ needs.changes.outputs.run == 'false' && 'lint lint-tier test ansible go version release-go image image-version shell links' || '' }}
 
   all_green:
     name: all_green

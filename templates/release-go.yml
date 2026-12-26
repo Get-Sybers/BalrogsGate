@@ -1,6 +1,6 @@
 ---
 # Release a Go module: publish a GitHub release (tag vX.Y.Z) and goreleaser
-# builds the archives from .goreleaser.yaml, uploads them and attests them.
+# builds the archives from .goreleaser.yaml. They are attested, then uploaded.
 name: Release
 
 on:

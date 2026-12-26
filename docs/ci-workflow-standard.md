@@ -28,7 +28,7 @@ template is named after the workflow file it becomes.
 | Verdict | `reusable-all-green.yml` | Hold every job to what the plan asked of it; the caller's `all_green` passes the result on | All `ci-*.yml` |
 | Beside | `reusable-tested.yml` | Name each changed file that no CI job runs; fails on one and blocks nothing | BalrogsGate's own `ci.yml`; a caller [adds the job](caller-implementation.md#naming-what-ci-cannot-run) |
 | Release | `reusable-release.yml` | lint -> test -> build once -> `staging` -> `production` | `release.yml` |
-| Release | `reusable-release-go.yml` | tag ancestry check -> goreleaser -> verified-checksum build-provenance attestation | `release-go.yml` |
+| Release | `reusable-release-go.yml` | tag ancestry check -> goreleaser builds, without a token -> checksums verified -> build-provenance attestation -> upload of what was attested; with `publish` off, every archive built and checked and nothing published | `release-go.yml` |
 | Release | `reusable-release-image.yml` | a container image or an LXC template: refuse what may not be released -> ask the owner, whom nobody can stand in for -> build and push a candidate -> scan its digest -> give that digest its version, a signature, a provenance attestation and a Git tag | `release-image.yml`, `release-template.yml` |
 | Release | `reusable-release-version.yml` | Read the newest version section of the changelog -> hold the named files to it -> tag and release it on the default branch unless its tag is there | A [`release` job](caller-implementation.md#releasing-the-version-the-changelog-names) in `ci.yml` |
 | Schedule | `reusable-links.yml` | Nightly external links into one report issue | `links.yml` |
@@ -237,8 +237,12 @@ code, moving design notes into `docs/`, or splitting the file.
   alike.
 - The Go release workflow verifies the tag is reachable from `origin/main`
   before running GoReleaser and requires an explicitly configured SHA-256
-  `checksums.txt` manifest (enabled and unsplit) before publishing and using it
-  for build-provenance attestation. Prek is installed
+  `checksums.txt` manifest (enabled and unsplit). GoReleaser builds without a
+  token and publishes nothing; the workflow attests the files that the manifest
+  names and uploads them only then, so nothing is on a release without its
+  attestation. With `publish` off it needs
+  `contents: read` alone, so a pull request can prove the archives before the
+  merge. Prek is installed
   from PyPI with hash-locked wheels for its supported platforms; source
   distributions are not accepted.
 - A job that can be skipped carries no name expression. GitHub lists a skipped
@@ -345,7 +349,7 @@ the pull request that makes it:
 | --- | --- | --- |
 | `test` | the conform gate, `make test` | the tests |
 | `ansible` | the Ansible gate with every part of it | the stand-in collection under `tests/collections/`; ansible-lint covers the whole repository |
-| `go`, `version` | the Go gate; the version release without publishing | the stand-in module under `tests/gomodule/` |
+| `go`, `version`, `release-go` | the Go gate; the version release and the GoReleaser release, both without publishing | the stand-in module under `tests/gomodule/` |
 | `image`, `image-version` | the container gate; the version rule | the stand-in images under `tests/images/` |
 
 Run the checks locally with `make lint` (Go and shellcheck) and `make test`

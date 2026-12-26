@@ -49,17 +49,15 @@ runner = "${{ runner.os }}-${{ runner.arch }}"
 end
 linter_cache = step.call("lint", "Take up the golangci-lint of an earlier run")
 fail!("reusable-go.yml: another pin or another Go must install golangci-lint anew") unless
-  linter_cache.dig("with", "key").end_with?("-${{ steps.go.outputs.go-version }}-${{ hashFiles('.github/.pre-commit-config.yaml', '.pre-commit-config.yaml') }}") &&
+  linter_cache.dig("with", "key") == "golangci-lint-#{runner}-${{ steps.go.outputs.go-version }}-${{ steps.golangci.outputs.rev }}" && !linter_cache["with"].key?("restore-keys") &&
   step.call("lint", "Install golangci-lint")["if"] == "steps.#{linter_cache['id']}.outputs.cache-hit != 'true'"
 fail!("reusable-go.yml: what golangci-lint is made of must stay out of the module's cache") unless
   %w[GOCACHE GOMODCACHE].all? { |name| step.call("lint", "Install golangci-lint").dig("env", name).to_s.start_with?("${{ runner.temp }}/") }
 
 # The proof that somebody else can fetch and build the module starts from nothing, and so does what is released.
-# As in tests/retries.rb, a workflow that no job of ci.yml runs is held to it once one does.
 fail!("reusable-go.yml: fetch must start from nothing") if jobs.dig("fetch", "steps").any?(&is_cache)
-not_run = load_workflow(".github/workflows/ci.yml").dig("jobs", "changes", "with", "not-run").lines.map { |line| File.basename(line.split.first) }
-releases = Dir[File.join(ROOT, ".github/workflows/reusable-release*.yml")].reject { |file| not_run.include?(File.basename(file)) }
-fail!("only #{releases.size} release workflows were found") if releases.size < 2
+releases = Dir[File.join(ROOT, ".github/workflows/reusable-release*.yml")]
+fail!("only #{releases.size} release workflows were found") if releases.size < 4
 releases.each do |file|
   YAML.safe_load_file(file)["jobs"].each do |job, body|
     Array(body["steps"]).each do |item|
@@ -75,7 +73,8 @@ end
   fail!("reusable-go.yml: #{name} must use go install") unless install["run"].include?("go install ")
 end
 fail!("reusable-go.yml: golangci-lint must come from the caller pre-commit pin") unless
-  step.call("lint", "Install golangci-lint")["run"].include?('select(.repo == "https://github.com/golangci/golangci-lint")')
+  step.call("lint", "Find the golangci-lint pin")["run"].include?('select(.repo == "https://github.com/golangci/golangci-lint")') && step.call("lint", "Find the golangci-lint pin")["id"] == "golangci" &&
+  step.call("lint", "Install golangci-lint").dig("env", "REV") == "${{ steps.golangci.outputs.rev }}"
 { "gofmt" => "gofmt -l", "go vet" => 'go vet "${flags[@]}" ./...', "go mod tidy" => "go mod tidy -diff",
   "golangci-lint" => 'golangci-lint run "${config[@]}" ./...' }.each do |name, command|
   fail!("reusable-go.yml: lint must run #{command}") unless step.call("lint", name)["run"].include?(command)
@@ -427,10 +426,11 @@ go_release = load_workflow(".github/workflows/reusable-release-go.yml")
 release_steps = go_release.dig("jobs", "release", "steps")
 ancestry = release_steps.index { |step| step["name"] == "Require the release tag on origin/main" }
 install = release_steps.index { |step| step["name"] == "Install goreleaser" }
-build = release_steps.index { |step| step["name"] == "Build and upload" }
+build = release_steps.index { |step| step["name"] == "Build the archives" }
 config = release_steps.index { |step| step["name"] == "Validate GoReleaser checksum configuration" }
 verify = release_steps.index { |step| step["name"] == "Verify configured GoReleaser checksums" }
 attest = release_steps.index { |step| step["name"] == "Attest build provenance" }
+upload = release_steps.index { |step| step["name"] == "Upload what was attested" }
 
 fail!("reusable-release-go.yml: tag ancestry must be checked before GoReleaser") unless ancestry && install && build && ancestry < install && ancestry < build
 fail!("reusable-release-go.yml: goreleaser installation must allow automatic Go toolchains") unless release_steps[install].dig("env", "GOTOOLCHAIN") == "auto"
@@ -443,5 +443,35 @@ fail!("reusable-release-go.yml: checksum configuration must fix the attested fil
   release_steps[config].dig("run").include?("checksums.txt") && release_steps[config].dig("run").include?("sha256")
 fail!("reusable-release-go.yml: checksums must be verified before attestation") unless verify && attest && verify < attest
 fail!("reusable-release-go.yml: checksum verification must validate every checksum") unless release_steps[verify].dig("run").include?("sha256sum --check --strict checksums.txt")
+
+# One job, two ways: a release, or every archive built and checked and nothing published. ci.yml runs the second
+# on the stand-in module, so the caller's grant decides what the job may do, and only the upload holds the token.
+fail!("reusable-release-go.yml: the caller's grant must decide what the job may do") if go_release.key?("permissions") || go_release.dig("jobs", "release").key?("permissions")
+release_inputs = (go_release["on"] || go_release[true]).dig("workflow_call", "inputs")
+fail!("reusable-release-go.yml: it must release the module at the root unless told otherwise") unless release_inputs.dig("publish", "default") == true && release_inputs.dig("directory", "default") == "."
+# Whoever forgot a permission is stopped at the attestation, and nothing is on the release yet.
+fail!("reusable-release-go.yml: nothing may be uploaded before it is attested") unless attest && upload && attest < upload && upload == release_steps.size - 1
+only = release_steps.select { |step| step.key?("if") }.to_h { |step| [step["name"], step["if"]] }
+fail!("reusable-release-go.yml: only a release may be held to its tag, attested and uploaded: #{only}") unless
+  only == ["Require the release tag on origin/main", "Attest build provenance", "Upload what was attested"].to_h { |name| [name, "inputs.publish"] }
+fail!("reusable-release-go.yml: only the upload may hold the token") unless release_steps.select { |step| step.to_s.include?("github.token") }.map { |step| step["name"] } == ["Upload what was attested"]
+fail!("templates/release-go.yml: a release needs three permissions") unless
+  load_workflow("templates/release-go.yml").dig("jobs", "release", "permissions") == { "contents" => "write", "id-token" => "write", "attestations" => "write" }
+# What goreleaser and gh are told, by stand-ins that say it: no build publishes, and what checksums.txt names is uploaded, no more.
+told = lambda do |index, tool, files, env|
+  Dir.mktmpdir("release-go-") do |bin|
+    File.write(File.join(bin, tool), "#!/usr/bin/env bash\nprintf '%s|' \"$@\"\n")
+    File.chmod(0o755, File.join(bin, tool))
+    run_go_step(release_steps[index]["run"], files, env: { "PATH" => "#{bin}:#{ENV.fetch('PATH')}" }.merge(env), commit: false)
+  end
+end
+{ "true" => "release|--clean|--skip=publish|", "false" => "release|--clean|--snapshot|" }.each do |publish, words|
+  ok, out = told.call(build, "goreleaser", {}, { "PUBLISH" => publish })
+  fail!("release go: with publish #{publish}: #{out}") unless ok && out == words
+end
+sums = "#{'a' * 64}  greet_1.2.0_linux_amd64.tar.gz\n#{'b' * 64} *greet 1.2.0 windows.zip\n"
+ok, out = told.call(upload, "gh", { "checksums.txt" => sums, "metadata.json" => "{}" }, { "GITHUB_REF_NAME" => "v1.2.0" })
+fail!("release go: the upload has to take what checksums.txt names, and the file itself: #{out}") unless
+  ok && out == "release|upload|v1.2.0|--repo|Owner/Repo|greet_1.2.0_linux_amd64.tar.gz|greet 1.2.0 windows.zip|checksums.txt|"
 
 puts "go workflow: ok"

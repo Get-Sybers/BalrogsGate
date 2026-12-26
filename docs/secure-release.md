@@ -47,8 +47,8 @@ release for fixes.
    approval window. Where supported, add attestations and verify the digest
    before promotion; the starter does not configure attestations.
    The GoReleaser release workflow applies the same ancestry check before
-   building, requires an enabled, unsplit SHA-256 `checksums.txt` configuration
-   before publishing, then verifies that manifest before attesting its subjects.
+   building, requires an enabled, unsplit SHA-256 `checksums.txt` configuration,
+   verifies that manifest, attests its subjects and only then uploads them.
 3. **Stage.** Download that run's artifact and deploy it using the `staging`
    identity. Make smoke tests part of `deploy.sh` and fail the job if they
    fail. Do not rebuild on the deployment runner.

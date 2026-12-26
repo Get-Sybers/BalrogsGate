@@ -1,29 +1,46 @@
 ---
 # Release a Go module on a published GitHub release (handbook template
-# 101-github-go/release.yml). goreleaser builds and uploads the archives from
-# .goreleaser.yaml; the archives and configured checksums then receive a GitHub
-# build-provenance attestation. goreleaser is installed with `go install`, which
-# verifies it against the Go checksum database.
+# 101-github-go/release.yml). goreleaser builds the archives from
+# .goreleaser.yaml and holds no token. They are held to their checksums and
+# receive a GitHub build-provenance attestation, and only then the very files
+# that checksums.txt names are uploaded. goreleaser publishes nothing itself, so
+# a tap or another publisher in .goreleaser.yaml has no effect.
+#
+# goreleaser is installed with `go install`, which verifies it against the Go
+# checksum database. Nothing comes from a cache: what is released is built from
+# its source alone.
+#
+# The job declares no permission of its own, so it holds what its caller grants
+# and no more: the three of templates/release-go.yml to release, or
+# `contents: read` with `publish` off, where every archive is built and checked
+# and nothing leaves the runner.
 name: Reusable | Release (Go)
 
 on:
   workflow_call:
-
-permissions: {}
+    inputs:
+      directory:
+        description: The folder that holds go.mod and .goreleaser.yaml
+        type: string
+        default: "."
+      publish:
+        description: Attest the archives and upload them to the release; off, the run builds and checks them and publishes nothing
+        type: boolean
+        default: true
 
 env:
-  GORELEASER_VERSION: v2.20.4
+  GORELEASER_VERSION: "2.20.7"
   GOTOOLCHAIN: local
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
   release:
     name: goreleaser and attest
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    permissions:
-      contents: write
-      id-token: write
-      attestations: write
     steps:
       - name: Checkout the release tag (full history for the changelog)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,18 +48,26 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Require the release tag on origin/main
+        if: inputs.publish
         run: git merge-base --is-ancestor HEAD refs/remotes/origin/main
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          go-version-file: ${{ inputs.directory }}/go.mod
+          cache: false
       - name: Install goreleaser
-        shell: bash
         env:
           GOTOOLCHAIN: auto
-        run: go install "github.com/goreleaser/goreleaser/v2@$GORELEASER_VERSION"
+        run: |
+          for attempt in 1 2 3; do
+            if go install "github.com/goreleaser/goreleaser/v2@v$GORELEASER_VERSION"; then exit 0; fi
+            echo "Attempt $attempt failed."
+            if ((attempt < 3)); then sleep $((attempt * 15)); fi
+          done
+          echo "::error::goreleaser could not be installed in three attempts."
+          exit 1
       - name: Validate GoReleaser checksum configuration
-        shell: bash
+        working-directory: ${{ inputs.directory }}
         run: |
           checksum_name="$(yq -r '.checksum.name_template // ""' .goreleaser.yaml)"
           checksum_algorithm="$(yq -r '.checksum.algorithm // "sha256"' .goreleaser.yaml)"
@@ -53,14 +78,20 @@ jobs:
             exit 1
           fi
           goreleaser check
-      - name: Build and upload
-        shell: bash
+      - name: Build the archives
+        # Without a release there is no tag on this commit, and goreleaser makes a
+        # version up from the last one.
+        working-directory: ${{ inputs.directory }}
         env:
-          GITHUB_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ inputs.publish }}
         run: |
-          goreleaser release --clean
+          if [[ "$PUBLISH" == true ]]; then
+            goreleaser release --clean --skip=publish
+          else
+            goreleaser release --clean --snapshot
+          fi
       - name: Verify configured GoReleaser checksums
-        shell: bash
+        working-directory: ${{ inputs.directory }}
         run: |
           if [[ ! -s dist/checksums.txt ]]; then
             echo "::error::GoReleaser did not create the configured dist/checksums.txt manifest"
@@ -71,6 +102,15 @@ jobs:
             sha256sum --check --strict checksums.txt
           )
       - name: Attest build provenance
+        if: inputs.publish
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-checksums: dist/checksums.txt
+          subject-checksums: ${{ inputs.directory }}/dist/checksums.txt
+      - name: Upload what was attested
+        if: inputs.publish
+        working-directory: ${{ inputs.directory }}/dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mapfile -t files < <(sed -E 's/^[0-9a-f]{64} [ *]//' checksums.txt)
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" "${files[@]}" checksums.txt

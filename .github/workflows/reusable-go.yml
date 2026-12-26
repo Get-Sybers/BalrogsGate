@@ -159,13 +159,25 @@ jobs:
           key: go-lint-${{ runner.os }}-${{ runner.arch }}-${{ matrix.module }}-${{ steps.go.outputs.go-version }}-${{ hashFiles(format('{0}/go.mod', matrix.module), format('{0}/go.sum', matrix.module)) }}
           restore-keys: |
             go-lint-${{ runner.os }}-${{ runner.arch }}-${{ matrix.module }}-${{ steps.go.outputs.go-version }}-
+      - name: Find the golangci-lint pin in .pre-commit-config.yaml
+        id: golangci
+        working-directory: .
+        run: |
+          config=.pre-commit-config.yaml
+          [[ -f .github/.pre-commit-config.yaml ]] && config=.github/.pre-commit-config.yaml
+          rev="$(yq -r '.repos[] | select(.repo == "https://github.com/golangci/golangci-lint") | .rev' "$config")"
+          if [[ ! "$rev" =~ ^v2\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::.pre-commit-config.yaml must pin golangci-lint to a v2.x.y rev (got '$rev')"
+            exit 1
+          fi
+          echo "rev=$rev" >> "$GITHUB_OUTPUT"
       - name: Take up the golangci-lint of an earlier run
         id: linter
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/go/bin/golangci-lint
-          key: golangci-lint-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('.github/.pre-commit-config.yaml', '.pre-commit-config.yaml') }}
-      - name: Install golangci-lint at the .pre-commit-config.yaml pin
+          key: golangci-lint-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ steps.golangci.outputs.rev }}
+      - name: Install golangci-lint
         # `go install` verifies the module against the Go checksum database, which
         # drops a connection now and then: three attempts.
         if: steps.linter.outputs.cache-hit != 'true'
@@ -175,16 +187,10 @@ jobs:
           # What the linter is made of stays out of the cache of the module's own.
           GOCACHE: ${{ runner.temp }}/golangci-lint/build
           GOMODCACHE: ${{ runner.temp }}/golangci-lint/modules
+          REV: ${{ steps.golangci.outputs.rev }}
         run: |
-          config=.pre-commit-config.yaml
-          [[ -f .github/.pre-commit-config.yaml ]] && config=.github/.pre-commit-config.yaml
-          rev="$(yq -r '.repos[] | select(.repo == "https://github.com/golangci/golangci-lint") | .rev' "$config")"
-          if [[ ! "$rev" =~ ^v2\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::.pre-commit-config.yaml must pin golangci-lint to a v2.x.y rev (got '$rev')"
-            exit 1
-          fi
           for attempt in 1 2 3; do
-            if go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$rev"; then exit 0; fi
+            if go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$REV"; then exit 0; fi
             echo "Attempt $attempt failed."
             if ((attempt < 3)); then sleep $((attempt * 15)); fi
           done

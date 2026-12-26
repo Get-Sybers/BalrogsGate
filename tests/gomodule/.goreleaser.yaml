@@ -1,0 +1,27 @@
+---
+# The archives of the stand-in module. BalrogsGate's own CI builds them and
+# publishes nothing.
+version: 2
+project_name: greet
+builds:
+  - main: ./cmd/gen
+    binary: greet-gen
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    goos:
+      - linux
+      - windows
+    goarch:
+      - amd64
+archives:
+  - formats:
+      - tar.gz
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
