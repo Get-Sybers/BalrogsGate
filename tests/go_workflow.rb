@@ -238,7 +238,7 @@ fail!("reusable-go.yml: a run must take up what an earlier one kept") unless res
 target = ->(name, body) { "package x\n\nimport \"testing\"\n\nfunc #{name}(f *testing.F) {\n\tf.Add([]byte(\"a\"))\n\tf.Fuzz(func(t *testing.T, data []byte) {\n\t\t#{body}\n\t})\n}\n" }
 HOLDS = "_ = len(data)".freeze
 BREAKS = "if len(data) > 1 {\n\t\t\tpanic(\"two\")\n\t\t}".freeze
-MODULE = { "go.mod" => "module example.invalid/x\n\ngo 1.27\n", "x.go" => "package x\n" }.freeze
+MODULE = { "go.mod" => "module example.invalid/x\n\ngo 1.21\n", "x.go" => "package x\n" }.freeze
 run_fuzz = ->(files) { Dir.mktmpdir("fuzz-") { |temp| run_go_step(fuzz["run"], MODULE.merge(files), env: { "TMPDIR" => temp, "SECONDS_EACH" => "1", "GOWORK" => "off", "GOFLAGS" => "" }) } }
 ok, out = run_fuzz.call({ "a_test.go" => target.call("FuzzOne", HOLDS), "deep/x.go" => "package x\n", "deep/b_test.go" => target.call("FuzzTwo", HOLDS) })
 fail!("fuzz: tests that hold were refused: #{out}") unless ok && %w[FuzzOne FuzzTwo].all? { |name| out.match?(/\| `#{name}` \| `example.invalid\/x(\/deep)?` \| [1-9][0-9]* \| holds \|/) }
@@ -249,7 +249,11 @@ ok, out = run_fuzz.call({ "a_test.go" => "package x\n\nimport \"testing\"\n\nfun
 fail!("fuzz: a module without a fuzz test is told so: #{out}") unless ok && out.include?("::warning title=Fuzzing::The module example.invalid/x has no fuzz test.")
 ok, out = run_fuzz.call({ "a_test.go" => target.call("FuzzOne", "undefined()"), "deep/x.go" => "package x\n", "deep/b_test.go" => target.call("FuzzTwo", HOLDS) })
 fail!("fuzz: tests that do not build are no missing tests, and the others still run: #{out}") if ok || !out.include?("::error title=Fuzzing::The tests of example.invalid/x do not build") || out.include?("has no fuzz test") || !out.include?("| `FuzzTwo` |")
-ok, out = run_fuzz.call({ "a_test.go" => target.call("FuzzOne", HOLDS), "other/go.mod" => "module example.invalid/y\n\ngo 1.27\n", "other/y.go" => "package y\n", "other/y_test.go" => target.call("FuzzOther", BREAKS).sub("package x", "package y") })
+{ "a Go that is too old" => { "go.mod" => "module example.invalid/x\n\ngo 9.99\n" }, "a go.mod that is none" => { "go.mod" => "nonsense\n" }, "a package that cannot be read" => { "x.go" => "packag x\n" } }.each do |case_, files|
+  ok, out = run_fuzz.call({ "a_test.go" => target.call("FuzzOne", HOLDS) }.merge(files))
+  fail!("fuzz: #{case_} must fail and never pass for a module without fuzz tests: #{out}") if ok || out.include?("has no fuzz test")
+end
+ok, out = run_fuzz.call({ "a_test.go" => target.call("FuzzOne", HOLDS), "other/go.mod" => "module example.invalid/y\n\ngo 1.21\n", "other/y.go" => "package y\n", "other/y_test.go" => target.call("FuzzOther", BREAKS).sub("package x", "package y") })
 fail!("fuzz: another module in a folder has a job of its own: #{out}") unless ok && !out.include?("FuzzOther")
 
 # fetch: the module as Go's proxy would make it, built from outside the checkout.

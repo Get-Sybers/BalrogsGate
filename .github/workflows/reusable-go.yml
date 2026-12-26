@@ -539,6 +539,9 @@ jobs:
           status=0
           count=0
           log="$(mktemp)"
+          # Read first: a module that Go cannot read is no module without fuzz tests.
+          module="$(go list -m)"
+          packages="$(go list -f '{{.ImportPath}} {{.Dir}}' ./...)"
           while read -r package folder; do
             # Building a test binary takes a while, so only where a fuzz test stands.
             grep -qsE '^func Fuzz[A-Z0-9_]' "$folder"/*_test.go || continue
@@ -562,9 +565,9 @@ jobs:
               fi
               echo "| \`$name\` | \`$package\` | $(sed -nE 's/^fuzz: elapsed: .* execs: ([0-9]+) .*$/\1/p' "$log" | tail -n 1) | $result |" >> "$log.rows"
             done
-          done < <(go list -f '{{.ImportPath}} {{.Dir}}' ./...)
+          done <<< "$packages"
           if (( count == 0 && status == 0 )); then
-            echo "::warning title=Fuzzing::The module $(go list -m) has no fuzz test. What reads a file, a message or an answer from outside needs one."
+            echo "::warning title=Fuzzing::The module $module has no fuzz test. What reads a file, a message or an answer from outside needs one."
             exit 0
           fi
           {
