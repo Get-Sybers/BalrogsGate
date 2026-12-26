@@ -1,0 +1,45 @@
+---
+- name: tool_pins-main | read the list of pins
+  ansible.builtin.set_fact:
+    tool_pins_config: "{{ lookup('ansible.builtin.file', tool_pins_root ~ '/' ~ tool_pins_list) | ansible.builtin.from_yaml }}"
+    tool_pins_behind: []
+
+- name: tool_pins-main | require a key, files and one source for each pin
+  ansible.builtin.assert:
+    that:
+      - item.version is match('^[A-Za-z0-9_]+$')
+      - item.checksum | default('x') is match('^[A-Za-z0-9_]+$')
+      - item.files | default(tool_pins_config.files) | default([]) | length > 0
+      - (item.github is defined) != (item.pypi is defined)
+      - (item.checksum is defined) == (item.asset is defined or item.archive | default(false))
+      - not (item.asset is defined and item.archive | default(false))
+    fail_msg: >-
+      {{ item.version | default('A pin') }} needs the key of its version, its files, and either `github` or `pypi`. With a
+      `checksum` it needs the `asset` that has this checksum, or `archive: true` for the source archive, and without one neither.
+    quiet: true
+  loop: "{{ tool_pins_config.pins }}"
+  loop_control:
+    label: "{{ item.version | default('a pin without a version key') }}"
+
+- name: tool_pins-main | hold each pin against its latest release
+  ansible.builtin.include_tasks: pin.yml
+  loop: "{{ tool_pins_config.pins }}"
+  loop_control:
+    loop_var: tool_pins_pin
+    label: "{{ tool_pins_pin.version }}"
+
+- name: tool_pins-main | report
+  ansible.builtin.debug:
+    msg: >-
+      {{ tool_pins_config.pins | length }} pins held against their latest releases:
+      {{ tool_pins_behind | join('; ') ~ (' raised' if tool_pins_raise | bool else '') if tool_pins_behind else 'none is behind' }}.
+
+- name: tool_pins-main | refuse a pin that is behind
+  ansible.builtin.fail:
+    msg: >-
+      {{ tool_pins_behind | length }} of {{ tool_pins_config.pins | length }} pins behind the latest release:
+      {{ tool_pins_behind | join('; ') }}. To raise them, in a clone:
+      ansible-playbook get_sybers.ci_deployment.tool_pins -e tool_pins_root=$PWD -e tool_pins_raise=true
+  when:
+    - tool_pins_behind | length > 0
+    - not tool_pins_raise | bool

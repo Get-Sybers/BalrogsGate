@@ -245,6 +245,11 @@ code, moving design notes into `docs/`, or splitting the file.
 - Every job declares least-privilege `permissions` and a timeout, and checks
   out with `persist-credentials: false`. Only publishing and deployment jobs
   get write scopes or OIDC.
+- The tools that a runner installs are pinned in BalrogsGate's workflows by
+  version and checksum. `.github/tool-pins.yml` lists where their releases are,
+  and `tools.yml` fails every week that one is behind. The role
+  `get_sybers.ci_deployment.tool_pins` does both the comparison and, in a clone,
+  the raise. Dependabot raises the actions.
 - Linter versions come from the repository's `.pre-commit-config.yaml`; BalrogsGate
   pins only the runner-side tools. Callers keep that file and every other tool
   configuration in `.github/` or at the root (`.github/` wins); see

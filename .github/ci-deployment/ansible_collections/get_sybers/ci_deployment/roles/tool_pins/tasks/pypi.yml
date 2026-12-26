@@ -1,0 +1,46 @@
+---
+# In: tool_pins_pin. Out: tool_pins_latest (version, published, hashes).
+- name: "tool_pins-pypi | ask the package index: {{ tool_pins_pin.pypi }}"
+  ansible.builtin.uri:
+    url: "{{ tool_pins_pypi }}/pypi/{{ tool_pins_pin.pypi }}/json"
+    return_content: true
+  register: tool_pins_answer
+  until: tool_pins_answer is succeeded
+  retries: 3
+  delay: "{{ tool_pins_delay }}"
+  check_mode: false
+
+- name: "tool_pins-pypi | take the highest version that is old enough and runs here: {{ tool_pins_pin.version }}"
+  ansible.builtin.set_fact:
+    tool_pins_found: >-
+      {%- set best = namespace(version='') -%}
+      {%- for version, files in tool_pins_answer.json.releases.items()
+            if version is match('^' ~ tool_pins_number ~ '$') and files and not files[0].yanked
+            and files[0].upload_time_iso_8601 <= tool_pins_ripe_since -%}
+        {%- set fits = namespace(all=true) -%}
+        {%- for operator, bound in files[0].requires_python | default('', true)
+              | ansible.builtin.regex_findall('(>=|<=|<|>)\s*([0-9.]+)') -%}
+          {%- if tool_pins_pin.python is defined and tool_pins_pin.python is not ansible.builtin.version(bound, operator) -%}
+            {%- set fits.all = false -%}
+          {%- endif -%}
+        {%- endfor -%}
+        {%- if fits.all and (not best.version or version is ansible.builtin.version(best.version, '>')) -%}
+          {%- set best.version = version -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {{ best.version }}
+
+- name: "tool_pins-pypi | require a release that counts: {{ tool_pins_pin.version }}"
+  ansible.builtin.assert:
+    that: tool_pins_found | length > 0
+    fail_msg: No release of {{ tool_pins_pin.pypi }} is {{ tool_pins_min_age_days }} days old and runs here.
+    quiet: true
+
+- name: "tool_pins-pypi | read that release: {{ tool_pins_pin.version }}"
+  ansible.builtin.set_fact:
+    tool_pins_latest:
+      version: "{{ tool_pins_found }}"
+      published: "{{ tool_pins_wheels[0].upload_time_iso_8601[:10] }}"
+      hashes: "{{ tool_pins_wheels | sort(attribute='filename') | map(attribute='digests.sha256') | list }}"
+  vars:
+    tool_pins_wheels: "{{ tool_pins_answer.json.releases[tool_pins_found] | selectattr('packagetype', 'equalto', 'bdist_wheel') | list }}"

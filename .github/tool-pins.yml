@@ -1,0 +1,61 @@
+---
+# The tools that the reusable workflows pin, and where their releases are.
+# tools.yml holds them against the latest releases every week, with the role
+# get_sybers.ci_deployment.tool_pins, whose README describes the keys.
+files:
+  - .github/workflows/*.yml
+pins:
+  - version: SHELLCHECK_VERSION
+    checksum: SHELLCHECK_SHA256
+    github: koalaman/shellcheck
+    asset: shellcheck-v{version}.linux.x86_64.tar.gz
+  - version: SHFMT_VERSION
+    checksum: SHFMT_SHA256
+    github: mvdan/sh
+    asset: shfmt_v{version}_linux_amd64
+  - version: BATS_VERSION
+    checksum: BATS_SHA256
+    github: bats-core/bats-core
+    archive: true
+  - version: BATS_SUPPORT_VERSION
+    checksum: BATS_SUPPORT_SHA256
+    github: bats-core/bats-support
+    archive: true
+  - version: BATS_ASSERT_VERSION
+    checksum: BATS_ASSERT_SHA256
+    github: bats-core/bats-assert
+    archive: true
+  - version: GITLEAKS_VERSION
+    checksum: GITLEAKS_SHA256
+    github: gitleaks/gitleaks
+    asset: gitleaks_{version}_linux_x64.tar.gz
+  - version: SCC_VERSION
+    github: boyter/scc
+  - version: TYPOS_VERSION
+    checksum: TYPOS_SHA256
+    github: crate-ci/typos
+    asset: typos-v{version}-x86_64-unknown-linux-musl.tar.gz
+  - version: LYCHEE_VERSION
+    checksum: LYCHEE_SHA256
+    github: lycheeverse/lychee
+    tag: lychee-v{version}
+    asset: lychee-x86_64-unknown-linux-gnu.tar.gz
+  - version: HADOLINT_VERSION
+    checksum: HADOLINT_SHA256
+    github: hadolint/hadolint
+    asset: hadolint-linux-x86_64
+  - version: TRIVY_VERSION
+    checksum: TRIVY_SHA256
+    github: aquasecurity/trivy
+    asset: trivy_{version}_Linux-64bit.tar.gz
+  - version: ORAS_VERSION
+    checksum: ORAS_SHA256
+    github: oras-project/oras
+    asset: oras_{version}_linux_amd64.tar.gz
+  - version: PREK_VERSION
+    pypi: prek
+    requirement: prek==$PREK_VERSION
+  # The bake of a template runs on Python 3.13.
+  - version: ANSIBLE_CORE_VERSION
+    pypi: ansible-core
+    python: "3.13"

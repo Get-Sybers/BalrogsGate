@@ -186,6 +186,9 @@ raise "the first step of a staged release must be its guard, before any checkout
 end
 
 work = File.join(ROOT, ".ansible-integration-#{SecureRandom.hex(6)}")
+# Ansible opens a socket in its temporary folder, and the path of a socket may have 107 characters.
+short = Dir.mktmpdir("ci-")
+at_exit { FileUtils.rm_rf(short) }
 Dir.mkdir(work, 0o700)
 begin
   candidate = File.join(work, "candidate")
@@ -194,7 +197,7 @@ begin
   git(candidate, "config", "user.name", "CI test")
   git(candidate, "config", "user.email", "ci-test@example.invalid")
   # Pull the controller and a role through a git manifest, as CI does from GitHub.
-  galaxy_env = { "ANSIBLE_HOME" => File.join(work, "ansible"), "TMPDIR" => work }
+  galaxy_env = { "ANSIBLE_HOME" => File.join(work, "ansible"), "TMPDIR" => short }
   hub = File.join(work, "hub")
   FileUtils.mkdir_p(File.join(hub, ".github/ci-deployment"))
   FileUtils.cp_r(File.join(ROOT, ".github/ci-deployment/ansible_collections"), File.join(hub, ".github/ci-deployment"))
@@ -229,7 +232,7 @@ begin
   common = { "ANSIBLE_COLLECTIONS_PATH" => File.join(installed, "collections"), "ANSIBLE_COLLECTIONS_SCAN_SYS_PATH" => "false",
              "ANSIBLE_ROLES_PATH" => File.join(installed, "roles"),
              "ANSIBLE_HOME" => File.join(work, "ansible"), "ANSIBLE_REMOTE_TEMP" => File.join(work, "remote"),
-             "TMPDIR" => work, "CI_SOURCE" => candidate,
+             "TMPDIR" => short, "CI_SOURCE" => candidate,
              "CI_PLAN_PATHS" => "", "CI_PLAN_NOT_NEEDED" => "", "CI_PLAN_NOT_RUN" => "", "CI_BEFORE" => "", "CI_PR_NUMBER" => "" }
   imports = File.join(work, "imports.yml")
   File.write(imports, <<~YAML)

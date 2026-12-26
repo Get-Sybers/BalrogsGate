@@ -1,0 +1,7 @@
+---
+- name: Hold pinned tools against their latest releases
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  roles:
+    - get_sybers.ci_deployment.tool_pins
