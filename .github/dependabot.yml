@@ -1,0 +1,39 @@
+---
+# Dependabot raises the actions, in this repository's workflows and in the
+# templates it gives out, in one pull request: tests/openssf.rb holds the two
+# scans to the same pins. The same for the Ansible of the planner. Releases are
+# taken seven days after they are made. The tools that the workflows install are
+# no actions: tools.yml watches those.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /templates
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+
+  - package-ecosystem: pip
+    directories:
+      - /.github/ci-deployment/ansible_collections/get_sybers/ci_deployment
+      - /templates/ci-deployment
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      planner:
+        patterns:
+          - "*"
+    ignore:
+      # 2.22 needs Python 3.13, and the planner runs on 3.12.
+      - dependency-name: ansible-core
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor

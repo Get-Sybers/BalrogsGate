@@ -1,0 +1,42 @@
+---
+# In: tool_pins_pin. Out: one more line in tool_pins_behind when a newer release is there.
+- name: "tool_pins-pin | read what is pinned: {{ tool_pins_pin.version }}"
+  ansible.builtin.set_fact:
+    tool_pins_files: "{{ query('ansible.builtin.fileglob', *tool_pins_globs) | sort }}"
+  vars:
+    tool_pins_globs: >-
+      {{ tool_pins_pin.files | default(tool_pins_config.files)
+         | map('ansible.builtin.regex_replace', '^', tool_pins_root ~ '/') | list }}
+
+- name: "tool_pins-pin | find the versions in those files: {{ tool_pins_pin.version }}"
+  ansible.builtin.set_fact:
+    tool_pins_now: "{{ tool_pins_texts | map('ansible.builtin.regex_findall', tool_pins_version_line) | flatten | unique }}"
+    tool_pins_checksums: "{{ tool_pins_texts | map('ansible.builtin.regex_findall', tool_pins_checksum_line) | flatten | unique }}"
+  vars:
+    tool_pins_texts: "{{ query('ansible.builtin.file', *tool_pins_files) if tool_pins_files else [] }}"
+
+- name: "tool_pins-pin | require one version, and one checksum where there is one: {{ tool_pins_pin.version }}"
+  ansible.builtin.assert:
+    that:
+      - tool_pins_now | length == 1
+      - tool_pins_checksums | length == (1 if tool_pins_pin.checksum is defined else 0)
+    fail_msg: >-
+      {{ tool_pins_pin.version }} has to be pinned in one version everywhere, with one checksum, and is pinned as
+      {{ tool_pins_now | join(', ') or 'nothing' }} with {{ tool_pins_checksums | length }} checksum(s).
+    quiet: true
+
+- name: "tool_pins-pin | look for the latest release: {{ tool_pins_pin.version }}"
+  ansible.builtin.include_tasks: "{{ 'github.yml' if tool_pins_pin.github is defined else 'pypi.yml' }}"
+
+- name: "tool_pins-pin | raise {{ tool_pins_pin.version }}"
+  when: tool_pins_latest.version is ansible.builtin.version(tool_pins_now[0], '>')
+  block:
+    - name: "tool_pins-pin | note that a newer release is there: {{ tool_pins_pin.version }}"
+      ansible.builtin.set_fact:
+        tool_pins_behind: >-
+          {{ tool_pins_behind + [tool_pins_pin.version ~ ' ' ~ tool_pins_now[0] ~ ' -> ' ~ tool_pins_latest.version
+                                 ~ ' of ' ~ tool_pins_latest.published] }}
+
+    - name: "tool_pins-pin | write the release into the files: {{ tool_pins_pin.version }}"
+      ansible.builtin.include_tasks: write.yml
+      when: tool_pins_raise | bool

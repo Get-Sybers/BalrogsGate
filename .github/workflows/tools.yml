@@ -1,0 +1,52 @@
+---
+# Once a week: is every tool that the reusable workflows pin at its latest
+# release? .github/tool-pins.yml lists them, and a release counts once it is
+# seven days old.
+#
+# A pin that is behind fails this run. Nothing here can raise it: the pins are in
+# workflows, and no token that this repository holds may change a workflow. The
+# failure names the command that raises all of them in a clone.
+name: Tools
+
+on:
+  schedule:
+    - cron: "40 18 * * 1"
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/tools.yml
+      - .github/tool-pins.yml
+      - .github/ci-deployment/ansible_collections/get_sybers/ci_deployment/playbooks/tool_pins.yml
+      - .github/ci-deployment/ansible_collections/get_sybers/ci_deployment/roles/tool_pins/**
+
+permissions:
+  contents: none
+
+jobs:
+  latest:
+    name: Pinned tools are at their latest release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up the Ansible controller
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install pinned Ansible
+        run: pip install -r .github/ci-deployment/ansible_collections/get_sybers/ci_deployment/requirements.txt
+      - name: Hold the pins against the latest releases
+        env:
+          ANSIBLE_COLLECTIONS_PATH: ${{ github.workspace }}/.github/ci-deployment
+          ANSIBLE_COLLECTIONS_SCAN_SYS_PATH: "false"
+          ANSIBLE_DISPLAY_OK_HOSTS: "false"
+          ANSIBLE_DISPLAY_SKIPPED_HOSTS: "false"
+          CI_GITHUB_TOKEN: ${{ github.token }}
+        run: ansible-playbook -i localhost, get_sybers.ci_deployment.tool_pins

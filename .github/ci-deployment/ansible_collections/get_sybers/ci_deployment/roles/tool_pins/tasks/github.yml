@@ -1,0 +1,61 @@
+---
+# In: tool_pins_pin. Out: tool_pins_latest (version, published, checksum).
+- name: "tool_pins-github | read the releases of {{ tool_pins_pin.github }}"
+  block:
+    - name: "tool_pins-github | ask GitHub: {{ tool_pins_pin.github }}"
+      ansible.builtin.uri:
+        url: "{{ tool_pins_github_api }}/repos/{{ tool_pins_pin.github }}/releases?per_page=60"
+        headers: "{{ tool_pins_headers }}"
+        return_content: true
+      register: tool_pins_answer
+      until: tool_pins_answer is succeeded
+      retries: 3
+      delay: "{{ tool_pins_delay }}"
+      check_mode: false
+      no_log: true
+  rescue:
+    - name: "tool_pins-github | report the failed read without its details: {{ tool_pins_pin.github }}"
+      ansible.builtin.fail:
+        msg: GitHub did not list the releases of {{ tool_pins_pin.github }}, so nothing is known about {{ tool_pins_pin.version }}.
+
+# The highest version and not the youngest: a project may still release for an older line.
+- name: "tool_pins-github | take the highest version that is old enough: {{ tool_pins_pin.version }}"
+  ansible.builtin.set_fact:
+    tool_pins_found: >-
+      {%- set best = namespace(version='') -%}
+      {%- for release in tool_pins_answer.json | rejectattr('draft') | rejectattr('prerelease')
+            | selectattr('published_at', 'le', tool_pins_ripe_since) -%}
+        {%- set version = (release.tag_name | ansible.builtin.regex_findall(tool_pins_tag_form) | first) | default('') -%}
+        {%- if version and (not best.version or version is ansible.builtin.version(best.version, '>')) -%}
+          {%- set best.version = version -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {{ best.version }}
+
+- name: "tool_pins-github | require a release that counts: {{ tool_pins_pin.version }}"
+  ansible.builtin.assert:
+    that: tool_pins_found | length > 0
+    fail_msg: None of the newest 60 releases of {{ tool_pins_pin.github }} is a plain version that is {{ tool_pins_min_age_days }} days old.
+    quiet: true
+
+- name: "tool_pins-github | read that release: {{ tool_pins_pin.version }}"
+  ansible.builtin.set_fact:
+    tool_pins_latest:
+      version: "{{ tool_pins_found }}"
+      tag: "{{ tool_pins_tag }}"
+      published: "{{ tool_pins_release.published_at[:10] }}"
+      checksum: >-
+        {{ (tool_pins_release.assets | default([]) | selectattr('name', 'equalto', tool_pins_pin.asset | default('') | replace('{version}', tool_pins_found))
+            | map(attribute='digest', default='') | first) | default('', true) | string | ansible.builtin.regex_replace('^sha256:', '') }}
+  vars:
+    tool_pins_tag: "{{ tool_pins_pin.tag | default('v{version}') | replace('{version}', tool_pins_found) }}"
+    tool_pins_release: "{{ tool_pins_answer.json | selectattr('tag_name', 'equalto', tool_pins_tag) | first }}"
+
+- name: "tool_pins-github | require the file whose checksum is pinned: {{ tool_pins_pin.version }}"
+  ansible.builtin.assert:
+    that: tool_pins_latest.checksum is match('^[0-9a-f]{64}$')
+    fail_msg: >-
+      Release {{ tool_pins_latest.tag }} of {{ tool_pins_pin.github }} has no file
+      {{ tool_pins_pin.asset | replace('{version}', tool_pins_found) }} with a SHA-256 checksum: look at how the project names its files now.
+    quiet: true
+  when: tool_pins_pin.asset is defined

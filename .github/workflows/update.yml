@@ -2,7 +2,8 @@
 # BalrogsGate's own caller of its update workflow: every week the hook
 # revisions move to the newest release at least 7 days old and the stand-in Go
 # module to the newest Go, in one pull request. A raise never changes a
-# workflow, so the tool versions pinned in those are raised by hand.
+# workflow: tools.yml says every week which tool pinned in one is behind, and
+# Dependabot raises the actions.
 #
 # On a pull request that changes the workflow only its first job runs. Its
 # second needs the environment `update-pins`, which lets in the default branch

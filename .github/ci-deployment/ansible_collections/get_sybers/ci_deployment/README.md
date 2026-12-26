@@ -7,6 +7,8 @@ ancestry and staged release adapter files without deploying anything.
 `get_sybers.ci_deployment.rules` reads the rules GitHub enforces and fails when
 the default branch does not require `all_green`, or when a file under
 `.github/rulesets/` is not the ruleset of its name on GitHub. It changes nothing.
+`get_sybers.ci_deployment.tool_pins` holds the tools a repository pins against
+their latest releases, and raises them when it is told to.
 
 Install from GitHub through a manifest pinned to an immutable BalrogsGate `vX.Y.Z` release tag
 (see `templates/ci-deployment/requirements.yml`):

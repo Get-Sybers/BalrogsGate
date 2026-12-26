@@ -44,11 +44,13 @@ jobs:
         .github/ci-deployment/*
         .github/.pre-commit-config.yaml
         .github/.ansible-lint
+        .github/tool-pins.yml
         ansible.cfg
         Makefile
-      # Nothing runs .gitignore.
+      # Nothing here runs either: Git reads one, and Dependabot the other.
       not-needed: |
         .gitignore
+        .github/dependabot.yml
       # What this repository's own CI cannot run: these reusable workflows are
       # called by none of the jobs here, and tests read them and run single
       # steps, no more. Three kinds of file are not on the list. A template

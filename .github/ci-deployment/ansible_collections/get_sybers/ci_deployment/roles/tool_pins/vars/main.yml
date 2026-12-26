@@ -1,0 +1,16 @@
+---
+# The youngest a release may be, in the form in which GitHub and PyPI write a
+# time, so that the two compare as text.
+tool_pins_ripe_since: >-
+  {{ '%Y-%m-%dT%H:%M:%SZ'
+     | ansible.builtin.strftime((now().timestamp() | int) - (tool_pins_min_age_days | int) * 86400, utc=true) }}
+tool_pins_headers: >-
+  {{ {'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'}
+     | ansible.builtin.combine({'Authorization': 'Bearer ' ~ tool_pins_token} if tool_pins_token else {}) }}
+tool_pins_number: '[0-9]+(?:[.][0-9]+)+'
+# The lines that hold a pin, as in `SHFMT_VERSION: "3.15.0"`, and the form of a release's tag.
+tool_pins_version_line: '(?m)^[ \t]*{{ tool_pins_pin.version }}:[ \t]*"?({{ tool_pins_number }})"?[ \t]*$'
+tool_pins_checksum_line: '(?m)^[ \t]*{{ tool_pins_pin.checksum | default("no checksum") }}:[ \t]*"?(?:sha256:)?([0-9a-f]{64})"?[ \t]*$'
+tool_pins_tag_form: >-
+  ^{{ (tool_pins_pin.tag | default('v{version}')).split('{version}') | map('ansible.builtin.regex_escape')
+      | join('(' ~ tool_pins_number ~ ')') }}$

@@ -1,0 +1,10 @@
+---
+tool_pins_root: "{{ lookup('ansible.builtin.env', 'GITHUB_WORKSPACE') }}"
+tool_pins_list: .github/tool-pins.yml
+tool_pins_min_age_days: 7
+tool_pins_raise: false
+tool_pins_token: "{{ lookup('ansible.builtin.env', 'CI_GITHUB_TOKEN') }}"
+tool_pins_github_api: "{{ lookup('ansible.builtin.env', 'GITHUB_API_URL') | default('https://api.github.com', true) }}"
+tool_pins_github: "{{ lookup('ansible.builtin.env', 'GITHUB_SERVER_URL') | default('https://github.com', true) }}"
+tool_pins_pypi: https://pypi.org
+tool_pins_delay: 5
