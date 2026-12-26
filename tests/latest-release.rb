@@ -1,4 +1,4 @@
-# The lint tier's check of BalrogsGate itself: a caller pins its latest release, and Dependabot looks for the next one.
+# reusable-latest-release.yml: a caller pins BalrogsGate's latest release, and Dependabot looks for the next one.
 # Each step runs as it is written, in a repository of its own, with a stand-in for GitHub's answer.
 require "fileutils"
 require "open3"
@@ -9,12 +9,17 @@ require "yaml"
 ROOT = File.expand_path("..", __dir__)
 def fail!(message) = raise(message)
 
-JOB = YAML.safe_load_file(File.join(ROOT, ".github/workflows/reusable-lint.yml")).dig("jobs", "latest-release")
+LATEST = YAML.safe_load_file(File.join(ROOT, ".github/workflows/reusable-latest-release.yml"))
+JOB = LATEST.dig("jobs", "latest-release")
 STEP = ->(name) { JOB["steps"].find { |step| step["name"] == name }.fetch("run") }
 PINS = STEP.call("Every pin names the latest release")
 DEPENDABOT = STEP.call("Dependabot looks for the next one")
-fail!("the check must be on unless a caller turns it off") unless
-  YAML.safe_load_file(File.join(ROOT, ".github/workflows/reusable-lint.yml"))[true].dig("workflow_call", "inputs", "latest-release", "default") == true
+LINT = YAML.safe_load_file(File.join(ROOT, ".github/workflows/reusable-lint.yml"))
+fail!("the check must be on unless a caller turns it off") unless LINT[true].dig("workflow_call", "inputs", "latest-release", "default") == true
+fail!("the lint tier must call it, and hand on the days") unless LINT.dig("jobs", "latest-release").slice("if", "uses", "with") ==
+  { "if" => "inputs.latest-release", "uses" => "./.github/workflows/reusable-latest-release.yml", "with" => { "grace-days" => "${{ inputs.latest-release-grace-days }}" } }
+days = [LINT.dig(true, "workflow_call", "inputs", "latest-release-grace-days", "default"), LATEST.dig(true, "workflow_call", "inputs", "grace-days", "default")]
+fail!("both must give a new release the same days: #{days}") unless days == [3, 3]
 
 def run_step(script, files, answer: nil, grace: "3")
   Dir.mktmpdir("latest-") do |dir|

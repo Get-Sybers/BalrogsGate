@@ -533,6 +533,19 @@ not ask for a new version.
 
 **One image is released at a time**, by the workflow of the next section.
 
+### A repository with a CI of its own
+
+A repository may call BalrogsGate only to release, or only to raise its pins,
+and keep a CI of its own. The lint tier is then not there to notice an old pin,
+so its CI gets the check as a job, and its `all_green` waits for it:
+
+```yaml
+  balrogsgate:
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-latest-release.yml@vX.Y.Z
+    permissions:
+      contents: read
+```
+
 ### Images and LXC templates
 
 Copy `templates/release-image.yml`, or `templates/release-template.yml` for a
