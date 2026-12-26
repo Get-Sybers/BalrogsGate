@@ -1,22 +1,24 @@
 ---
-# BalrogsGate checking its own rules, with the play as this checkout has it.
-# It starts by hand and when a rule file changes. The nightly start is added
-# once `main` has its ruleset, which is the owner's to apply: until then every
-# night's run would fail for the one reason the first run already gives.
+# BalrogsGate checking its own rules, with the play as this checkout has it:
+# every night, by hand, and when a rule file or this workflow changes.
 name: Rules
 
 on:
+  schedule:
+    - cron: "35 17 * * *"
   workflow_dispatch:
   push:
     branches:
       - main
     paths:
       - .github/rulesets/**
+      - .github/workflows/rules.yml
   pull_request:
     branches:
       - main
     paths:
       - .github/rulesets/**
+      - .github/workflows/rules.yml
 
 permissions:
   contents: none
@@ -25,7 +27,7 @@ jobs:
   rules:
     name: The rules in force are the rules on file
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:

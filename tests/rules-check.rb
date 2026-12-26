@@ -46,7 +46,10 @@ fail!("template: must run nightly, by hand and when a rule file changes") unless
 own = load(".github/workflows/rules.yml")
 fail!("BalrogsGate's own check must use the play as the checkout has it") unless
   own.dig("jobs", "rules", "steps").last.dig("env", "ANSIBLE_COLLECTIONS_PATH") == "${{ github.workspace }}/.github/ci-deployment"
-fail!("BalrogsGate's own check must not start nightly until its ruleset is in force") if (own["on"] || own[true]).key?("schedule")
+starts = own["on"] || own[true]
+fail!("BalrogsGate's own check must run nightly, by hand and when a rule file or the check itself changes") unless
+  starts.key?("schedule") && starts.key?("workflow_dispatch") &&
+  %w[push pull_request].all? { |event| starts.dig(event, "paths") == [".github/rulesets/**", ".github/workflows/rules.yml"] }
 
 # A stand-in for GitHub's REST API: answers from a table, 404 for anything else, and keeps what it was asked.
 def api(routes)

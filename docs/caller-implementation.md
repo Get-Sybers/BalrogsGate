@@ -60,8 +60,16 @@ or import them through the UI.
 
 | Ruleset | Target | Rules |
 | --- | --- | --- |
-| `main` | `~DEFAULT_BRANCH`, no bypass actors | Pull request with 1 code-owner approval; dismiss stale reviews; last push approved; threads resolved; squash only. Required status check **`all_green`** from GitHub Actions (integration 15368), strict. Signed commits, linear history, no deletion, no force-push. |
-| `tags` | `refs/tags/v*` | No update and no deletion. If releases are cut by pushing a tag, also restrict creation to the maintainer. |
+| `protect main` | `~DEFAULT_BRANCH`, nobody is exempt | Every change through a pull request, merged in any of the three ways. Required status check **`all_green`** from GitHub Actions (integration 15368). No deletion, no force-push. |
+| `tags: immutable` | `refs/tags/v*`, `refs/tags/*/v*` | No update and no deletion. If releases are cut by pushing a tag, also restrict creation to the maintainer. |
+
+**Exempt nobody**, the owner neither. An agent or a script that works with the
+owner's login is then held to the same rules.
+
+**No approval is required.** GitHub lets no author approve their own pull request,
+so a sole maintainer could merge nothing. Where other people can write, a branch
+protection rule beside the ruleset (*Settings → Branches*) asks for one approval
+and leaves administrators out.
 
 Nothing applies a ruleset for a repository, so `rules.yml` checks that it was
 done. Every night, and when a rule file changes, it reads the rules GitHub
@@ -709,4 +717,4 @@ of what is in a template is attached to its image.
    - Make staging fail. Expected: production does not run.
    - Try to deploy to production without approval. Expected: it is blocked by
      the configured environment or deployment-target protection.
-8. Then add `all_green` to the `main` ruleset.
+8. Then add `all_green` to the ruleset `protect main`.
