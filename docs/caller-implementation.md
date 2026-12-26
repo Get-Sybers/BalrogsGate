@@ -253,7 +253,7 @@ reads `.lycheeignore` from the working directory only, so with
 | Optional: `.sccignore` | The repository | `reusable-lint.yml` comment budget: files exempted, one per line, each with a comment saying why |
 | Stack files: for Go, each module's `go.mod` and `.golangci.yml` (with golangci-lint pinned in `.pre-commit-config.yaml`); for shell and other stacks, a `Makefile` with `conform` | Handbook stack template | The technology gate |
 | `docker-bake.hcl` and `.hadolint.yaml` | The repository | Container images: the Bake file lists every image, the other file says which hadolint rules the images break on purpose, and why |
-| `.github/workflows/ci.yml` | `templates/ci-<stack>.yml` | Every repository |
+| `.github/workflows/ci.yml` | `templates/ci-<stack>.yml`, or [`templates/private-ci.yml`](#a-private-repository) | Every repository |
 | `.github/workflows/links.yml`, `update.yml` | `templates/` | Recommended for private and public callers |
 | `.github/workflows/rules.yml`, with the rules as `.github/rulesets/main.json` and `tags.json` and the [controller manifest](#ansible-deployment-controller) | `templates/rules.yml`; the rule files from the handbook template | Every repository that requires `all_green` |
 | `.github/workflows/scorecard.yml` | `templates/` | Every public repository: the [OpenSSF practices](ci-workflow-standard.md#openssf-practices) |
@@ -614,6 +614,28 @@ It judges the Dockerfile alone. A change to a file the image only copies does
 not ask for a new version.
 
 **One image is released at a time**, by the workflow of the next section.
+
+### A private repository
+
+GitHub bills each job of a private repository as a full minute at least. The
+lint and docs tiers are ten short jobs, and the plan, the verdict and `all_green`
+are three more: thirteen minutes for about two of work, on every run. So
+`templates/private-ci.yml` calls `reusable-checks.yml`, which runs every check of
+the two tiers in one job. That job and `all_green` come to about three.
+
+- **The checks are the same.** `.github/scripts/one-job.rb` writes that workflow
+  from the tiers, word for word, and a test holds it to them. It takes the inputs
+  of both.
+- **Every check reports**, whichever failed before it. GitHub shows one job for
+  all of them, so what went wrong is in the steps of its log.
+- **No schedule** starts a run, because nobody would have asked for it. Add one
+  where that is wanted.
+- **The gate always runs.** The template has no plan to leave it out. Where the
+  gate is long, call `reusable-changes.yml` and the verdict as the other templates
+  do: the two jobs are worth it there.
+
+A public repository pays nothing for its jobs. It calls the tiers themselves,
+which run side by side and show each result under its own name.
 
 ### A repository with a CI of its own
 

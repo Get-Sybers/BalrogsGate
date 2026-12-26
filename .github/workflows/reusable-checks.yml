@@ -1,0 +1,464 @@
+---
+# Written by .github/scripts/one-job.rb; do not edit. The steps are those of reusable-lint.yml, reusable-docs.yml,
+# reusable-latest-release.yml and reusable-openssf.yml, in one job.
+#
+# GitHub bills each job of a private repository as a full minute at least. The two tiers are ten short jobs, so
+# there they cost ten minutes for two of work. A public repository pays nothing and calls the tiers themselves,
+# which run side by side and show each result by its name.
+name: Reusable | Checks in one job
+
+on:
+  workflow_call:
+    inputs:
+      must-have:
+        description: Space-separated files required in addition to the common set (each may also sit under .github/)
+        type: string
+        default: ""
+      skip-hooks:
+        description: Comma-separated prek hook ids to skip (for hooks a later tier runs; reusable-docs.yml runs markdownlint-cli2)
+        type: string
+        default: no-commit-to-branch,markdownlint-cli2
+      structure:
+        description: Require the common mandatory files and a CHANGELOG [Unreleased] section
+        type: boolean
+        default: true
+      common-hooks:
+        description: Require the hooks that every repository runs in the caller's .pre-commit-config.yaml
+        type: boolean
+        default: true
+      comment-budget:
+        description: Most comment lines a file may hold, as a percentage of its comment and code lines; 0 turns the check off
+        type: number
+        default: 40
+      comment-budget-total:
+        description: Most comment lines the repository may hold, as a percentage of its comment and code lines
+        type: number
+        default: 25
+      comment-budget-min-lines:
+        description: Comment and code lines a file needs before its own share is judged (it always counts towards the total)
+        type: number
+        default: 50
+      latest-release:
+        description: Hold every pin of BalrogsGate to its latest release, and Dependabot to look for the next one
+        type: boolean
+        default: true
+      latest-release-grace-days:
+        description: Days a new BalrogsGate release may be out before a pin behind it fails; until then it is a warning
+        type: number
+        default: 3
+      openssf:
+        description: Hold the repository to a security policy that works and to the OpenSSF scan
+        type: boolean
+        default: true
+      markdown:
+        description: Lint Markdown with the markdownlint-cli2 hook pinned in .pre-commit-config.yaml
+        type: boolean
+        default: true
+      links:
+        description: Check repository-internal links and anchors offline with lychee
+        type: boolean
+        default: true
+      spelling:
+        description: Spell-check documentation with typos (reads _typos.toml, .typos.toml or typos.toml)
+        type: boolean
+        default: true
+
+permissions: {}
+
+env:
+  PREK_VERSION: "0.6.1"
+  GITLEAKS_VERSION: "8.30.1"
+  GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+  SCC_VERSION: "4.1.0"
+  SCC_SHA256: "c7328436d3027f4357d3d7853f7dc3ac2bbcb4ca08f1adad91a27c593884079b"
+  LYCHEE_VERSION: "0.24.2"
+  LYCHEE_SHA256: "1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a"
+  TYPOS_VERSION: "1.53.0"
+  TYPOS_SHA256: "e9f7ad767336661a22b4977e929bdb8fef3d3d1ddb630e0cace651058e762681"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  checks:
+    name: Checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout (full history, for the search for secrets)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Must-have files
+        if: ${{ !cancelled() && inputs.structure }}
+        env:
+          EXTRA: ${{ inputs.must-have }}
+        run: |
+          missing=0
+          read -r -a extra <<< "$EXTRA"
+          # git and editors read these only at the root; GitHub reads these only in .github/.
+          for f in .editorconfig .gitattributes .gitignore LICENSE README.md CHANGELOG.md \
+                   .github/CODEOWNERS .github/dependabot.yml; do
+            if [[ ! -e "$f" ]]; then echo "::error::missing must-have file: $f"; missing=1; fi
+          done
+          # Tool configuration sits under .github/ or at the root.
+          for f in .pre-commit-config.yaml .yamllint .markdownlint-cli2.yaml lychee.toml .gitleaks.toml "${extra[@]}"; do
+            if [[ ! -e "$f" && ! -e ".github/$f" ]]; then echo "::error::missing must-have file: .github/$f (or $f)"; missing=1; fi
+          done
+          # GitHub shows a security policy from the root, .github/ or docs/.
+          if [[ ! -e SECURITY.md && ! -e .github/SECURITY.md && ! -e docs/SECURITY.md ]]; then
+            echo "::error::missing must-have file: SECURITY.md (root, .github/ or docs/)"
+            missing=1
+          fi
+          if [[ -f CHANGELOG.md ]] && ! grep -q '^## \[Unreleased\]' CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no ## [Unreleased] section"
+            missing=1
+          fi
+          exit "$missing"
+      - name: The hooks that every repository runs are there
+        if: ${{ !cancelled() && inputs.common-hooks }}
+        # The tier runs the hooks a caller lists, so one that is left out would
+        # go unnoticed. A hook whose files a repository lacks costs nothing.
+        env:
+          COMMON: >-
+            actionlint check-added-large-files check-case-conflict check-dependabot
+            check-executables-have-shebangs check-github-workflows check-illegal-windows-names
+            check-json check-merge-conflict check-shebang-scripts-are-executable check-symlinks
+            check-toml check-vcs-permalinks destroyed-symlinks detect-private-key
+            editorconfig-checker end-of-file-fixer fix-byte-order-marker gitleaks
+            markdownlint-cli2 mixed-line-ending pinact shellcheck shfmt trailing-whitespace
+            yamllint zizmor
+        run: |
+          config=.pre-commit-config.yaml
+          [[ -f .github/.pre-commit-config.yaml ]] && config=.github/.pre-commit-config.yaml
+          hooks="$(yq -r '.repos[].hooks[].id' "$config")"
+          missing=()
+          for hook in $COMMON; do
+            grep -qxF -- "$hook" <<< "$hooks" || missing+=("$hook")
+          done
+          if (( ${#missing[@]} )); then
+            echo "::error file=$config::Every repository runs these hooks, and they are not here: ${missing[*]}. Copy them from .github/.pre-commit-config.yaml of BalrogsGate."
+            exit 1
+          fi
+      - name: Cache hook environments
+        if: ${{ !cancelled() }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/prek
+          key: prek-${{ runner.os }}-${{ hashFiles('.github/.pre-commit-config.yaml', '.pre-commit-config.yaml') }}
+          restore-keys: |
+            prek-${{ runner.os }}-
+      - name: Install prek
+        if: ${{ !cancelled() }}
+        run: |
+          cat > "$RUNNER_TEMP/prek-requirements.txt" <<EOF
+          prek==$PREK_VERSION \
+            --hash=sha256:489bed0066de395236e1282575572c192807e94753518f0c71adb286792eccf7 \
+            --hash=sha256:4b5b1704fb84e0ad9a0956dd684b91339ed0961f363fe2174868e2e3e35ea80a \
+            --hash=sha256:e03b84d5cff7dfe41a407fe6cdd5be35babc0198e8acc33864a1cc79d4021ff1 \
+            --hash=sha256:b1157f942ed1c4c9625524782797c6b2237746c0bd065b5d29c3cccd26386d7d \
+            --hash=sha256:616db4fe4ba0f2d9e84a8993dde35ea772210e878bf037ee4c7bc4fc447d32bd \
+            --hash=sha256:5d2d51a07ad520594d72c7d18fb1e9fc1edc231a419e6b7935689dbedda42ac6 \
+            --hash=sha256:541135c56c7a8ecae029ac9c77dd8b7f5a547edbe312fc2a68392e05e5fa9086 \
+            --hash=sha256:f181c1edc781684d8cb9a3ca68ff1dcec0792fc17eeefb0aa75d18f8d99ac8ae \
+            --hash=sha256:cd114886ab9324a6b11bf3b8e30404936672aee0667b98cde5b4c6a2bbff9955 \
+            --hash=sha256:0eb3d99b768358cd6deb23103817ba7d5131cea1d81ec3e1c2ff7300014cd681
+          EOF
+          python3 -m pip install --user --require-hashes \
+            -r "$RUNNER_TEMP/prek-requirements.txt"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Every hook over every file
+        if: ${{ !cancelled() }}
+        env:
+          SKIP: ${{ inputs.skip-hooks }}
+        run: |
+          config=.pre-commit-config.yaml
+          [[ -f .github/.pre-commit-config.yaml ]] && config=.github/.pre-commit-config.yaml
+          prek run --config "$config" --all-files --show-diff-on-failure
+      - name: Require the markdownlint-cli2 hook in .pre-commit-config.yaml
+        if: ${{ !cancelled() && inputs.markdown }}
+        run: |
+          config=.pre-commit-config.yaml
+          [[ -f .github/.pre-commit-config.yaml ]] && config=.github/.pre-commit-config.yaml
+          echo "PRE_COMMIT_CONFIG=$config" >> "$GITHUB_ENV"
+          rev="$(yq -r '.repos[] | select(.repo == "https://github.com/DavidAnson/markdownlint-cli2") | .rev' "$config")"
+          if [[ ! "$rev" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::.pre-commit-config.yaml must pin markdownlint-cli2 to a vX.Y.Z rev (got '$rev')"
+            exit 1
+          fi
+      - name: Markdown style
+        if: ${{ !cancelled() && inputs.markdown }}
+        run: prek run --config "$PRE_COMMIT_CONFIG" --all-files --show-diff-on-failure markdownlint-cli2
+      - name: Install lychee (checksum pinned)
+        if: ${{ !cancelled() && inputs.links }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          tarball="lychee-x86_64-unknown-linux-gnu.tar.gz"
+          curl -fsSLO --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/lycheeverse/lychee/releases/download/lychee-v$LYCHEE_VERSION/$tarball"
+          echo "$LYCHEE_SHA256  $tarball" | sha256sum -c -
+          tar xzf "$tarball" "${tarball%.tar.gz}/lychee"
+          sudo install "${tarball%.tar.gz}/lychee" /usr/local/bin/lychee
+      - name: Relative links and anchors
+        if: ${{ !cancelled() && inputs.links }}
+        run: |
+          config=()
+          [[ -f .github/lychee.toml ]] && config=(--config .github/lychee.toml)
+          lychee --offline --include-fragments --no-progress "${config[@]}" .
+      - name: Install typos (checksum pinned)
+        if: ${{ !cancelled() && inputs.spelling }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          tarball="typos-v$TYPOS_VERSION-x86_64-unknown-linux-musl.tar.gz"
+          curl -fsSLO --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/crate-ci/typos/releases/download/v$TYPOS_VERSION/$tarball"
+          echo "$TYPOS_SHA256  $tarball" | sha256sum -c -
+          tar xzf "$tarball" ./typos
+          sudo install typos /usr/local/bin/typos
+      - name: Spelling in documentation
+        if: ${{ !cancelled() && inputs.spelling }}
+        # typos finds _typos.toml, .typos.toml or typos.toml at the root itself;
+        # --force-exclude applies the caller's [files] extend-exclude to these paths.
+        run: |
+          config=()
+          for file in .github/_typos.toml .github/.typos.toml .github/typos.toml; do
+            if [[ -f "$file" ]]; then config=(--config "$file"); break; fi
+          done
+          git ls-files -z -- '*.md' '*.markdown' '*.rst' '*.adoc' \
+            | xargs -0 -r typos --format brief --force-exclude "${config[@]}" --
+      - name: Install gitleaks (checksum pinned)
+        if: ${{ !cancelled() }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSLO --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS_VERSION/$tarball"
+          echo "$GITLEAKS_SHA256  $tarball" | sha256sum -c -
+          tar xzf "$tarball" gitleaks
+          sudo install gitleaks /usr/local/bin/gitleaks
+      - name: Scan every commit
+        if: ${{ !cancelled() }}
+        run: |
+          config=()
+          for file in .github/.gitleaks.toml .gitleaks.toml; do
+            if [[ -f "$file" ]]; then config=(--config "$file"); break; fi
+          done
+          gitleaks git --redact --no-banner --verbose "${config[@]}" .
+      - name: Install scc (checksum pinned)
+        if: ${{ !cancelled() && (inputs.comment-budget > 0) }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          tarball="scc_Linux_x86_64.tar.gz"
+          curl -fsSLO --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/boyter/scc/releases/download/v$SCC_VERSION/$tarball"
+          echo "$SCC_SHA256  $tarball" | sha256sum -c -
+          tar xzf "$tarball" scc
+          sudo install scc /usr/local/bin/scc
+      - name: Count comment and code lines
+        if: ${{ !cancelled() && (inputs.comment-budget > 0) }}
+        # scc honours .gitignore, .ignore and .sccignore; --no-min-gen skips
+        # generated ("do not edit") and minified files.
+        run: scc --by-file --format json --no-cocomo --no-min-gen . > "$RUNNER_TEMP/scc.json"
+      - name: Hold every file and the repository to the budget
+        if: ${{ !cancelled() && (inputs.comment-budget > 0) }}
+        env:
+          FILE_BUDGET: ${{ inputs.comment-budget }}
+          TOTAL_BUDGET: ${{ inputs.comment-budget-total }}
+          MIN_LINES: ${{ inputs.comment-budget-min-lines }}
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/comment-budget.json"
+          # Prose and data formats have no comments to budget; counting them would dilute the total.
+          jq --argjson file_max "$FILE_BUDGET" --argjson min_lines "$MIN_LINES" '
+            def share: if .code + .comment == 0 then 0 else (1000 * .comment / (.code + .comment) | floor) / 10 end;
+            def over($max): 100 * .comment > $max * (.code + .comment);
+            [.[] | .Name as $language
+             | select($language | IN("Markdown", "AsciiDoc", "ReStructuredText", "Org", "Textile", "TeX",
+                                     "Plain Text", "License", "CSV", "JSON", "JSONL", "SVG") | not)
+             | .Files[] | {path: .Location, language: $language, code: .Code, comment: .Comment}
+             | . + {share: share}] as $files
+            | {files: ($files | length),
+               code: ($files | map(.code) | add // 0),
+               comment: ($files | map(.comment) | add // 0),
+               over: ($files | map(select(.code + .comment >= $min_lines and over($file_max))) | sort_by(-.share, .path))}
+            | . + {share: share}' "$RUNNER_TEMP/scc.json" > "$report"
+          # File names come from the change under test: escape them before they reach a workflow command.
+          jq -r --argjson file_max "$FILE_BUDGET" '
+            def property: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A") | gsub(":"; "%3A") | gsub(","; "%2C");
+            def data: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
+            .over[] | "::error file=\(.path | property)::\(.path | data) is \(.share)% comments (\(.comment) comment and \(.code) code lines); the budget is \($file_max)%"
+          ' "$report"
+          over="$(jq '.over | length' "$report")"
+          printf 'Comment budget: %s%% of %s files is comments (budget %s%%); %s file(s) over %s%%\n' \
+            "$(jq -r .share "$report")" "$(jq -r .files "$report")" "$TOTAL_BUDGET" "$over" "$FILE_BUDGET" \
+            | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          status=0
+          (( over == 0 )) || status=1
+          if jq -e --argjson total_max "$TOTAL_BUDGET" '100 * .comment > $total_max * (.code + .comment)' "$report" > /dev/null; then
+            echo "::error::the repository is $(jq -r .share "$report")% comments; the budget is ${TOTAL_BUDGET}%"
+            status=1
+          fi
+          exit "$status"
+      - name: Every pin names the latest release
+        if: ${{ !cancelled() && inputs.latest-release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GRACE_DAYS: ${{ inputs.latest-release-grace-days }}
+        run: |
+          set -euo pipefail
+          # File names and pins come from the change under test: escape them before they reach a workflow command.
+          property() {
+            local text=$1
+            text="${text//'%'/%25}"
+            text="${text//$'\r'/%0D}"
+            text="${text//$'\n'/%0A}"
+            text="${text//:/%3A}"
+            printf '%s' "${text//,/%2C}"
+          }
+          for try in 1 2 3; do
+            if answer="$(gh api repos/Get-Sybers/BalrogsGate/releases/latest --jq '"\(.tag_name) \(.published_at)"')"; then break; fi
+            answer=""
+            sleep "$((try * 5))"
+          done
+          read -r latest published <<< "$answer"
+          if [[ ! "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::GitHub does not say which release of BalrogsGate is the latest."
+            exit 1
+          fi
+          pins="$(git grep -niE '^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*["'"'"']?get-sybers/balrogsgate/[^@]+@' -- .github/workflows .github/actions || true)"
+          if [[ -z "$pins" ]]; then
+            echo "No workflow here calls a release of BalrogsGate. The latest is $latest."
+            exit 0
+          fi
+          # A release is not in every repository the minute it is out: Dependabot asks for it once a day.
+          kind=error
+          (( $(date -u +%s) >= $(date -u -d "$published" +%s) + GRACE_DAYS * 86400 )) || kind=warning
+          status=0
+          while IFS=: read -r file line text; do
+            ref="${text##*@}"
+            ref="${ref%%[[:space:]]*}"
+            ref="${ref%[\"\']}"
+            if [[ ! "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              printf '::error file=%s,line=%s::This is no release of BalrogsGate. Pin %s.\n' "$(property "$file")" "$line" "$latest"
+              status=1
+            elif [[ "$(printf '%s\n' "$latest" "$ref" | sort -V | tail -n 1)" != "$ref" ]]; then
+              printf '::%s file=%s,line=%s::BalrogsGate %s is out, and this pins %s. Raise the tag in every uses line together.\n' "$kind" "$(property "$file")" "$line" "$latest" "$ref"
+              [[ "$kind" == warning ]] || status=1
+            fi
+          done <<< "$pins"
+          printf 'The latest release of BalrogsGate is %s, of %s; %s pins read.\n' "$latest" "${published%T*}" "$(wc -l <<< "$pins")" \
+            | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          exit "$status"
+      - name: Dependabot looks for the next one
+        if: ${{ !cancelled() && inputs.latest-release }}
+        run: |
+          set -euo pipefail
+          if ! git grep -qiE '^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*["'"'"']?get-sybers/balrogsgate/' -- .github/workflows .github/actions; then
+            echo "No workflow here calls a release of BalrogsGate."
+            exit 0
+          fi
+          file=.github/dependabot.yml
+          [[ -f "$file" ]] || file=.github/dependabot.yaml
+          if [[ ! -f "$file" ]]; then
+            echo "::error::There is no .github/dependabot.yml, so nothing raises the pins of BalrogsGate."
+            exit 1
+          fi
+          entry="$(yq -o=json '[.updates[] | select(."package-ecosystem" == "github-actions")]' "$file")"
+          if ! jq -e 'any(.[]; .directory == "/" or ((.directories // []) | index("/") != null))' <<< "$entry" > /dev/null; then
+            echo "::error file=$file::Dependabot does not look at the workflows: add package-ecosystem github-actions for the directory /."
+            exit 1
+          fi
+          # A cooldown holds a new release back; the one of BalrogsGate is to be taken at once.
+          if ! jq -e 'all(.[]; (.cooldown == null) or any(.cooldown.exclude[]?; ascii_downcase | . == "*" or startswith("get-sybers/balrogsgate") or . == "get-sybers/*"))' <<< "$entry" > /dev/null; then
+            echo "::error file=$file::The cooldown holds back new releases of BalrogsGate: add Get-Sybers/BalrogsGate* under cooldown, exclude."
+            exit 1
+          fi
+          echo "Dependabot looks for new releases of BalrogsGate."
+      - name: Public or private
+        if: ${{ !cancelled() && inputs.openssf }}
+        id: repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          private="$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)"
+          if [[ "$private" != true && "$private" != false ]]; then
+            echo "::error::GitHub does not say whether this repository is private."
+            exit 1
+          fi
+          echo "private=$private" >> "$GITHUB_OUTPUT"
+      - name: A vulnerability can be reported
+        if: ${{ !cancelled() && inputs.openssf }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRIVATE: ${{ steps.repository.outputs.private }}
+        run: |
+          # In the order in which GitHub looks for it.
+          policy=""
+          for file in .github/SECURITY.md SECURITY.md docs/SECURITY.md; do
+            if [[ -f "$file" ]]; then
+              policy="$file"
+              break
+            fi
+          done
+          if [[ -z "$policy" ]]; then
+            echo "::error::There is no SECURITY.md, so nobody can tell where to report a vulnerability. Copy templates/SECURITY.md of BalrogsGate."
+            exit 1
+          fi
+          status=0
+          bad() {
+            echo "::error file=$policy::$1"
+            status=1
+          }
+          grep -qi vulnerab "$policy" || bad "The policy does not speak of vulnerabilities."
+          grep -qiE '(^|[^0-9])[1-9][0-9]* (working |business )?(days|weeks)' "$policy" || bad "The policy has to say by when a report is answered, in figures, as in 'within 14 days'."
+          if [[ "$PRIVATE" == true ]]; then
+            # GitHub has no private reports for a private repository: its readers know its owner.
+            exit "$status"
+          fi
+          form="https://github.com/$GITHUB_REPOSITORY/security/advisories/new"
+          grep -qiF "$form" "$policy" || bad "The policy has to link the form for a private report: $form"
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/private-vulnerability-reporting" --jq .enabled)" != true ]]; then
+            bad "The form for a private report is switched off, and only the owner reaches it: Settings, Advanced Security, Private vulnerability reporting."
+          fi
+          exit "$status"
+      - name: The OpenSSF scan is there
+        if: ${{ !cancelled() && inputs.openssf && (steps.repository.outputs.private == 'false') }}
+        run: |
+          if ! grep -rqE '^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*ossf/scorecard-action@' .github/workflows; then
+            echo "::error::No workflow runs the OpenSSF Scorecard. Copy templates/scorecard.yml of BalrogsGate as .github/workflows/scorecard.yml."
+            exit 1
+          fi
+      - name: The OpenSSF scan sees every file
+        if: ${{ !cancelled() && inputs.openssf && (steps.repository.outputs.private == 'false') }}
+        run: |
+          # The scan reads GitHub's archive of the repository unless it is told to clone it. What
+          # .gitattributes marks export-ignore is not in an archive, and the scan does not say so:
+          # with .github/ left out it finds no policy, and reports nothing about any workflow.
+          # A submodule is a folder in an archive and a single entry in the index.
+          git ls-files --stage > "$RUNNER_TEMP/tracked"
+          git archive --format=tar --output "$RUNNER_TEMP/archive.tar" HEAD
+          tracked="$(grep -vc '^160000 ' "$RUNNER_TEMP/tracked" || true)"
+          archived="$(tar -tvf "$RUNNER_TEMP/archive.tar" | grep -vc '^d' || true)"
+          if ((tracked > 0 && tracked == archived)); then
+            exit 0
+          fi
+          status=0
+          shopt -s nullglob
+          for file in .github/workflows/*.yml .github/workflows/*.yaml; do
+            modes="$(yq -r '.jobs[].steps[]? | select((.uses // "") | test("^ossf/scorecard-action@")) | .with.file_mode // "archive"' "$file")"
+            if [[ -n "$modes" ]] && grep -qvx git <<< "$modes"; then
+              echo "::error file=$file::.gitattributes keeps $((tracked - archived)) of $tracked files out of the archive that this scan reads, and the scan does not say so. Give ossf/scorecard-action 'file_mode: git', as templates/scorecard.yml of BalrogsGate does."
+              status=1
+            fi
+          done
+          exit "$status"
+      - name: Conventional Commit title
+        if: ${{ !cancelled() && (github.event_name == 'pull_request') }}
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([a-z0-9._/-]+\))?!?: [^ ].*'
+          if [[ ! "$TITLE" =~ $pattern ]]; then
+            echo "::error::PR title is not 'type(scope): summary' (it becomes the squash commit message)"
+            exit 1
+          fi
