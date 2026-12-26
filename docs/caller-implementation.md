@@ -395,10 +395,11 @@ already does, and say in the Makefile where the rest runs.
 
 Without being asked, `reusable-go.yml` holds every module to the Go standard's
 structure, and runs `go generate` where a module has a directive and fails
-when a file changes. Four inputs add to that:
+when a file changes. Five inputs add to that:
 
 | Input | Adds |
 | --- | --- |
+| `platforms` | The runners every module is built and tested on, as a JSON list; `windows-2025` and `macos-15` beside the two for Linux |
 | `cross` | GOOS/GOARCH pairs, as in `windows/amd64 darwin/arm64`: every module is also built for each with cgo off |
 | `tags` | Build-tag sets, as in `fuse integration,slow`: every module is also vetted, built and tested with each |
 | `vet-flags` | Flags for `go vet`, as in `-unsafeptr=false` |
