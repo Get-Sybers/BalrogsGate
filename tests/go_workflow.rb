@@ -125,13 +125,14 @@ LIB_TEST = "package lib\n\nimport \"testing\"\n\nfunc TestName(t *testing.T) {\n
 GOOD = { "go.mod" => MOD, "lib.go" => LIB, "lib_test.go" => LIB_TEST }.freeze
 ok, out = run_go_step(structure, GOOD)
 fail!("structure: a sound module was rejected: #{out}") unless ok && !out.include?("Backlog")
-{ "a module path in another case" => [GOOD.merge("go.mod" => MOD.sub("Owner/Repo", "owner/repo")), "it has to be github.com/Owner/Repo:"],
+{ "a module path half in lower case" => [GOOD.merge("go.mod" => MOD.sub("Owner/Repo", "owner/Repo")), "it has to be github.com/Owner/Repo:"],
   "a module path that names another repository" => [GOOD.merge("go.mod" => MOD.sub("Repo", "Other")), "it has to be github.com/Owner/Repo:"],
   "a replace that points at a directory" => [GOOD.merge("go.mod" => "#{MOD}\nreplace example.com/x => ../x\n"), "a replace that points at a directory"],
   "an assertion library" => [GOOD.merge("go.mod" => "#{MOD}\nrequire github.com/stretchr/testify v1.9.0\n"), "a third-party assertion library is required directly (github.com/stretchr/testify)"],
   "a Get accessor" => [GOOD.merge("get.go" => "package lib\n\n// GetName returns a name.\nfunc GetName() string { return Name() }\n"), "exported Get names"],
   "a Get method" => [GOOD.merge("get.go" => "package lib\n\ntype T struct{}\n\n// GetName returns a name.\nfunc (t *T) GetName() string { return Name() }\n"), "exported Get names"],
-  "a file kept twice" => [GOOD.merge("docs/a.txt" => "same\n", "docs/b.txt" => "same\n"), "byte-identical files in two places"] }.each do |name, (files, message)|
+  "a file kept twice" => [GOOD.merge("docs/a.txt" => "same\n", "docs/b.txt" => "same\n"), "byte-identical files in two places"],
+  "a file kept twice beside equal test data" => [GOOD.merge("a.txt" => "same\n", "b/c.txt" => "same\n", "testdata/d.txt" => "same\n"), "a.txt  b/c.txt\n"] }.each do |name, (files, message)|
   ok, out = run_go_step(structure, files)
   fail!("structure: #{name} was accepted") if ok
   fail!("structure: #{name} must be named: #{out}") unless out.include?("::error title=Go structure::") && out.include?(message)
@@ -142,12 +143,23 @@ ok, out = run_go_step(structure, GOOD.merge("lib_test.go" => "#{LIB_TEST}\n// Ge
 fail!("structure: a Get name in a test file is not an accessor: #{out}") unless ok
 ok, out = run_go_step(structure, GOOD.merge("a.txt" => "", "b.txt" => ""))
 fail!("structure: empty files are not copies of each other: #{out}") unless ok
+# The Go standard writes a module path in lower case, whatever the repository's name on GitHub.
+ok, out = run_go_step(structure, GOOD.merge("go.mod" => MOD.sub("Owner/Repo", "owner/repo")))
+fail!("structure: a module path in lower case was rejected: #{out}") unless ok
+# Two test cases may well expect the same output, and vendored code is not ours to change.
+ok, out = run_go_step(structure, GOOD.merge("testdata/a.golden" => "same\n", "x/testdata/b.golden" => "same\n", "vendor/y/LICENSE" => "same\n", "third_party/z.txt" => "same\n"))
+fail!("structure: equal test data was taken for a file kept twice: #{out}") unless ok
 # A module in a directory carries the directory in its path, and is judged on its own files alone.
 nested = { "LICENSE" => "same\n", "sub/LICENSE" => "same\n", "sub/go.mod" => MOD.sub("Repo", "Repo/sub"), "sub/lib.go" => LIB, "sub/lib_test.go" => LIB_TEST }
 ok, out = run_go_step(structure, nested, chdir: "sub")
 fail!("structure: a module in a directory was rejected: #{out}") unless ok
 ok, = run_go_step(structure, nested.merge("sub/go.mod" => MOD), chdir: "sub")
 fail!("structure: a module in a directory must name the directory") if ok
+upper = nested.reject { |path, _| path.start_with?("sub/") }.merge("Sub/go.mod" => MOD.sub("Owner/Repo", "owner/repo/Sub"), "Sub/lib.go" => LIB, "Sub/lib_test.go" => LIB_TEST)
+ok, out = run_go_step(structure, upper, chdir: "Sub")
+fail!("structure: a module in a directory of a lower-case path was rejected: #{out}") unless ok
+ok, = run_go_step(structure, upper.merge("Sub/go.mod" => MOD.sub("Owner/Repo", "owner/repo/sub")), chdir: "Sub")
+fail!("structure: a module path must keep the case of its directory") if ok
 # Backlog is reported and fails nothing.
 ok, out = run_go_step(structure, GOOD.merge("tool/main.go" => "package main\n\nfunc main() {}\n", "cmd/x/main.go" => "// Command x.\npackage main\n\nfunc main() {}\n",
                                             "bare/bare.go" => "package bare\n\n// B is a value.\nconst B = 1\n"))
