@@ -19,6 +19,9 @@
 #     plan. There the run opens an issue that asks the owner, and ends. The
 #     owner's comment `approve` on it starts the run that releases.
 # A run that is repeated asks again.
+#
+# On a pull request that changes the caller, the first job checks all that the
+# caller offers and how the owner would be asked. It releases nothing.
 name: Reusable | Release (image or template)
 
 on:
@@ -103,7 +106,11 @@ jobs:
             exit 1
           }
           case "$EVENT" in
-            pull_request | pull_request_target | merge_group) bad "Nothing is released for a pull request or a merge queue." ;;
+            pull_request)
+              echo "Nothing is released for a pull request. What the caller offers is checked."
+              exit 0
+              ;;
+            pull_request_target | merge_group) bad "Nothing is released for a pull request or a merge queue." ;;
             issue_comment) [[ "$PRIVATE" == true ]] || bad "In a public repository GitHub asks the owner, in the environment $ENVIRONMENT. A comment releases nothing." ;;
             *) ;;
           esac
@@ -121,6 +128,7 @@ jobs:
           IMAGE: ${{ inputs.image }}
           TEMPLATE: ${{ inputs.template }}
           LATEST: ${{ inputs.latest }}
+          CALLER: ${{ github.workflow_ref }}
           COMMENT: ${{ github.event.comment.body }}
           REQUEST: ${{ github.event.issue.body }}
         run: |
@@ -129,7 +137,26 @@ jobs:
             echo "::error::$1"
             exit 1
           }
+          plain='^[a-z0-9]+([._-]+[a-z0-9]+)*$'
           next=release
+          if [[ "$EVENT" == pull_request ]]; then
+            # The file that calls this, as the pull request has it.
+            caller="${CALLER#"$GITHUB_REPOSITORY"/}"
+            caller="$(yq -o=json '.' "${caller%@*}")"
+            kind="$(jq -r '.on.workflow_dispatch.inputs // {} | [("image", "template") as $kind | select((.[$kind].options // []) != []) | $kind] | join(" ")' <<< "$caller")"
+            [[ "$kind" == image || "$kind" == template ]] || bad "The caller has to offer its images, or its templates, as the options of an input 'image' or 'template'."
+            [[ "$PRIVATE" != true ]] || jq -e '.on.issue_comment.types == ["created"]' <<< "$caller" > /dev/null || bad "In a private repository the caller needs the trigger 'issue_comment' with the type 'created', or the owner's answer starts nothing."
+            names="$(jq -r --arg kind "$kind" '.on.workflow_dispatch.inputs[$kind].options | map(tostring) | join("\n")' <<< "$caller")"
+            while read -r name; do
+              [[ "$name" =~ $plain ]] || bad "The caller offers '$name', and a name has to be one lower-case name, such as my-tool."
+            done <<< "$names"
+            {
+              echo "next=rehearsal"
+              echo "kind=$kind"
+              echo "names=$(tr '\n' ' ' <<< "$names" | sed 's/ $//')"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [[ "$EVENT" == issue_comment ]]; then
             case "$(tr -d '[:space:]' <<< "${COMMENT,,}")" in
               approve) ;;
@@ -158,19 +185,21 @@ jobs:
           else
             bad "Name one thing to release: either an image or a template."
           fi
-          [[ "$name" =~ ^[a-z0-9]+([._-]+[a-z0-9]+)*$ ]] || bad "The name has to be one lower-case name, such as my-tool."
+          [[ "$name" =~ $plain ]] || bad "The name has to be one lower-case name, such as my-tool."
           {
             echo "next=$next"
             echo "kind=$kind"
             echo "name=$name"
+            echo "names=$name"
             echo "latest=$LATEST"
           } >> "$GITHUB_OUTPUT"
       - name: Name the image and read its version
         id: image
-        if: steps.what.outputs.name != ''
+        if: steps.what.outputs.names != ''
         env:
+          NEXT: ${{ steps.what.outputs.next }}
           KIND: ${{ steps.what.outputs.kind }}
-          NAME: ${{ steps.what.outputs.name }}
+          NAMES: ${{ steps.what.outputs.names }}
           BAKE_FILE: ${{ inputs.bake-file }}
           VERSION_ARG: ${{ inputs.version-arg }}
         run: |
@@ -179,37 +208,52 @@ jobs:
             echo "::error::$1"
             exit 1
           }
-          if [[ "$KIND" == template ]]; then
-            manifest="templates/$NAME/template.yml"
-            [[ -f "$manifest" && -f playbooks/bake-template.yml && -f galaxy.yml ]] || bad "A template needs its manifest templates/$NAME/template.yml, the play playbooks/bake-template.yml and the collection's galaxy.yml."
-            version="v$(sed -nE 's/^lxc_template_version: *"?([^" #]+)"? *(#.*)?$/\1/p' "$manifest")"
-            [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || bad "The template's manifest has to hold its version as 'lxc_template_version: \"X.Y.Z\"'."
-          else
-            definition="$(docker buildx bake --file "$BAKE_FILE" --print "$NAME")"
-            if ! target="$(jq -ce --arg name "$NAME" '
-                select((.group[$name].targets // [$name]) == [$name]) | .target[$name] // empty' <<< "$definition")"; then
-              bad "The image has to be one target of the Bake definition, not a group: one run releases one image."
+          # One name for a release, and for a pull request each that the caller offers.
+          for name in $NAMES; do
+            if [[ "$KIND" == template ]]; then
+              manifest="templates/$name/template.yml"
+              [[ -f "$manifest" && -f playbooks/bake-template.yml && -f galaxy.yml ]] || bad "A template needs its manifest templates/$name/template.yml, the play playbooks/bake-template.yml and the collection's galaxy.yml."
+              version="v$(sed -nE 's/^lxc_template_version: *"?([^" #]+)"? *(#.*)?$/\1/p' "$manifest")"
+              [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || bad "The manifest of $name has to hold its version as 'lxc_template_version: \"X.Y.Z\"'."
+            else
+              definition="$(docker buildx bake --file "$BAKE_FILE" --print "$name")"
+              if ! target="$(jq -ce --arg name "$name" '
+                  select((.group[$name].targets // [$name]) == [$name]) | .target[$name] // empty' <<< "$definition")"; then
+                bad "$name has to be one target of the Bake definition, not a group: one run releases one image."
+              fi
+              [[ "$VERSION_ARG" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || bad "version-arg has to name the build argument that holds the image's version."
+              dockerfile="$(jq -r '(.dockerfile // "Dockerfile") as $file
+                | if $file | startswith("/") then $file
+                  else ((.context // ".") | rtrimstr("/")) + "/" + $file | ltrimstr("./") end' <<< "$target")"
+              [[ -f "$dockerfile" ]] || bad "The Dockerfile of $name is not in this repository."
+              version="$(sed -nE "/^ARG $VERSION_ARG=/{s///p;q}" "$dockerfile")"
+              [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || bad "The Dockerfile of $name has to hold its version as 'ARG $VERSION_ARG=vX.Y.Z'."
+              given="$(jq -r --arg arg "$VERSION_ARG" '.args[$arg] // ""' <<< "$target")"
+              [[ -z "$given" || "$given" == "$version" ]] || bad "The Bake definition gives $VERSION_ARG a value of its own. The Dockerfile holds the version."
             fi
-            [[ "$VERSION_ARG" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || bad "version-arg has to name the build argument that holds the image's version."
-            dockerfile="$(jq -r '(.dockerfile // "Dockerfile") as $file
-              | if $file | startswith("/") then $file
-                else ((.context // ".") | rtrimstr("/")) + "/" + $file | ltrimstr("./") end' <<< "$target")"
-            [[ -f "$dockerfile" ]] || bad "The image's Dockerfile is not in this repository."
-            version="$(sed -nE "/^ARG $VERSION_ARG=/{s///p;q}" "$dockerfile")"
-            [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || bad "The image's Dockerfile has to hold its version as 'ARG $VERSION_ARG=vX.Y.Z'."
-            given="$(jq -r --arg arg "$VERSION_ARG" '.args[$arg] // ""' <<< "$target")"
-            [[ -z "$given" || "$given" == "$version" ]] || bad "The Bake definition gives $VERSION_ARG a value of its own. The Dockerfile holds the version."
+            image="$REGISTRY/${GITHUB_REPOSITORY,,}/$name"
+            echo "$image:$version"
+          done
+          if [[ "$NEXT" == rehearsal ]]; then
+            # What the repository has and the caller does not offer could never be released.
+            if [[ "$KIND" == template ]]; then
+              all="$(for manifest in templates/*/template.yml; do basename "${manifest%/template.yml}"; done)"
+            else
+              all="$(docker buildx bake --file "$BAKE_FILE" --print default 2> /dev/null | jq -r '.group.default.targets[]?' || true)"
+            fi
+            for name in $all; do
+              [[ " $NAMES " == *" $name "* ]] || bad "The caller does not offer the $KIND $name."
+            done
+            exit 0
           fi
-          image="$REGISTRY/${GITHUB_REPOSITORY,,}/$NAME"
-          echo "$image:$version"
           {
             echo "image=$image"
             echo "version=$version"
-            echo "tag=$NAME/$version"
+            echo "tag=$name/$version"
           } >> "$GITHUB_OUTPUT"
       - name: Nobody but the owner can approve
         # GitHub makes an environment that is not there, and it asks nobody. So its settings are read before the question.
-        if: steps.what.outputs.next == 'release' && !github.event.repository.private
+        if: (steps.what.outputs.next == 'release' || steps.what.outputs.next == 'rehearsal') && !github.event.repository.private
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           GH_TOKEN: ${{ github.token }}

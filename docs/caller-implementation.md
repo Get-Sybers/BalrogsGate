@@ -574,6 +574,11 @@ the right to review deployments or to comment on issues can answer in the
 owner's name. Give automation a token without **Deployments: write** and
 **Issues: write**, and it can start a release but not approve one.
 
+The caller is checked on every pull request that changes it. The first job
+reads the list the caller offers, and stops if an entry has no version, if a
+template or an image of the repository is missing from the list, or if somebody
+beside the owner could approve. It releases nothing.
+
 A version that is published already is refused before the owner is asked, and
 again right before the version is given. A registry that gives no clear answer
 stops the release, and so does a CRITICAL or HIGH hole for which there is a fix.

@@ -19,13 +19,17 @@ on:
         type: choice
         options:
           - REPLACE_WITH_BAKE_TARGET
+  # Checks this file, and releases nothing: a pull request that changes it.
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
 
 permissions:
   contents: none
 
 # One release of an image at a time, and never one cut off halfway.
 concurrency:
-  group: release-${{ inputs.image }}
+  group: release-${{ inputs.image || github.ref }}
   cancel-in-progress: false
 
 jobs:

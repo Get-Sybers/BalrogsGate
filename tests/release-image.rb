@@ -46,7 +46,8 @@ fail!("only the owner's comment on a question of ours is looked at") unless JOBS
   "github.event_name != 'issue_comment' || (github.event.comment.user.login == github.repository_owner && github.event.issue.user.login == 'github-actions[bot]' && " \
   "github.event.issue.state == 'open' && contains(github.event.issue.body, '<!-- balrogsgate release {'))"
 settings = "Nobody but the owner can approve"
-fail!("the settings of the environment must be read for every release GitHub asks about") unless step("ready", settings)["if"] == "steps.what.outputs.next == 'release' && !github.event.repository.private"
+fail!("the settings of the environment must be read for every release GitHub asks about") unless step("ready", settings)["if"] == "(steps.what.outputs.next == 'release' || steps.what.outputs.next == 'rehearsal') && !github.event.repository.private"
+["Log in to the registry", "Refuse a version that is published already"].each { |item| fail!("#{item}: a pull request names no image") unless step("ready", item)["if"] == "steps.image.outputs.image != ''" }
 
 def run_step(body, env, tools: {}, files: {}, chdir: ".")
   Dir.mktmpdir("release-image-") do |dir|
@@ -71,19 +72,19 @@ def run_step(body, env, tools: {}, files: {}, chdir: ".")
 end
 def refused!(what, result, message) = (fail!("#{what} was let through, or for another reason refused: #{result}") if result[:ok] || !result[:written].empty? || !result[:out].include?(message))
 
-# What may start a release: nothing of a pull request, the default branch alone, and a comment only in a private repository.
+# What may start a release: the default branch alone, and a comment only in a private repository. A pull request is let in to have its caller checked.
 start = ->(env) { run_step(script("ready", "What may start a release"), { "EVENT" => "workflow_dispatch", "DEFAULT_BRANCH" => "main", "PRIVATE" => "false" }.merge(env)) }
-[{}, { "PRIVATE" => "true" }, { "EVENT" => "issue_comment", "PRIVATE" => "true" }, { "EVENT" => "schedule" }].each { |env| fail!("start: #{env} was refused: #{start.call(env)}") unless start.call(env)[:ok] }
-{ { "EVENT" => "pull_request" } => "pull request", { "EVENT" => "pull_request_target" } => "pull request", { "EVENT" => "merge_group" } => "merge queue",
+[{}, { "PRIVATE" => "true" }, { "EVENT" => "issue_comment", "PRIVATE" => "true" }, { "EVENT" => "schedule" }, { "EVENT" => "pull_request", "GITHUB_REF" => "refs/pull/7/merge" }].each { |env| fail!("start: #{env} was refused: #{start.call(env)}") unless start.call(env)[:ok] }
+{ { "EVENT" => "pull_request_target" } => "pull request", { "EVENT" => "merge_group" } => "merge queue",
   { "EVENT" => "issue_comment" } => "A comment releases nothing", { "PRIVATE" => "" } => "whether this repository is private",
   { "GITHUB_REF" => "refs/heads/topic" } => "from the default branch", { "GITHUB_REF" => "refs/tags/main" } => "from the default branch",
   { "GITHUB_REF" => "refs/heads/", "DEFAULT_BRANCH" => "" } => "from the default branch" }.each { |env, message| refused!("start: #{env}", start.call(env), message) }
 
 # What is to be released: one thing, by a plain name; a private repository asks first, and an answer is held to what was asked.
-what = lambda do |env = {}|
-  run_step(script("ready", "What is to be released"), { "EVENT" => "workflow_dispatch", "PRIVATE" => "false", "IMAGE" => "", "TEMPLATE" => "", "LATEST" => "false", "COMMENT" => "", "REQUEST" => "" }.merge(env))
+what = lambda do |env = {}, files = {}|
+  run_step(script("ready", "What is to be released"), { "EVENT" => "workflow_dispatch", "PRIVATE" => "false", "IMAGE" => "", "TEMPLATE" => "", "LATEST" => "false", "CALLER" => "", "COMMENT" => "", "REQUEST" => "" }.merge(env), files: files)
 end
-said = ->(next_, kind, name, latest = "false") { { "next" => next_, "kind" => kind, "name" => name, "latest" => latest } }
+said = ->(next_, kind, name, latest = "false") { { "next" => next_, "kind" => kind, "name" => name, "names" => name, "latest" => latest } }
 { { "IMAGE" => "my-tool_2.x" } => said.call("release", "image", "my-tool_2.x"), { "TEMPLATE" => "op-connect", "LATEST" => "true" } => said.call("release", "template", "op-connect", "true"),
   { "IMAGE" => "one", "PRIVATE" => "true" } => said.call("ask", "image", "one"), { "TEMPLATE" => "one", "PRIVATE" => "true" } => said.call("ask", "template", "one") }.each do |env, wanted|
   result = what.call(env)
@@ -106,31 +107,62 @@ refused!("answer: a question that names nothing", answer.call("approve", {}), "d
 refused!("answer: no question at all", what.call({ "EVENT" => "issue_comment", "PRIVATE" => "true", "COMMENT" => "approve", "REQUEST" => "<!-- balrogsgate release {" }), "does not say what was asked for")
 refused!("answer: a name that is none", answer.call("approve", ASKED.merge("template" => "../x")), "one lower-case name")
 
+# A pull request that changes a caller: everything it offers is read from the file, and it can never lead to a release.
+offer = lambda do |inputs, env = {}, events = {}|
+  caller_ = { "name" => "Release", "on" => { "workflow_dispatch" => { "inputs" => inputs } }.merge(events) }.to_yaml.sub(/^['"]on['"]:/, "on:")
+  what.call({ "EVENT" => "pull_request", "CALLER" => "Owner/Repo/.github/workflows/release.yml@refs/pull/7/merge" }.merge(env), { ".github/workflows/release.yml" => caller_ })
+end
+choice = ->(*options) { { "type" => "choice", "options" => options } }
+ANSWER = { "issue_comment" => { "types" => ["created"] } }.freeze
+{ "templates" => [{ "template" => choice.call("op-connect", "semaphore") }, "template", "op-connect semaphore"], "images, and another input" => [{ "image" => choice.call("one"), "latest" => { "type" => "boolean" } }, "image", "one"] }.each do |case_, (inputs, kind, names)|
+  [[{}, {}], [{ "PRIVATE" => "true" }, ANSWER]].each do |env, events|
+    result = offer.call(inputs, env, events)
+    fail!("offer: #{case_}: #{result}") unless result[:ok] && result[:written] == { "next" => "rehearsal", "kind" => kind, "names" => names }
+  end
+end
+{ "nothing" => [{}, "has to offer"], "both" => [{ "image" => choice.call("one"), "template" => choice.call("two") }, "has to offer"], "no list" => [{ "image" => { "type" => "string" } }, "has to offer"],
+  "an input of another name" => [{ "tool" => choice.call("one") }, "has to offer"], "a name that is none" => [{ "template" => choice.call("one", "../two") }, "offers '../two'"],
+  "two names in one" => [{ "template" => choice.call("one two") }, "offers 'one two'"] }.each { |case_, (inputs, message)| refused!("offer: #{case_}", offer.call(inputs), message) }
+refused!("offer: a private repository whose owner could not answer", offer.call({ "template" => choice.call("one") }, { "PRIVATE" => "true" }), "needs the trigger 'issue_comment'")
+
 # The name and the version, from the Dockerfile or the manifest.
 NAME = script("ready", "Name the image and read its version")
 ONE = { "group" => { "default" => { "targets" => %w[one] } }, "target" => { "one" => { "context" => ".", "dockerfile" => "one/Dockerfile", "args" => { "REVISION" => "abc" } } } }.freeze
 FILES = { "one/Dockerfile" => "ARG V=v1.2.3\nFROM scratch\nARG V\n" }.freeze
 name = lambda do |env = {}, printed: ONE, files: FILES|
-  run_step(NAME, { "KIND" => "image", "NAME" => "one", "BAKE_FILE" => "docker-bake.hcl", "VERSION_ARG" => "V" }.merge(env), tools: { "docker" => "cat <<'JSON'\n#{JSON.generate(printed)}\nJSON" }, files: files)
+  run_step(NAME, { "NEXT" => "release", "KIND" => "image", "NAMES" => "one", "BAKE_FILE" => "docker-bake.hcl", "VERSION_ARG" => "V" }.merge(env), tools: { "docker" => "cat <<'JSON'\n#{JSON.generate(printed)}\nJSON" }, files: files)
 end
 result = name.call
 fail!("name: #{result}") unless result[:ok] && result[:written] == { "image" => "ghcr.io/owner/repo/one", "version" => "v1.2.3", "tag" => "one/v1.2.3" }
 { "no argument" => [{ "VERSION_ARG" => "" }, "version-arg has to name"], "a malformed argument" => [{ "VERSION_ARG" => "V$(id)" }, "version-arg has to name"] }.each { |case_, (env, message)| refused!("name: #{case_}", name.call(env), message) }
 group = { "group" => { "default" => { "targets" => %w[all] }, "all" => { "targets" => %w[one two] } }, "target" => { "one" => {}, "two" => {} } }
-refused!("name: a group", name.call({ "NAME" => "all" }, printed: group), "one run releases one image")
-refused!("name: the default group", name.call({ "NAME" => "default" }, printed: { "group" => { "default" => { "targets" => %w[one two] } }, "target" => { "one" => {}, "two" => {} } }), "one run releases one image")
+refused!("name: a group", name.call({ "NAMES" => "all" }, printed: group), "one run releases one image")
+refused!("name: the default group", name.call({ "NAMES" => "default" }, printed: { "group" => { "default" => { "targets" => %w[one two] } }, "target" => { "one" => {}, "two" => {} } }), "one run releases one image")
 { "no version" => "FROM scratch\n", "a version that is none" => "ARG V=1.2.3\n" }.each { |case_, text| refused!("name: #{case_}", name.call(files: { "one/Dockerfile" => text }), "has to hold its version") }
 overridden = JSON.parse(JSON.generate(ONE)).tap { |bake| bake["target"]["one"]["args"]["V"] = "v9.9.9" }
 refused!("name: a Bake file that gives the version", name.call(printed: overridden), "a value of its own")
 BAKERY = { "playbooks/bake-template.yml" => "- hosts: localhost\n", "galaxy.yml" => "namespace: get_sybers\nname: lxc\nlicense:\n  - AGPL-3.0-only\n" }.freeze
-template = ->(manifest, files = BAKERY) { name.call({ "KIND" => "template", "NAME" => "op-connect", "VERSION_ARG" => "" }, files: files.merge("templates/op-connect/template.yml" => manifest)) }
+template = ->(manifest, files = BAKERY) { name.call({ "KIND" => "template", "NAMES" => "op-connect", "VERSION_ARG" => "" }, files: files.merge("templates/op-connect/template.yml" => manifest)) }
 ["lxc_template_version: \"0.1.3\"\n", "lxc_template_version: 0.1.3 # raised\n"].each do |manifest|
   result = template.call("---\nlxc_template_name: op-connect\nlxc_template_service_version: \"9.9.9\"\n#{manifest}")
   fail!("name: a template: #{result}") unless result[:ok] && result[:written] == { "image" => "ghcr.io/owner/repo/op-connect", "version" => "v0.1.3", "tag" => "op-connect/v0.1.3" } && result[:calls].empty?
 end
 ["lxc_template_version: \"0.1\"\n", "lxc_template_version: \"{{ x }}\"\n", "lxc_template_name: x\n", "lxc_template_version: \"0.1.3\"\nlxc_template_version: \"0.1.4\"\n"].each { |manifest| refused!("name: the manifest #{manifest.inspect}", template.call(manifest), "has to hold its version") }
-refused!("name: a template that is not there", name.call({ "KIND" => "template", "NAME" => "other" }, files: BAKERY), "A template needs its manifest")
+refused!("name: a template that is not there", name.call({ "KIND" => "template", "NAMES" => "other" }, files: BAKERY), "A template needs its manifest")
 refused!("name: a repository without a bake play", template.call("lxc_template_version: \"0.1.3\"\n", {}), "A template needs its manifest")
+
+# In a pull request each name is read, none is handed on, and nothing the repository has may be missing from the list.
+two = %w[a b].to_h { |item| ["templates/#{item}/template.yml", "lxc_template_version: \"0.1.3\"\n"] }
+rehearse = ->(names, files, env = {}) { name.call({ "NEXT" => "rehearsal", "KIND" => "template", "NAMES" => names, "VERSION_ARG" => "" }.merge(env), files: BAKERY.merge(files)) }
+result = rehearse.call("a b", two)
+fail!("rehearsal: templates: #{result}") unless result[:ok] && result[:written].empty? && %w[a b].all? { |item| result[:out].include?("ghcr.io/owner/repo/#{item}:v0.1.3") }
+refused!("rehearsal: a template the list has not", rehearse.call("a", two), "does not offer the template b")
+refused!("rehearsal: a template that is not there", rehearse.call("a b c", two), "templates/c/template.yml")
+refused!("rehearsal: the second without a version", rehearse.call("a b", two.merge("templates/b/template.yml" => "lxc_template_name: b\n")), "The manifest of b has to hold its version")
+images = { "group" => { "default" => { "targets" => %w[one two] } }, "target" => %w[one two].to_h { |item| [item, { "dockerfile" => "one/Dockerfile" }] } }
+result = name.call({ "NEXT" => "rehearsal", "NAMES" => "one two" }, printed: images)
+fail!("rehearsal: images: #{result}") unless result[:ok] && result[:written].empty? && result[:calls].size == 3
+refused!("rehearsal: an image the list has not", name.call({ "NEXT" => "rehearsal", "NAMES" => "one" }, printed: images), "does not offer the image two")
 
 # Nobody but the owner can approve: what GitHub would ask, before it is asked.
 RULE = { "type" => "required_reviewers", "prevent_self_review" => false, "reviewers" => [{ "type" => "User", "reviewer" => { "login" => "Owner" } }] }.freeze
@@ -322,11 +354,12 @@ tag = ->(reply) { run_step(script("publish", "Tag the commit"), { "TAG" => "one/
 fail!("tag: #{tag.call(NOT_FOUND)}") unless tag.call('case "$*" in *POST*) ;; *) exit 1 ;; esac') == ["api --method POST repos/Owner/Repo/git/refs -f ref=refs/tags/one/v1.2.3 -f sha=abc1234567"]
 fail!("tag: one that is there is left alone") unless tag.call("echo there").empty?
 
-# The two callers to copy: started by hand, and in private by the owner's answer; only that one may write issues.
-{ "release-image.yml" => ["image", { "workflow_dispatch" => nil }], "release-template.yml" => ["template", { "workflow_dispatch" => nil, "issue_comment" => { "types" => ["created"] } }] }.each do |file, (kind, events)|
+# The two callers to copy: started by hand, in private by the owner's answer, and checked on a pull request that changes them; only the private one may write issues.
+CHANGED = { "paths" => [".github/workflows/release.yml"] }.freeze
+{ "release-image.yml" => ["image", { "workflow_dispatch" => nil, "pull_request" => CHANGED }], "release-template.yml" => ["template", { "workflow_dispatch" => nil, "pull_request" => CHANGED }.merge(ANSWER)] }.each do |file, (kind, events)|
   caller_ = YAML.safe_load_file(File.join(ROOT, "templates", file))
   on = caller_["on"] || caller_[true]
-  fail!("#{file}: it may start on nothing else than #{events.keys}") unless on.keys == events.keys && on["issue_comment"] == events["issue_comment"]
+  fail!("#{file}: it may start on nothing else than #{events.keys}") unless on.keys == events.keys && %w[issue_comment pull_request].all? { |event| on[event] == events[event] }
   fail!("#{file}: what is released is chosen from a list") unless on.dig("workflow_dispatch", "inputs", kind, "type") == "choice" && on.dig("workflow_dispatch", "inputs").keys == [kind]
   call = caller_.fetch("jobs").then { |jobs| jobs.size == 1 ? jobs.fetch("release") : fail!("#{file}: one job, and it is the call") }
   fail!("#{file}: the call must hand on what was chosen") unless call.dig("with", kind) == "${{ inputs.#{kind} }}"
