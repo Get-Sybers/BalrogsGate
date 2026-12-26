@@ -362,6 +362,7 @@ CHANGED = { "paths" => [".github/workflows/release.yml"] }.freeze
   fail!("#{file}: it may start on nothing else than #{events.keys}") unless on.keys == events.keys && %w[issue_comment pull_request].all? { |event| on[event] == events[event] }
   fail!("#{file}: what is released is chosen from a list") unless on.dig("workflow_dispatch", "inputs", kind, "type") == "choice" && on.dig("workflow_dispatch", "inputs").keys == [kind]
   call = caller_.fetch("jobs").then { |jobs| jobs.size == 1 ? jobs.fetch("release") : fail!("#{file}: one job, and it is the call") }
+  fail!("#{file}: a run must be named after what it releases, or the owner cannot tell the requests apart") unless caller_["run-name"].to_s.start_with?("${{ inputs.#{kind} && format('Release {0}', inputs.#{kind}) || ")
   fail!("#{file}: the call must hand on what was chosen") unless call.dig("with", kind) == "${{ inputs.#{kind} }}"
   fail!("#{file}: issues are written in a private repository alone") unless (call.dig("permissions", "issues") == "write") == events.key?("issue_comment")
   fail!("#{file}: a release may not be cut off halfway") unless caller_.dig("concurrency", "cancel-in-progress") == false

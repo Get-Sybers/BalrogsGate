@@ -10,6 +10,8 @@
 # in the environment `release`.
 # Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
 name: Release a template
+# The name under which GitHub asks for the approval.
+run-name: ${{ inputs.template && format('Release {0}', inputs.template) || github.event.issue.title || 'Check of the release workflow' }}
 
 on:
   workflow_dispatch:
