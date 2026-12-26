@@ -6,8 +6,9 @@
 # Ansible gate on the stand-in collection under tests/collections/, `go` and
 # `version` the Go gate and the release workflow on the stand-in module under
 # tests/gomodule/, `image` and `image-version` the container gate and the version
-# rule on the stand-in images under tests/images/, so a change to any of them is
-# run here.
+# rule on the stand-in images under tests/images/, `shell` the shell gate with
+# this repository's lint, and `links` the link check without its report, so a
+# change to any of them is run here.
 #
 # It runs on every pull request and on every push to main, so that the commit a
 # release is cut from is a commit a run has judged.
@@ -62,11 +63,9 @@ jobs:
       # request against a stand-in for GitHub, while update.yml runs the first
       # job for real; what is left is GitHub's own answers to the second.
       not-run: |
-        .github/workflows/reusable-links.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-release-go.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-release.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-rules.yml no job here calls it, so its first whole run is in a caller
-        .github/workflows/reusable-shell.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/rules.yml it starts on a pull request only when a rule file changes
 
   docs:
@@ -207,6 +206,32 @@ jobs:
     with:
       version-arg: IMAGE_VERSION
 
+  # The shell gate: it installs its tools and runs this repository's lint with them.
+  shell:
+    needs:
+      - changes
+      - lint
+      - docs
+    if: needs.changes.outputs.run != 'false'
+    uses: ./.github/workflows/reusable-shell.yml
+    permissions:
+      contents: read
+    with:
+      target: lint
+
+  # The link check, run without its report. A broken link does not fail it.
+  links:
+    needs:
+      - changes
+      - lint
+      - docs
+    if: needs.changes.outputs.run != 'false'
+    uses: ./.github/workflows/reusable-links.yml
+    permissions:
+      contents: read
+    with:
+      report: false
+
   # Does not block: it names each changed file that no CI job runs.
   tested:
     needs:
@@ -230,13 +255,15 @@ jobs:
       - version
       - image
       - image-version
+      - shell
+      - links
     uses: ./.github/workflows/reusable-all-green.yml
     permissions:
       contents: none
     with:
       results: ${{ toJSON(needs) }}
       # Only a plan that said `false` lets the planned jobs off.
-      not-needed: ${{ needs.changes.outputs.run == 'false' && 'lint lint-tier test ansible go version image image-version' || '' }}
+      not-needed: ${{ needs.changes.outputs.run == 'false' && 'lint lint-tier test ansible go version image image-version shell links' || '' }}
 
   all_green:
     name: all_green

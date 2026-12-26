@@ -7,6 +7,11 @@ name: Reusable | Shell
 
 on:
   workflow_call:
+    inputs:
+      target:
+        description: Make target that is the gate
+        type: string
+        default: conform
 
 permissions: {}
 
@@ -28,7 +33,7 @@ defaults:
 
 jobs:
   conform:
-    name: make conform
+    name: Shell gate
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -68,4 +73,6 @@ jobs:
             sudo tar xzf "$archive" --strip-components=1 -C "/usr/lib/bats/bats-$name"
           done
       - name: Gate
-        run: make conform
+        env:
+          TARGET: ${{ inputs.target }}
+        run: make "$TARGET"
