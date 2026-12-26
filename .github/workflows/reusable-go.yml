@@ -3,8 +3,8 @@
 # DX_DFIR's checks do: no Makefile or go.work is needed. Every go.mod tracked in
 # the repository is a module; each is linted in its own directory first, where
 # its structure is held to the Go standard too, then built and tested on every
-# platform, fetched and built as Go's proxy would serve it, and checked with
-# govulncheck.
+# platform, fetched and built as Go's proxy would serve it, fuzzed, and checked
+# with govulncheck.
 # Reads each go.mod, .golangci.yml and the golangci-lint pin in
 # .pre-commit-config.yaml; the two configuration files sit under .github/ or at
 # the root (.github/ wins).
@@ -35,6 +35,14 @@ on:
         description: GOOS/GOARCH pairs, separated by spaces, that every module also has to build for with cgo off
         type: string
         default: ""
+      fuzz-seconds:
+        description: Seconds that each fuzz test runs for a change; 0 turns fuzzing off
+        type: number
+        default: 30
+      fuzz-seconds-scheduled:
+        description: Seconds that each fuzz test runs on a schedule
+        type: number
+        default: 300
       get-accessors:
         description: Accept exported Get names, for a module that mirrors a foreign API
         type: boolean
@@ -478,6 +486,116 @@ jobs:
             GOBIN="$work/bin" go install "$path/...@$version" || bad "go install refuses the commands of this module, and says why above."
           fi
           echo "$path: fetched as a release would be, and built from outside. Commands installed: ${commands:-none}" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+
+  fuzz:
+    # Every fuzz test, with inputs nobody thought of: briefly for a change and
+    # longer on a schedule. `test` runs their seeds alone. What a run learns is
+    # kept for the next one. No name of its own, as for `lint`.
+    needs:
+      - modules
+      - lint
+    if: inputs.fuzz-seconds > 0
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        module: ${{ fromJSON(needs.modules.outputs.modules) }}
+    env:
+      GOTOOLCHAIN: local
+      GOWORK: "off"
+    defaults:
+      run:
+        # A job's run defaults replace the file's: without this line it is PowerShell on Windows.
+        shell: bash
+        working-directory: ${{ matrix.module }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ matrix.module }}/go.mod
+          cache: false
+      - name: Where Go keeps the inputs it found interesting
+        id: corpus
+        run: echo "folder=$(go env GOCACHE)/fuzz" >> "$GITHUB_OUTPUT"
+      - name: Take up what earlier runs learned
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.corpus.outputs.folder }}
+          key: fuzz-${{ matrix.module }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            fuzz-${{ matrix.module }}-
+      - name: Every fuzz test, for a while
+        env:
+          SECONDS_EACH: ${{ github.event_name == 'schedule' && inputs.fuzz-seconds-scheduled || inputs.fuzz-seconds }}
+        run: |
+          set -euo pipefail
+          status=0
+          count=0
+          log="$(mktemp)"
+          # Read first: a module that Go cannot read is no module without fuzz tests.
+          module="$(go list -m)"
+          packages="$(go list -f '{{.ImportPath}} {{.Dir}}' ./...)"
+          while read -r package folder; do
+            # Building a test binary takes a while, so only where a fuzz test stands.
+            grep -qsE '^func Fuzz[A-Z0-9_]' "$folder"/*_test.go || continue
+            if ! listed="$(go test -list '^Fuzz' "$package")"; then
+              echo "::error title=Fuzzing::The tests of $package do not build, and Go says why above."
+              status=1
+              continue
+            fi
+            for name in $(grep '^Fuzz' <<< "$listed" || true); do
+              count=$((count + 1))
+              echo "== $package $name, for $SECONDS_EACH seconds"
+              if go test -run='^$' -fuzz="^$name\$" -fuzztime="${SECONDS_EACH}s" -fuzzminimizetime=10s "$package" 2>&1 | tee "$log"; then
+                result="holds"
+              elif ! grep -q 'Failing input written to' "$log" && grep -q 'context deadline exceeded' "$log" && ! grep -qE 'panic:|fatal error:' "$log"; then
+                # The time ran out while an input was still running: that is the end of the run and no finding.
+                result="holds"
+              else
+                result="**broken**"
+                status=1
+                echo "::error title=Fuzzing::$name in $package breaks on an input that the run found. Repair it, and commit the file below testdata/fuzz: from then on, 'go test' runs it every time."
+              fi
+              echo "| \`$name\` | \`$package\` | $(sed -nE 's/^fuzz: elapsed: .* execs: ([0-9]+) .*$/\1/p' "$log" | tail -n 1) | $result |" >> "$log.rows"
+            done
+          done <<< "$packages"
+          if (( count == 0 && status == 0 )); then
+            echo "::warning title=Fuzzing::The module $module has no fuzz test. What reads a file, a message or an answer from outside needs one."
+            exit 0
+          fi
+          {
+            echo "| Fuzz test | Package | Inputs tried | Result |"
+            echo "| --- | --- | --- | --- |"
+            [[ ! -f "$log.rows" ]] || cat "$log.rows"
+          } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          # The inputs that broke something, so that the log alone is enough to repeat it.
+          git ls-files --others --exclude-standard -- ':(glob)**/testdata/fuzz/**' | while read -r file; do
+            echo "== $file"
+            head -c 2000 "$file"
+            echo
+          done
+          exit "$status"
+      - name: Keep the inputs that broke something
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-${{ strategy.job-index }}
+          path: ${{ matrix.module }}/**/testdata/fuzz/**
+          if-no-files-found: ignore
+          retention-days: 30
+      - name: Keep what this run learned
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.corpus.outputs.folder }}
+          key: fuzz-${{ matrix.module }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   vuln:
     # govulncheck. No name of its own, as for `lint`.

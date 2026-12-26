@@ -1,6 +1,9 @@
 package greet
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestGreet(t *testing.T) {
 	t.Parallel()
@@ -16,4 +19,14 @@ func TestGreet(t *testing.T) {
 			}
 		})
 	}
+}
+
+// FuzzGreet: whatever the name, it stands at the end of the greeting.
+func FuzzGreet(f *testing.F) {
+	f.Add("world")
+	f.Fuzz(func(t *testing.T, name string) {
+		if got := Greet(name); !strings.HasSuffix(got, name) {
+			t.Errorf("Greet(%q) = %q", name, got)
+		}
+	})
 }
