@@ -3,7 +3,8 @@
 # DX_DFIR's checks do: no Makefile or go.work is needed. Every go.mod tracked in
 # the repository is a module; each is linted in its own directory first, where
 # its structure is held to the Go standard too, then built and tested on every
-# platform and checked with govulncheck.
+# platform, fetched and built as Go's proxy would serve it, and checked with
+# govulncheck.
 # Reads each go.mod, .golangci.yml and the golangci-lint pin in
 # .pre-commit-config.yaml; the two configuration files sit under .github/ or at
 # the root (.github/ wins).
@@ -153,8 +154,9 @@ jobs:
           go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$rev"
       - name: Structure of the module
         # The Go standard's structural rules, each over this module's own
-        # directory: the module path, no replace that points at a directory, no
-        # assertion library, no Get accessor and no file kept in two places.
+        # directory: the module path, no replace and no exclude, no unreleased
+        # commit of our own, no assertion library, no Get accessor and no file
+        # kept in two places.
         # What the standard calls backlog is reported and fails nothing.
         env:
           MODULE: ${{ matrix.module }}
@@ -196,6 +198,16 @@ jobs:
 
           if jq -e '[.Replace[]? | .New.Path | select(test("^(\\.|/|[A-Za-z]:\\\\)"))] | length > 0' <<< "$mod" > /dev/null; then
             bad "go.mod has a replace that points at a directory: that is a workspace convenience and is never committed"
+          fi
+          if jq -e '[(.Replace[]? | select(.New.Version)), .Exclude[]?] | length > 0' <<< "$mod" > /dev/null; then
+            bad "go.mod has a replace or an exclude: they count in this module alone, so whoever requires it builds with other versions, and go install refuses its commands"
+          fi
+          # Go writes a commit that has no tag as <version>-<time>-<commit>.
+          untagged="$(jq -r --arg owner "github.com/${GITHUB_REPOSITORY%%/*}/" '[.Require[]?
+            | select(.Path | ascii_downcase | startswith($owner | ascii_downcase))
+            | select(.Version | test("[-.][0-9]{14}-[0-9a-f]{12}$")) | .Path] | join(" ")' <<< "$mod")"
+          if [[ -n "$untagged" ]]; then
+            bad "go.mod requires a commit of our own that is no release ($untagged): a branch and its commits can be gone tomorrow, so release it first"
           fi
 
           libraries="$(jq -r '[.Require[]? | select(.Indirect != true) | .Path
@@ -350,6 +362,122 @@ jobs:
             printf '%s\n' "$drift"
             exit 1
           fi
+
+  fetch:
+    # The module as somebody else gets it: made of this commit the way Go's
+    # proxy makes it, then built from outside. `test` builds the checkout, which
+    # can hold what a module cannot. No name of its own, as for `lint`.
+    needs:
+      - modules
+      - lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        module: ${{ fromJSON(needs.modules.outputs.modules) }}
+    env:
+      GOTOOLCHAIN: local
+      GOWORK: "off"
+      # Without `direct`: Go's proxy keeps a version that its own host may lose.
+      GOPROXY: https://proxy.golang.org
+    defaults:
+      run:
+        # A job's run defaults replace the file's: without this line it is PowerShell on Windows.
+        shell: bash
+        working-directory: ${{ matrix.module }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ matrix.module }}/go.mod
+          cache: false
+      - name: Fetch the module and build it from outside
+        # Nothing is published, and nobody is asked for this module: `go` takes
+        # it from a repository on the runner that holds this commit under a tag.
+        env:
+          TAGS: ${{ inputs.tags }}
+          CROSS: ${{ inputs.cross }}
+        run: |
+          set -euo pipefail
+          bad() {
+            echo "::error title=Go module::$1"
+            exit 1
+          }
+          checkout="$PWD"
+          work="$(mktemp -d)"
+          mkdir "$work/user"
+          # Empty, so that nothing an earlier job left there is taken for this commit or its requirements.
+          export GOMODCACHE="$work/modules"
+          echo "== every requirement of go.mod, from Go's proxy"
+          go mod download || bad "Go's proxy does not serve a version that go.mod names. A release that is minutes old can take half an hour to appear: run the job again then."
+
+          # github.com/<owner>/<repository>, the folder, and the major version from /v2 on.
+          path="$(go list -m)"
+          repository="$(cut -d/ -f1-3 <<< "$path")"
+          folder="${path#"$repository"}"
+          major=1
+          if [[ "$folder" =~ ^(.*)/v([2-9]|[1-9][0-9]+)$ ]]; then
+            folder="${BASH_REMATCH[1]}"
+            major="${BASH_REMATCH[2]}"
+          fi
+          folder="${folder#/}"
+          # No release will ever have this version, and no requirement asks for a higher one.
+          version="v$major.999999.0"
+
+          echo "== the module of this commit"
+          # What Go's proxy does with a release: `go` fetches the tag and makes the module.
+          git clone --quiet --bare --depth 1 "file://$(git rev-parse --show-toplevel)" "$work/repository.git"
+          git -C "$work/repository.git" tag "${folder:+$folder/}$version"
+          cd "$work/user"
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$work/repository.git.insteadOf" GIT_CONFIG_VALUE_0="https://$repository" \
+            GOPROXY=direct GONOSUMDB="$path" go mod download "$path@$version" \
+            || bad "Go cannot make a module of this commit, so nobody could fetch a release of it."
+
+          # What its user does. The module cache is laid out as a proxy and holds
+          # all there is to ask for, so no request for this module leaves the runner.
+          export GOPROXY="file://$GOMODCACHE/cache/download" GONOSUMDB="$path"
+          go mod init user.invalid/user
+          go mod edit -require="$path@$version"
+          # The files each package is made of, with the embedded ones and those for other platforms.
+          files() {
+            go -C "$1" list -json=ImportPath,GoFiles,CgoFiles,IgnoredGoFiles,IgnoredOtherFiles,CFiles,CXXFiles,MFiles,HFiles,FFiles,SFiles,SwigFiles,SwigCXXFiles,SysoFiles,EmbedFiles "${@:2}" \
+              | jq -r '.ImportPath as $package | .[] | arrays | "\($package)/\(.[])"' | LC_ALL=C sort
+          }
+          build() {
+            files "$checkout" "$@" ./... > "$work/checkout.txt" || bad "The checkout itself does not build."
+            files . -mod=mod "$@" "$path/..." > "$work/module.txt" || bad "Whoever requires this module gets the error above: the checkout has what the module lacks."
+            LC_ALL=C comm -23 "$work/checkout.txt" "$work/module.txt" > "$work/lost.txt"
+            if [[ -s "$work/lost.txt" ]]; then
+              cat "$work/lost.txt"
+              bad "The module lacks the files named above. Go takes no symbolic link into a module, and nothing below a folder called vendor."
+            fi
+            go build -mod=mod "$@" "$path/..." || bad "Whoever requires this module gets the error above, whether the checkout builds or not."
+          }
+          echo "== every package, from another module"
+          build
+          read -r -a sets <<< "$TAGS"
+          for tags in "${sets[@]}"; do
+            echo "== the same with the build tags $tags"
+            CGO_ENABLED=0 build -tags "$tags"
+          done
+          read -r -a pairs <<< "$CROSS"
+          for pair in "${pairs[@]}"; do
+            echo "== the same for $pair"
+            CGO_ENABLED=0 GOOS="${pair%/*}" GOARCH="${pair#*/}" build
+          done
+          commands="$(go list -mod=mod -f '{{if eq .Name "main"}}{{.ImportPath}}{{end}}' "$path/..." | xargs)"
+          if [[ -n "$commands" ]]; then
+            echo "== go install"
+            GOBIN="$work/bin" go install "$path/...@$version" || bad "go install refuses the commands of this module, and says why above."
+          fi
+          echo "$path: fetched as a release would be, and built from outside. Commands installed: ${commands:-none}" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
   vuln:
     # govulncheck. No name of its own, as for `lint`.

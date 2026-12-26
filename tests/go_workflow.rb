@@ -22,7 +22,7 @@ text = File.read(File.join(ROOT, ".github/workflows/reusable-go.yml"))
 fail!("reusable-go.yml: the Go gate must not run make") if text.match?(/^\s*(run: |)make\b/) || text.include?("make conform")
 fail!("reusable-go.yml: the Go gate must not require go.work") if text.include?("hashFiles('go.work')")
 
-%w[lint test vuln].each do |job|
+%w[lint test fetch vuln].each do |job|
   fail!("reusable-go.yml: #{job} must use the installed Go toolchain") unless jobs.dig(job, "env", "GOTOOLCHAIN") == "local"
   fail!("reusable-go.yml: #{job} must build each module on its own") unless jobs.dig(job, "env", "GOWORK") == "off"
   fail!("reusable-go.yml: #{job} must run in each module's directory") unless jobs.dig(job, "defaults", "run", "working-directory") == "${{ matrix.module }}"
@@ -88,12 +88,13 @@ fail!("reusable-go.yml: other platforms must be built with cgo off") unless
 end
 
 # Runs one step's script in a fresh repository holding the given files; returns [success, output].
-def run_go_step(script, files, env: {}, chdir: ".", commit: true, config: {})
+def run_go_step(script, files, env: {}, chdir: ".", commit: true, config: {}, links: {})
   Dir.mktmpdir("go-step-") do |dir|
     files.each do |path, body|
       FileUtils.mkdir_p(File.join(dir, File.dirname(path)))
       File.write(File.join(dir, path), body)
     end
+    links.each { |path, target| File.symlink(target, File.join(dir, path)) }
     system("git", "init", "-q", dir, exception: true)
     config.each { |key, value| system("git", "-C", dir, "config", key, value, exception: true) }
     system("git", "-C", dir, "add", "-A", err: File::NULL, exception: true)
@@ -145,6 +146,10 @@ fail!("structure: a sound module was rejected: #{out}") unless ok && !out.includ
 { "a module path half in lower case" => [GOOD.merge("go.mod" => MOD.sub("Owner/Repo", "owner/Repo")), "it has to be github.com/Owner/Repo:"],
   "a module path that names another repository" => [GOOD.merge("go.mod" => MOD.sub("Repo", "Other")), "it has to be github.com/Owner/Repo:"],
   "a replace that points at a directory" => [GOOD.merge("go.mod" => "#{MOD}\nreplace example.com/x => ../x\n"), "a replace that points at a directory"],
+  "a replace by another version" => [GOOD.merge("go.mod" => "#{MOD}\nreplace example.com/x => example.com/y v1.0.0\n"), "a replace or an exclude"],
+  "an exclude" => [GOOD.merge("go.mod" => "#{MOD}\nexclude example.com/x v1.0.0\n"), "a replace or an exclude"],
+  "an untagged commit of our own" => [GOOD.merge("go.mod" => "#{MOD}\nrequire github.com/Owner/Lib v0.3.1-0.20261226010203-0123456789ab\n"), "a commit of our own that is no release (github.com/Owner/Lib)"],
+  "an untagged commit of our own in lower case" => [GOOD.merge("go.mod" => "#{MOD}\nrequire github.com/owner/lib/v2 v2.0.0-20261226010203-0123456789ab\n"), "a commit of our own that is no release (github.com/owner/lib/v2)"],
   "an assertion library" => [GOOD.merge("go.mod" => "#{MOD}\nrequire github.com/stretchr/testify v1.9.0\n"), "a third-party assertion library is required directly (github.com/stretchr/testify)"],
   "a Get accessor" => [GOOD.merge("get.go" => "package lib\n\n// GetName returns a name.\nfunc GetName() string { return Name() }\n"), "exported Get names"],
   "a Get method" => [GOOD.merge("get.go" => "package lib\n\ntype T struct{}\n\n// GetName returns a name.\nfunc (t *T) GetName() string { return Name() }\n"), "exported Get names"],
@@ -171,6 +176,11 @@ end
 ["Owner/Repo/v1", "Owner/Repo/v0", "Owner/Repo/v02", "Owner/Repo/v2/v3", "Owner/Repo/version2", "Owner/Other/v2"].each do |path|
   ok, out = run_go_step(structure, GOOD.merge("go.mod" => MOD.sub("Owner/Repo", path)))
   fail!("structure: the module path #{path} was accepted") if ok || !out.include?("it has to be github.com/Owner/Repo:")
+end
+# Our own releases, and what others never tagged.
+["github.com/Owner/Lib v0.3.1", "github.com/Owner/Lib v0.3.1-rc.1", "github.com/Other/lib v0.0.0-20261226010203-0123456789ab", "github.com/OwnerElse/lib v0.0.0-20261226010203-0123456789ab"].each do |requirement|
+  ok, out = run_go_step(structure, { "go.mod" => "#{MOD}\nrequire #{requirement}\n" })
+  fail!("structure: the requirement #{requirement} was rejected: #{out}") unless ok
 end
 # Two test cases may well expect the same output, and vendored code is not ours to change.
 ok, out = run_go_step(structure, GOOD.merge("testdata/a.golden" => "same\n", "x/testdata/b.golden" => "same\n", "vendor/y/LICENSE" => "same\n", "third_party/z.txt" => "same\n"))
@@ -218,6 +228,43 @@ ok, out = run_go_step(generate, GEN.merge("word_gen.txt" => "one\r\n"), config: 
 fail!("generate: a current artefact was rejected for its line endings: #{out}") unless ok
 ok, out = run_go_step(generate, GEN.merge("word_gen.txt" => "stale\r\n"), config: windows)
 fail!("generate: a stale artefact was accepted beside other line endings") if ok || !out.include?("word_gen.txt")
+
+# fetch: the module as Go's proxy would make it, built from outside the checkout.
+fail!("reusable-go.yml: a requirement must come from Go's proxy and from nowhere else") unless jobs.dig("fetch", "env", "GOPROXY") == "https://proxy.golang.org"
+outside = step.call("fetch", "Fetch the module and build it from outside")
+fail!("reusable-go.yml: fetch must get the tags and the platforms through env") unless outside["env"] == { "TAGS" => "${{ inputs.tags }}", "CROSS" => "${{ inputs.cross }}" }
+# Nothing of these modules is anywhere but in the test: a request that left would meet a dead end and fail the case.
+CLOSED = { "GOFLAGS" => "-modcacherw", "GOPROXY" => "off", "GOSUMDB" => "off", "TAGS" => "", "CROSS" => "",
+           "HTTP_PROXY" => "http://127.0.0.1:9", "HTTPS_PROXY" => "http://127.0.0.1:9" }.freeze
+fetch = lambda do |files, env: {}, **more|
+  Dir.mktmpdir("fetch-") { |temp| run_go_step(outside["run"], files, env: CLOSED.merge("TMPDIR" => temp).merge(env), **more) }
+end
+hello = ->(path) { "// Command hello greets.\npackage main\n\nimport (\n\t\"fmt\"\n\n\tlib \"#{path}\"\n)\n\nfunc main() { fmt.Println(lib.Name()) }\n" }
+SOUND = GOOD.merge("cmd/hello/main.go" => hello.call("github.com/Owner/Repo"), "internal/web/web.go" => "package web\n\nimport _ \"embed\"\n\n//go:embed page.html\nvar Page string\n", "internal/web/page.html" => "<p>\n",
+                   # Go heeds no export-ignore, and neither may the proof.
+                   ".gitattributes" => "page.html export-ignore\n").freeze
+ok, out = fetch.call(SOUND)
+fail!("fetch: a sound module was rejected: #{out}") unless ok && out.include?("github.com/Owner/Repo: fetched as a release would be, and built from outside. Commands installed: github.com/Owner/Repo/cmd/hello")
+ok, out = fetch.call(GOOD, env: { "TAGS" => "slow integration,fuse", "CROSS" => "windows/amd64" })
+fail!("fetch: every build-tag set and platform must be built: #{out}") unless ok && ["build tags slow\n", "build tags integration,fuse\n", "the same for windows/amd64\n", "Commands installed: none"].all? { |line| out.include?(line) }
+{ "owner/repo" => ".", "Owner/Repo/v2" => ".", "Owner/Repo/sub" => "sub", "Owner/Repo/sub/v3" => "sub", "Owner/Repo/deep/sub" => "deep/sub" }.each do |path, folder|
+  inside = SOUND.merge("go.mod" => MOD.sub("Owner/Repo", path), "cmd/hello/main.go" => hello.call("github.com/#{path}")).transform_keys { |name| folder == "." ? name : "#{folder}/#{name}" }
+  ok, out = fetch.call(inside, chdir: folder)
+  fail!("fetch: the module #{path} in #{folder} was rejected: #{out}") unless ok
+end
+page = ->(pattern) { "package web\n\nimport \"embed\"\n\n//go:embed #{pattern}\nvar Assets embed.FS\n" }
+vendored = SOUND.merge("internal/web/assets/site.css" => "p {}\n", "internal/web/assets/vendor/lib/app.js" => "app()\n")
+in_folder = { "sub/go.mod" => MOD.sub("Repo", "Repo/sub"), "sub/lib.go" => LIB, "shared/more.go" => "package lib\n\n// More is more.\nconst More = 1\n" }
+{ "an embedded file under vendor" => [vendored.merge("internal/web/web.go" => page.call("assets/vendor/lib/app.js")), {}, "pattern assets/vendor/lib/app.js: no matching files found"],
+  "an embedded folder with vendor in it" => [vendored.merge("internal/web/web.go" => page.call("assets")), {}, "github.com/Owner/Repo/internal/web/assets/vendor/lib/app.js\n"],
+  "a file name Go refuses" => [SOUND.merge("testdata/what?.txt" => "x\n"), {}, "malformed file path"],
+  "names that differ in case alone" => [SOUND.merge("docs/Notes.md" => "a\n", "docs/notes.md" => "b\n"), {}, "case-insensitive file name collision"],
+  "a requirement nobody serves" => [SOUND.merge("go.mod" => "#{MOD}\nrequire example.com/nowhere v1.0.0\n"), {}, "Go's proxy does not serve a version that go.mod names"],
+  "a source file that is a link" => [in_folder, { links: { "sub/more.go" => "../shared/more.go" }, chdir: "sub" }, "github.com/Owner/Repo/sub/more.go\n"] }.each do |name, (files, more, message)|
+  ok, out = fetch.call(files, **more)
+  fail!("fetch: #{name} was accepted") if ok
+  fail!("fetch: #{name} must be named: #{out}") unless out.include?("::error title=Go module::") && out.include?(message)
+end
 
 go_release = load_workflow(".github/workflows/reusable-release-go.yml")
 release_steps = go_release.dig("jobs", "release", "steps")

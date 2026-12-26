@@ -3,7 +3,8 @@
 # section of the changelog is the version. When its tag is not there yet, the
 # tag and the GitHub release are made on the commit this run is for, with that
 # section as the notes, so adding the section in a pull request is what makes
-# a release. A Go module in a folder gets a tag of its own on the same commit.
+# a release. A Go module in a folder gets a tag of its own on the same commit,
+# and what was released is then fetched from Go's proxy as anybody would.
 # A caller runs this after `all_green`, on a push to its default branch.
 #
 # The job declares no permission of its own, so it holds what its caller
@@ -43,6 +44,9 @@ jobs:
     name: Release the version the changelog names
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+      made: ${{ steps.tag.outputs.made }}
     steps:
       - name: Only the default branch is released
         if: inputs.publish
@@ -120,6 +124,7 @@ jobs:
             on { print }' "$CHANGELOG" > "$RUNNER_TEMP/release-notes.md"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Tag and release the version unless its tag is there
+        id: tag
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.read.outputs.version }}
@@ -139,6 +144,7 @@ jobs:
           }
           tag="v$VERSION"
           commit="$GITHUB_SHA"
+          made=false
           if there "$tag"; then
             say "$tag is already there: nothing to release."
             commit=""
@@ -149,6 +155,7 @@ jobs:
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$tag" \
               --notes-file "$RUNNER_TEMP/release-notes.md" --generate-notes
             say "Released $tag."
+            made=true
           fi
           while IFS= read -r folder; do
             [[ -n "$folder" ]] || continue
@@ -161,5 +168,74 @@ jobs:
               if [[ -z "$commit" ]]; then commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$tag" --jq .sha)"; fi
               gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$folder/$tag" -f "sha=$commit" > /dev/null
               say "Tagged $folder/$tag."
+              made=true
             fi
           done <<< "$GO_MODULES"
+          echo "made=$made" >> "$GITHUB_OUTPUT"
+
+  served:
+    # A version stays as Go's proxy first saw it, so this can only come after
+    # the fact: it asks for the release at once, which is also what makes the
+    # proxy keep it, and fails where nobody could install it. The proxy sees no
+    # private repository.
+    name: Go's proxy serves the release
+    needs:
+      - release
+    if: needs.release.outputs.made == 'true' && !github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      # Without `direct`, and otherwise as Go comes out of the box.
+      GOPROXY: https://proxy.golang.org
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - name: Fetch and install the release as anybody would
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
+          GO_MODULES: ${{ inputs.go-modules }}
+          PAUSES: 0 30 60 120
+        run: |
+          set -euo pipefail
+          status=0
+          bad() {
+            echo "::error title=Go module::$1"
+            status=1
+          }
+          empty="$(mktemp -d)"
+          while IFS= read -r folder; do
+            [[ -n "$folder" && -f "$folder/go.mod" ]] || continue
+            path="$(awk '$1 == "module" { gsub(/"/, "", $2); print $2; exit }' "$folder/go.mod")"
+            echo "== $path@v$VERSION"
+            answer=""
+            for pause in $PAUSES; do
+              sleep "$pause"
+              if answer="$(cd "$empty" && go mod download -json "$path@v$VERSION")"; then break; fi
+              printf '%s\n' "$answer"
+              answer=""
+            done
+            if [[ -z "$answer" ]]; then
+              bad "Go's proxy does not serve the release. It may have been asked too early and remember that for half an hour: run this job again then."
+              continue
+            fi
+            # The proxy never forgets: a tag that was made before, and made again, has its first content there.
+            if [[ "$(jq -r '.Origin.Hash // ""' <<< "$answer")" != "$GITHUB_SHA" ]]; then
+              bad "Go's proxy serves another commit under this version than the one released here. The version is spent: release the next one."
+              continue
+            fi
+            if (cd "$empty" && GOBIN="$empty/bin" go install "$path/...@v$VERSION"); then
+              echo "$path@v$VERSION is served by Go's proxy and installs." | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+            else
+              bad "The release cannot be installed."
+            fi
+          done <<< $'.\n'"$GO_MODULES"
+          exit "$status"
