@@ -161,6 +161,7 @@ jobs:
       platforms: '["ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025", "macos-15"]'
       tags: slow
       cross: windows/amd64 darwin/arm64
+      fuzz-seconds: 30
 
   # The release workflow, run without publishing: it reads the version the
   # stand-in module's changelog names, holds greet.go to it and looks its tag

@@ -232,7 +232,7 @@ fail!("generate: a stale artefact was accepted beside other line endings") if ok
 # fuzz: every fuzz test of the module, and of no other one in its folders; what breaks one is named, shown and kept.
 fuzz = step.call("fuzz", "Every fuzz test, for a while")
 fail!("reusable-go.yml: fuzzing must be longer on a schedule") unless fuzz["env"] == { "SECONDS_EACH" => "${{ github.event_name == 'schedule' && inputs.fuzz-seconds-scheduled || inputs.fuzz-seconds }}", "JOB" => "${{ strategy.job-index }}" }
-fail!("reusable-go.yml: each fuzz test runs for a change, and 0 turns it off") unless inputs.dig("fuzz-seconds", "default") == 30 && inputs.dig("fuzz-seconds-scheduled", "default") == 300 && jobs.dig("fuzz", "if") == "inputs.fuzz-seconds > 0"
+fail!("reusable-go.yml: fuzzing is off until a caller asks for it") unless inputs.dig("fuzz-seconds", "default") == 0 && inputs.dig("fuzz-seconds-scheduled", "default") == 300 && jobs.dig("fuzz", "if") == "inputs.fuzz-seconds > 0"
 restore, save = ["Take up what earlier runs learned", "Keep what this run learned"].map { |name| step.call("fuzz", name).fetch("with") }
 fail!("reusable-go.yml: a run must take up what an earlier one kept") unless restore.values_at("path", "key") == save.values_at("path", "key") && save["key"].start_with?(restore["restore-keys"].strip)
 target = ->(name, body) { "package x\n\nimport \"testing\"\n\nfunc #{name}(f *testing.F) {\n\tf.Add([]byte(\"a\"))\n\tf.Fuzz(func(t *testing.T, data []byte) {\n\t\t#{body}\n\t})\n}\n" }
