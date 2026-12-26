@@ -108,6 +108,7 @@ jobs:
     uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-go.yml@REPLACE_WITH_BALROGSGATE_VERSION
     permissions:
       contents: read
+      issues: write # what a fuzz test finds is logged as an issue
     # Arm runners are free for public repositories; private repositories may need:
     # with:
     #   platforms: '["ubuntu-24.04"]'

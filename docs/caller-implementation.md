@@ -450,10 +450,42 @@ it gives the same answer twice. Go makes up the rest.
 - **For a change** each runs half a minute, beside the other checks. **On a
   schedule** it runs five minutes, and takes up the inputs that earlier runs
   found interesting, so it gets further from night to night.
-- **When an input breaks one**, the job fails, prints the input and keeps it as
-  an artifact below `testdata/fuzz/`. Commit that file with the repair: from then
-  on, `go test` runs it every time.
-- A module without a fuzz test gets a warning.
+- **When an input breaks one**, the run logs an issue and stays green. The issue
+  says where to look, which repair this kind of failure asks for, what happened,
+  and how to repeat it with the input. Each fuzz test has one issue: what is
+  found again adds nothing, and another place in the code is added to it. The
+  issue is as public as the repository and the log of the run.
+- **Commit the input with the repair**, below `testdata/fuzz/` where the issue
+  says. From then on `go test` runs it every time, and there it fails the run.
+- A module without a fuzz test gets a warning, and so does a test that tried
+  fewer than ten inputs. Tests that do not build fail the run.
+
+The job that calls the gate grants the permission to log the issue:
+
+```yaml
+    permissions:
+      contents: read
+      issues: write
+```
+
+Without it, and for a pull request from a fork, the summary of the job `fuzz`
+holds the text of the issue, and a warning says so.
+
+#### Writing one that finds something
+
+- **Start from valid inputs**, one for each branch that matters. From random
+  bytes the fuzzer hardly gets past a magic number or a checksum: test the code
+  behind it as well.
+- **For records, swap one value.** Take a valid record and put an odd value in
+  the place of one of its values: `null`, `1e999`, `NaN`, a list, a very long
+  text, half of a surrogate pair. In one engine random bytes found one fault, and
+  this way found the others.
+- **Say more than "it does not panic"**: nothing is lost, what is written can be
+  read back, two ways to work something out agree.
+- **Give it a limit of its own.** Go ends an input that runs without end together
+  with the run and reports nothing. Count the steps, or limit the time.
+- **Run the program on real files too.** A fuzz test holds only what somebody
+  thought of saying.
 
 This follows [OSS-Fuzz](https://google.github.io/oss-fuzz/), Google's service for
 open source. It takes a project only if it has a significant user base or is
