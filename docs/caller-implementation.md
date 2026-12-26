@@ -173,8 +173,9 @@ environment; the current workflow passes only `DEPLOY_ENV` and
 
 ### Code security
 
-Enable **Dependabot alerts**. For public callers, enable **secret scanning**
-and **push protection**. Repository-level secret scanning and push protection
+Enable **Dependabot alerts**. For public callers, enable **Private vulnerability
+reporting**, whose form `SECURITY.md` links, **secret scanning** and **push
+protection**. Repository-level secret scanning and push protection
 are unavailable for private Get-Sybers personal-account repositories; private
 repository support requires organization ownership and GitHub Secret
 Protection on an eligible plan. The existing gitleaks CI gate detects secrets
@@ -247,7 +248,8 @@ reads `.lycheeignore` from the working directory only, so with
 | `.github/workflows/ci.yml` | `templates/ci-<stack>.yml` | Every repository |
 | `.github/workflows/links.yml`, `update.yml` | `templates/` | Recommended for private and public callers |
 | `.github/workflows/rules.yml`, with the rules as `.github/rulesets/main.json` and `tags.json` and the [controller manifest](#ansible-deployment-controller) | `templates/rules.yml`; the rule files from the handbook template | Every repository that requires `all_green` |
-| `.github/workflows/scorecard.yml` (public only) | `templates/` | Recommended |
+| `.github/workflows/scorecard.yml` | `templates/` | Every public repository: the [OpenSSF practices](ci-workflow-standard.md#openssf-practices) |
+| The content of `SECURITY.md` | `templates/SECURITY.md` | Every repository, for the same reason |
 | `.github/workflows/release.yml` with `.github/scripts/{lint,test,build,deploy}.sh` | `templates/release.yml` | Staged releases |
 | `.github/workflows/release.yml` with `.goreleaser.yaml` | `templates/release-go.yml` | Go releases |
 | `.github/workflows/release.yml` | `templates/release-image.yml` or `templates/release-template.yml` | [Images and LXC templates](#images-and-lxc-templates) |
@@ -536,12 +538,18 @@ not ask for a new version.
 ### A repository with a CI of its own
 
 A repository may call BalrogsGate only to release, or only to raise its pins,
-and keep a CI of its own. The lint tier is then not there to notice an old pin,
-so its CI gets the check as a job, and its `all_green` waits for it:
+and keep a CI of its own. The lint tier is then not there to notice an old pin
+or a security policy that leads nowhere, so its CI gets both checks as jobs, and
+its `all_green` waits for them:
 
 ```yaml
   balrogsgate:
     uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-latest-release.yml@vX.Y.Z
+    permissions:
+      contents: read
+
+  openssf:
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-openssf.yml@vX.Y.Z
     permissions:
       contents: read
 ```

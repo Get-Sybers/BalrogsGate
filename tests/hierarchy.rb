@@ -119,6 +119,13 @@ end
   fail!("reusable-release.yml: #{job} must not get OIDC") if release.dig(job, "permissions", "id-token")
 end
 
+# A download that is refused once is tried again: GitHub answers 403 or 503 now and then.
+Dir[File.join(ROOT, ".github/workflows/*.yml")].each do |file|
+  File.readlines(file).grep(/^\s*curl /).each do |line|
+    fail!("#{File.basename(file)}: a download must be tried again: #{line.strip}") unless line.include?(" --retry 5 --retry-all-errors --retry-delay 5 ")
+  end
+end
+
 # Pinning: third-party actions by full SHA with a version comment; BalrogsGate by release tag placeholder.
 files = Dir[File.join(ROOT, ".github/workflows/*.yml")] + Dir[File.join(ROOT, "templates/*.yml")]
 files.each do |file|

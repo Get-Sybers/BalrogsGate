@@ -246,13 +246,13 @@ end
 repository do
   commit(`git -C #{ROOT} ls-files`.lines.map(&:chomp).to_h { |file| [file, File.read(File.join(ROOT, file))] }, "root")
   # The Go gate and the release workflow are called by jobs here, on the stand-in module, so neither is named.
-  commit({ "templates/ci-go.yml" => "name: CI\n", ".github/workflows/reusable-shell.yml" => "on:\n  workflow_call:\n", "tests/changes.rb" => "# changed\n",
+  commit({ "templates/ci-go.yml" => "name: CI\n", ".github/workflows/reusable-rules.yml" => "on:\n  workflow_call:\n", "tests/changes.rb" => "# changed\n",
            ".github/workflows/reusable-go.yml" => "on:\n  workflow_call:\n", ".github/workflows/reusable-release-version.yml" => "on:\n  workflow_call:\n",
            ".github/workflows/reusable-changes.yml" => "on:\n  workflow_call:\n", "docs/secure-release.md" => "# changed\n" })
   ok, decision, out, listed = planner(paths: HUB["paths"], not_needed: HUB["not-needed"], not_run: HUB["not-run"])
   raise "BalrogsGate's own plan failed:\n#{out}" unless ok && decision == "true"
   raise "BalrogsGate must name the uncalled workflow, and only that: #{listed}" unless
-    listed.map { |item| item["path"] } == [".github/workflows/reusable-shell.yml"] && listed.all? { |item| item["why"].length > 20 }
+    listed.map { |item| item["path"] } == [".github/workflows/reusable-rules.yml"] && listed.all? { |item| item["why"].length > 20 }
 end
 
 # The job fails when it ends without a decision, whichever planner ran.

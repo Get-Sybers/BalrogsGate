@@ -1,0 +1,81 @@
+---
+# What the OpenSSF asks of every repository, as far as its files and settings
+# show it: a security policy by which a hole can really be reported, GitHub's
+# private reports switched on, and the OpenSSF scan in place.
+#
+# The lint tier calls it. A repository with a CI of its own calls it by itself.
+name: Reusable | OpenSSF practices
+
+on:
+  workflow_call:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  practices:
+    name: Practices
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Public or private
+        id: repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          private="$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)"
+          if [[ "$private" != true && "$private" != false ]]; then
+            echo "::error::GitHub does not say whether this repository is private."
+            exit 1
+          fi
+          echo "private=$private" >> "$GITHUB_OUTPUT"
+      - name: A vulnerability can be reported
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRIVATE: ${{ steps.repository.outputs.private }}
+        run: |
+          # In the order in which GitHub looks for it.
+          policy=""
+          for file in .github/SECURITY.md SECURITY.md docs/SECURITY.md; do
+            if [[ -f "$file" ]]; then
+              policy="$file"
+              break
+            fi
+          done
+          if [[ -z "$policy" ]]; then
+            echo "::error::There is no SECURITY.md, so nobody can tell where to report a vulnerability. Copy templates/SECURITY.md of BalrogsGate."
+            exit 1
+          fi
+          status=0
+          bad() {
+            echo "::error file=$policy::$1"
+            status=1
+          }
+          grep -qi vulnerab "$policy" || bad "The policy does not speak of vulnerabilities."
+          grep -qiE '(^|[^0-9])[1-9][0-9]* (working |business )?(days|weeks)' "$policy" || bad "The policy has to say by when a report is answered, in figures, as in 'within 14 days'."
+          if [[ "$PRIVATE" == true ]]; then
+            # GitHub has no private reports for a private repository: its readers know its owner.
+            exit "$status"
+          fi
+          form="https://github.com/$GITHUB_REPOSITORY/security/advisories/new"
+          grep -qiF "$form" "$policy" || bad "The policy has to link the form for a private report: $form"
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/private-vulnerability-reporting" --jq .enabled)" != true ]]; then
+            bad "The form for a private report is switched off, and only the owner reaches it: Settings, Advanced Security, Private vulnerability reporting."
+          fi
+          exit "$status"
+      - name: The OpenSSF scan is there
+        if: steps.repository.outputs.private == 'false'
+        run: |
+          if ! grep -rqE '^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*ossf/scorecard-action@' .github/workflows; then
+            echo "::error::No workflow runs the OpenSSF Scorecard. Copy templates/scorecard.yml of BalrogsGate as .github/workflows/scorecard.yml."
+            exit 1
+          fi

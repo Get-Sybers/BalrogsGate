@@ -3,12 +3,18 @@
 # update one "Link checker report" issue; the run stays green when lychee found
 # broken links so a transient outage is not a red run, and turns red only when
 # lychee itself fails.
+#
+# The job declares no permission of its own, so it holds what its caller grants:
+# `issues: write` for the report, or `contents: read` alone with `report` off.
 name: Reusable | Links
 
 on:
   workflow_call:
-
-permissions: {}
+    inputs:
+      report:
+        description: Open or update the report issue; off, the run only says what it found
+        type: boolean
+        default: true
 
 env:
   LYCHEE_VERSION: "0.24.2"
@@ -23,9 +29,6 @@ jobs:
     name: External links
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    permissions:
-      contents: read
-      issues: write
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -35,7 +38,7 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: |
           tarball="lychee-x86_64-unknown-linux-gnu.tar.gz"
-          curl -fsSLO "https://github.com/lycheeverse/lychee/releases/download/lychee-v$LYCHEE_VERSION/$tarball"
+          curl -fsSLO --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/lycheeverse/lychee/releases/download/lychee-v$LYCHEE_VERSION/$tarball"
           echo "$LYCHEE_SHA256  $tarball" | sha256sum -c -
           tar xzf "$tarball" "${tarball%.tar.gz}/lychee"
           sudo install "${tarball%.tar.gz}/lychee" /usr/local/bin/lychee
@@ -49,9 +52,10 @@ jobs:
           [[ -f .github/lychee.toml ]] && config=(--config .github/lychee.toml)
           lychee --no-progress --cache --max-cache-age 1d --format markdown --output lychee-report.md "${config[@]}" . || code=$?
           echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          [[ ! -f lychee-report.md ]] || cat lychee-report.md >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
           [[ "$code" -eq 0 || "$code" -eq 2 ]]
       - name: Open or update the report issue
-        if: steps.lychee.outputs.exit_code == '2'
+        if: inputs.report && steps.lychee.outputs.exit_code == '2'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
