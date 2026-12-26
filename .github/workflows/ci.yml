@@ -174,6 +174,7 @@ jobs:
     with:
       changelog: tests/gomodule/CHANGELOG.md
       names: tests/gomodule/greet.go
+      go-modules: tests/gomodule
       publish: false
 
   # The container gate, run on the two stand-in images.

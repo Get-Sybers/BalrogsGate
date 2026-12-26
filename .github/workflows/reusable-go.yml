@@ -26,8 +26,8 @@ on:
         default: ""
       tags:
         description: >-
-          Build-tag sets, separated by spaces; every module is also vetted, built
-          and tested with each. A comma joins the tags of one set.
+          Build-tag sets, separated by spaces; every module is also linted, vetted,
+          built and tested with each. A comma joins the tags of one set.
         type: string
         default: ""
       cross:
@@ -187,8 +187,11 @@ jobs:
             lower="$lower/$MODULE"
           fi
           path="$(jq -r '.Module.Path // ""' <<< "$mod")"
-          if [[ "$path" != "$want" && "$path" != "$lower" ]]; then
-            bad "go.mod names the module $path, and it has to be $want: the repository's own name, as GitHub has it or all in lower case"
+          # From the second major version on, Go wants that version at the end of the path.
+          plain="$path"
+          if [[ "$path" =~ ^(.+)/v([2-9]|[1-9][0-9]+)$ ]]; then plain="${BASH_REMATCH[1]}"; fi
+          if [[ "$path" != "$want" && "$path" != "$lower" && "$plain" != "$want" && "$plain" != "$lower" ]]; then
+            bad "go.mod names the module $path, and it has to be $want: the repository's own name, as GitHub has it or all in lower case, with the major version at the end from /v2 on"
           fi
 
           if jq -e '[.Replace[]? | .New.Path | select(test("^(\\.|/|[A-Za-z]:\\\\)"))] | length > 0' <<< "$mod" > /dev/null; then
@@ -252,6 +255,8 @@ jobs:
         run: go mod tidy -diff
       - name: golangci-lint (.golangci.yml, config verified)
         # At the root, golangci-lint finds .golangci.yml from the module directory itself.
+        env:
+          TAGS: ${{ inputs.tags }}
         run: |
           config=()
           for file in .golangci.yml .golangci.yaml .golangci.toml .golangci.json; do
@@ -259,6 +264,12 @@ jobs:
           done
           golangci-lint config verify "${config[@]}"
           golangci-lint run "${config[@]}" ./...
+          # What lies behind a build tag is seen only with that tag.
+          read -r -a sets <<< "$TAGS"
+          for set in "${sets[@]}"; do
+            echo "With the build tags $set:"
+            golangci-lint run "${config[@]}" --build-tags "$set" ./...
+          done
 
   test:
     # Builds and tests. No name of its own, as for `lint`.

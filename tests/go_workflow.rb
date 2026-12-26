@@ -118,6 +118,22 @@ fail!("inputs: well-formed ones were rejected") unless
   end
 end
 
+# golangci-lint runs once without a tag and once with each set, or nobody lints what lies behind a tag.
+linter = step.call("lint", "golangci-lint (.golangci.yml, config verified)")
+fail!("reusable-go.yml: the linter must get the build-tag sets through env") unless linter.dig("env", "TAGS") == "${{ inputs.tags }}"
+Dir.mktmpdir("linter-") do |bin|
+  File.write(File.join(bin, "golangci-lint"), "#!/usr/bin/env bash\necho \"called: $*\"\n[[ \"$*\" != *\"$FAILS\"* ]]\n")
+  File.chmod(0o755, File.join(bin, "golangci-lint"))
+  run = ->(tags, fails = "never") { run_go_step(linter["run"], { "x.go" => "package x\n" }, commit: false, env: { "PATH" => "#{bin}:#{ENV.fetch('PATH')}", "TAGS" => tags, "FAILS" => fails, "GITHUB_WORKSPACE" => "/nowhere" }) }
+  calls = ->(out) { out.lines.grep(/^called: /).map { |line| line.delete_prefix("called: ").strip } }
+  ok, out = run.call("")
+  fail!("lint: without tags: #{out}") unless ok && calls.call(out) == ["config verify", "run ./..."]
+  ok, out = run.call("slow integration,fuse")
+  fail!("lint: with tags: #{out}") unless ok && calls.call(out) == ["config verify", "run ./...", "run --build-tags slow ./...", "run --build-tags integration,fuse ./..."]
+  ok, = run.call("slow", "--build-tags slow")
+  fail!("lint: a finding behind a build tag must fail") if ok
+end
+
 # Structure: the Go standard's rules over one module's own directory.
 structure = step.call("lint", "Structure of the module")["run"]
 MOD = "module github.com/Owner/Repo\n\ngo 1.22\n"
@@ -147,6 +163,15 @@ fail!("structure: empty files are not copies of each other: #{out}") unless ok
 # The Go standard writes a module path in lower case, whatever the repository's name on GitHub.
 ok, out = run_go_step(structure, GOOD.merge("go.mod" => MOD.sub("Owner/Repo", "owner/repo")))
 fail!("structure: a module path in lower case was rejected: #{out}") unless ok
+# From the second major version on, Go wants that version at the end of the path, and never /v0, /v1 or a leading zero.
+["Owner/Repo/v2", "Owner/Repo/v3", "Owner/Repo/v12", "owner/repo/v2"].each do |path|
+  ok, out = run_go_step(structure, GOOD.merge("go.mod" => MOD.sub("Owner/Repo", path)))
+  fail!("structure: the module path #{path} was rejected: #{out}") unless ok
+end
+["Owner/Repo/v1", "Owner/Repo/v0", "Owner/Repo/v02", "Owner/Repo/v2/v3", "Owner/Repo/version2", "Owner/Other/v2"].each do |path|
+  ok, out = run_go_step(structure, GOOD.merge("go.mod" => MOD.sub("Owner/Repo", path)))
+  fail!("structure: the module path #{path} was accepted") if ok || !out.include?("it has to be github.com/Owner/Repo:")
+end
 # Two test cases may well expect the same output, and vendored code is not ours to change.
 ok, out = run_go_step(structure, GOOD.merge("testdata/a.golden" => "same\n", "x/testdata/b.golden" => "same\n", "vendor/y/LICENSE" => "same\n", "third_party/z.txt" => "same\n"))
 fail!("structure: equal test data was taken for a file kept twice: #{out}") unless ok
@@ -159,6 +184,8 @@ ok, out = run_go_step(structure, nested, chdir: "sub")
 fail!("structure: a module in a directory was rejected: #{out}") unless ok
 ok, = run_go_step(structure, nested.merge("sub/go.mod" => MOD), chdir: "sub")
 fail!("structure: a module in a directory must name the directory") if ok
+ok, out = run_go_step(structure, nested.merge("sub/go.mod" => MOD.sub("Repo", "Repo/sub/v2")), chdir: "sub")
+fail!("structure: the second major version of a module in a directory was rejected: #{out}") unless ok
 upper = nested.reject { |path, _| path.start_with?("sub/") }.merge("Sub/go.mod" => MOD.sub("Owner/Repo", "owner/repo/Sub"), "Sub/lib.go" => LIB, "Sub/lib_test.go" => LIB_TEST)
 ok, out = run_go_step(structure, upper, chdir: "Sub")
 fail!("structure: a module in a directory of a lower-case path was rejected: #{out}") unless ok

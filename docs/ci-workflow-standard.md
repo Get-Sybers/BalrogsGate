@@ -163,7 +163,8 @@ code, moving design notes into `docs/`, or splitting the file.
   its own directory with `GOWORK=off`, on the Go version its `go.mod` names.
 - The Go gate holds each module to the Go standard's structure: the module
   path is `github.com/<owner>/<repository>`, as GitHub has it or all in lower
-  case, then the module's directory; no `replace` points at a directory; no
+  case, then the module's directory, and the major version from `/v2` on, as Go
+  wants it; no `replace` points at a directory; no
   assertion library is required directly; no exported name starts with `Get`;
   no file is kept twice inside the module's directory, except under
   `testdata/`, `vendor/` and `third_party/`, where two golden files may well

@@ -428,7 +428,7 @@ when a file changes. Five inputs add to that:
 | --- | --- |
 | `platforms` | The runners every module is built and tested on, as a JSON list; `windows-2025` and `macos-15` beside the two for Linux |
 | `cross` | GOOS/GOARCH pairs, as in `windows/amd64 darwin/arm64`: every module is also built for each with cgo off |
-| `tags` | Build-tag sets, as in `fuse integration,slow`: every module is also vetted, built and tested with each |
+| `tags` | Build-tag sets, as in `fuse integration,slow`: every module is also linted, vetted, built and tested with each |
 | `vet-flags` | Flags for `go vet`, as in `-unsafeptr=false` |
 | `get-accessors` | Accepts exported `Get` names, for a module that mirrors a foreign API |
 
@@ -462,6 +462,16 @@ nothing. `names` lists files that have to carry the same version, one to a
 line, such as the Go file that holds a `Version` constant: the job fails when
 one does not, whichever of the two was raised alone. `changelog` names
 another file than `CHANGELOG.md`.
+
+`go-modules` names the folders that hold a Go module, one to a line. Go finds
+such a module only by a tag with the folder's name, so each gets
+`<folder>/vX.Y.Z` on the commit of the release. A module with versions of its
+own does not belong there: this job gives it the version of the repository.
+
+The version also has to be one that Go can find, for the module at the root and
+for each of these: from 2.0.0 on, the module's path ends in the major version,
+such as `/v2`. The job stops otherwise, because a released version cannot be
+changed afterwards.
 
 The job declares no permission of its own, so it holds what the caller
 grants. With `contents: write` it releases, and only from the default branch:
