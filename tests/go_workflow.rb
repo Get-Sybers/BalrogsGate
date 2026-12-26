@@ -22,7 +22,7 @@ text = File.read(File.join(ROOT, ".github/workflows/reusable-go.yml"))
 fail!("reusable-go.yml: the Go gate must not run make") if text.match?(/^\s*(run: |)make\b/) || text.include?("make conform")
 fail!("reusable-go.yml: the Go gate must not require go.work") if text.include?("hashFiles('go.work')")
 
-%w[lint test fetch vuln].each do |job|
+%w[lint test fetch fuzz vuln].each do |job|
   fail!("reusable-go.yml: #{job} must use the installed Go toolchain") unless jobs.dig(job, "env", "GOTOOLCHAIN") == "local"
   fail!("reusable-go.yml: #{job} must build each module on its own") unless jobs.dig(job, "env", "GOWORK") == "off"
   fail!("reusable-go.yml: #{job} must run in each module's directory") unless jobs.dig(job, "defaults", "run", "working-directory") == "${{ matrix.module }}"
@@ -228,6 +228,29 @@ ok, out = run_go_step(generate, GEN.merge("word_gen.txt" => "one\r\n"), config: 
 fail!("generate: a current artefact was rejected for its line endings: #{out}") unless ok
 ok, out = run_go_step(generate, GEN.merge("word_gen.txt" => "stale\r\n"), config: windows)
 fail!("generate: a stale artefact was accepted beside other line endings") if ok || !out.include?("word_gen.txt")
+
+# fuzz: every fuzz test of the module, and of no other one in its folders; what breaks one is named, shown and kept.
+fuzz = step.call("fuzz", "Every fuzz test, for a while")
+fail!("reusable-go.yml: fuzzing must be longer on a schedule") unless fuzz["env"] == { "SECONDS_EACH" => "${{ github.event_name == 'schedule' && inputs.fuzz-seconds-scheduled || inputs.fuzz-seconds }}" }
+fail!("reusable-go.yml: each fuzz test runs for a change, and 0 turns it off") unless inputs.dig("fuzz-seconds", "default") == 30 && inputs.dig("fuzz-seconds-scheduled", "default") == 300 && jobs.dig("fuzz", "if") == "inputs.fuzz-seconds > 0"
+restore, save = ["Take up what earlier runs learned", "Keep what this run learned"].map { |name| step.call("fuzz", name).fetch("with") }
+fail!("reusable-go.yml: a run must take up what an earlier one kept") unless restore.values_at("path", "key") == save.values_at("path", "key") && save["key"].start_with?(restore["restore-keys"].strip)
+target = ->(name, body) { "package x\n\nimport \"testing\"\n\nfunc #{name}(f *testing.F) {\n\tf.Add([]byte(\"a\"))\n\tf.Fuzz(func(t *testing.T, data []byte) {\n\t\t#{body}\n\t})\n}\n" }
+HOLDS = "_ = len(data)".freeze
+BREAKS = "if len(data) > 1 {\n\t\t\tpanic(\"two\")\n\t\t}".freeze
+MODULE = { "go.mod" => "module example.invalid/x\n\ngo 1.27\n", "x.go" => "package x\n" }.freeze
+run_fuzz = ->(files) { Dir.mktmpdir("fuzz-") { |temp| run_go_step(fuzz["run"], MODULE.merge(files), env: { "TMPDIR" => temp, "SECONDS_EACH" => "1", "GOWORK" => "off", "GOFLAGS" => "" }) } }
+ok, out = run_fuzz.call({ "a_test.go" => target.call("FuzzOne", HOLDS), "deep/x.go" => "package x\n", "deep/b_test.go" => target.call("FuzzTwo", HOLDS) })
+fail!("fuzz: tests that hold were refused: #{out}") unless ok && %w[FuzzOne FuzzTwo].all? { |name| out.match?(/\| `#{name}` \| `example.invalid\/x(\/deep)?` \| [1-9][0-9]* \| holds \|/) }
+ok, out = run_fuzz.call({ "a_test.go" => target.call("FuzzOne", BREAKS), "deep/x.go" => "package x\n", "deep/b_test.go" => target.call("FuzzTwo", HOLDS) })
+fail!("fuzz: a test that breaks was accepted: #{out}") if ok
+["::error title=Fuzzing::FuzzOne in example.invalid/x breaks", "| `FuzzOne` | `example.invalid/x` |", "| **broken** |", "== testdata/fuzz/FuzzOne/", "go test fuzz v1", "| `FuzzTwo` | `example.invalid/x/deep` |"].each { |text_| fail!("fuzz: the finding lacks #{text_}: #{out}") unless out.include?(text_) }
+ok, out = run_fuzz.call({ "a_test.go" => "package x\n\nimport \"testing\"\n\nfunc TestOne(t *testing.T) {}\n" })
+fail!("fuzz: a module without a fuzz test is told so: #{out}") unless ok && out.include?("::warning title=Fuzzing::The module example.invalid/x has no fuzz test.")
+ok, out = run_fuzz.call({ "a_test.go" => target.call("FuzzOne", "undefined()"), "deep/x.go" => "package x\n", "deep/b_test.go" => target.call("FuzzTwo", HOLDS) })
+fail!("fuzz: tests that do not build are no missing tests, and the others still run: #{out}") if ok || !out.include?("::error title=Fuzzing::The tests of example.invalid/x do not build") || out.include?("has no fuzz test") || !out.include?("| `FuzzTwo` |")
+ok, out = run_fuzz.call({ "a_test.go" => target.call("FuzzOne", HOLDS), "other/go.mod" => "module example.invalid/y\n\ngo 1.27\n", "other/y.go" => "package y\n", "other/y_test.go" => target.call("FuzzOther", BREAKS).sub("package x", "package y") })
+fail!("fuzz: another module in a folder has a job of its own: #{out}") unless ok && !out.include?("FuzzOther")
 
 # fetch: the module as Go's proxy would make it, built from outside the checkout.
 fail!("reusable-go.yml: a requirement must come from Go's proxy and from nowhere else") unless jobs.dig("fetch", "env", "GOPROXY") == "https://proxy.golang.org"

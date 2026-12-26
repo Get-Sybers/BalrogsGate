@@ -421,8 +421,9 @@ already does, and say in the Makefile where the rest runs.
 
 Without being asked, `reusable-go.yml` holds every module to the Go standard's
 structure, runs `go generate` where a module has a directive and fails when a
-file changes, and fetches each module as Go's proxy would serve it and builds
-it from outside. Five inputs add to that:
+file changes, runs every [fuzz test](#fuzz-tests) for a while, and fetches each
+module as Go's proxy would serve it and builds it from outside. Seven inputs add
+to that:
 
 | Input | Adds |
 | --- | --- |
@@ -431,9 +432,31 @@ it from outside. Five inputs add to that:
 | `tags` | Build-tag sets, as in `fuse integration,slow`: every module is also linted, vetted, built and tested with each, and built with each as Go's proxy would serve it |
 | `vet-flags` | Flags for `go vet`, as in `-unsafeptr=false` |
 | `get-accessors` | Accepts exported `Get` names, for a module that mirrors a foreign API |
+| `fuzz-seconds`, `fuzz-seconds-scheduled` | How long each fuzz test runs, for a change (30) and on a schedule (300); `fuzz-seconds: 0` turns fuzzing off |
 
 The files the lint tier requires of every repository are listed above; name
 what a Go repository needs beside them in the lint tier's `must-have`.
+
+### Fuzz tests
+
+What reads a file, a message or an answer from outside gets a
+[fuzz test](https://go.dev/doc/security/fuzz/), a function `FuzzXxx` in a
+`_test.go` file. It names a few inputs to start from and says what holds for
+every input: the parser returns and does not panic, it stays within its limits,
+it gives the same answer twice. Go makes up the rest.
+
+- **For a change** each runs half a minute, beside the other checks. **On a
+  schedule** it runs five minutes, and takes up the inputs that earlier runs
+  found interesting, so it gets further from night to night.
+- **When an input breaks one**, the job fails, prints the input and keeps it as
+  an artifact below `testdata/fuzz/`. Commit that file with the repair: from then
+  on, `go test` runs it every time.
+- A module without a fuzz test gets a warning.
+
+This follows [OSS-Fuzz](https://google.github.io/oss-fuzz/), Google's service for
+open source. It takes a project only if it has a significant user base or is
+critical to the world's infrastructure. For one that has grown to that, it runs
+the same Go fuzz tests on its own machines.
 
 ### Releasing the version the changelog names
 
