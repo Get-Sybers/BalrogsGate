@@ -423,9 +423,8 @@ already does, and say in the Makefile where the rest runs.
 
 Without being asked, `reusable-go.yml` holds every module to the Go standard's
 structure, runs `go generate` where a module has a directive and fails when a
-file changes, runs every [fuzz test](#fuzz-tests) for a while, and fetches each
-module as Go's proxy would serve it and builds it from outside. Seven inputs add
-to that:
+file changes, and fetches each module as Go's proxy would serve it and builds it
+from outside. Seven inputs add to that:
 
 | Input | Adds |
 | --- | --- |
@@ -434,18 +433,22 @@ to that:
 | `tags` | Build-tag sets, as in `fuse integration,slow`: every module is also linted, vetted, built and tested with each, and built with each as Go's proxy would serve it |
 | `vet-flags` | Flags for `go vet`, as in `-unsafeptr=false` |
 | `get-accessors` | Accepts exported `Get` names, for a module that mirrors a foreign API |
-| `fuzz-seconds`, `fuzz-seconds-scheduled` | How long each fuzz test runs, for a change (30) and on a schedule (300); `fuzz-seconds: 0` turns fuzzing off |
+| `fuzz-seconds`, `fuzz-seconds-scheduled` | [Fuzzing](#fuzz-tests), which is off without it: how long each fuzz test runs, for a change (as in `30`) and on a schedule (300) |
 
 The files the lint tier requires of every repository are listed above; name
 what a Go repository needs beside them in the lint tier's `must-have`.
 
 ### Fuzz tests
 
-What reads a file, a message or an answer from outside gets a
+What reads a file, a message or an answer from outside can have a
 [fuzz test](https://go.dev/doc/security/fuzz/), a function `FuzzXxx` in a
 `_test.go` file. It names a few inputs to start from and says what holds for
 every input: the parser returns and does not panic, it stays within its limits,
 it gives the same answer twice. Go makes up the rest.
+
+Without being asked, the gate makes up nothing: `go test` runs each fuzz test on
+its first inputs and on those below `testdata/fuzz/`, like any other test. With
+`fuzz-seconds: 30`:
 
 - **For a change** each runs half a minute, beside the other checks. **On a
   schedule** it runs five minutes, and takes up the inputs that earlier runs
@@ -460,15 +463,21 @@ it gives the same answer twice. Go makes up the rest.
 - A module without a fuzz test gets a warning, and so does a test that tried
   fewer than ten inputs. Tests that do not build fail the run.
 
-The job that calls the gate grants the permission to log the issue:
+The job that calls the gate asks for it, and grants the permission to log the
+issue:
 
 ```yaml
     permissions:
       contents: read
       issues: write
+    with:
+      fuzz-seconds: 30
 ```
 
-Without it, and for a pull request from a fork, the summary of the job `fuzz`
+What a fuzz test finds is a lead and no proof, and neither is a repair that only
+the test itself confirms: hold it against a real file or another program.
+
+Without the permission, and for a pull request from a fork, the summary of the job `fuzz`
 holds the text of the issue, and a warning says so.
 
 #### Writing one that finds something

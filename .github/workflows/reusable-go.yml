@@ -3,8 +3,8 @@
 # DX_DFIR's checks do: no Makefile or go.work is needed. Every go.mod tracked in
 # the repository is a module; each is linted in its own directory first, where
 # its structure is held to the Go standard too, then built and tested on every
-# platform, fetched and built as Go's proxy would serve it, fuzzed, and checked
-# with govulncheck.
+# platform, fetched and built as Go's proxy would serve it, and checked with
+# govulncheck. Its fuzz tests get inputs of their own where the caller asks for it.
 # Reads each go.mod, .golangci.yml and the golangci-lint pin in
 # .pre-commit-config.yaml; the two configuration files sit under .github/ or at
 # the root (.github/ wins).
@@ -39,9 +39,9 @@ on:
         type: string
         default: ""
       fuzz-seconds:
-        description: Seconds that each fuzz test runs for a change; 0 turns fuzzing off
+        description: Seconds that each fuzz test runs for a change; 0, the default, leaves fuzzing off, on a schedule too
         type: number
-        default: 30
+        default: 0
       fuzz-seconds-scheduled:
         description: Seconds that each fuzz test runs on a schedule
         type: number
@@ -502,11 +502,11 @@ jobs:
           echo "$path: fetched as a release would be, and built from outside. Commands installed: ${commands:-none}" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
   fuzz:
-    # Every fuzz test, with inputs nobody thought of: briefly for a change and
-    # longer on a schedule. What a run learns is kept for the next one. An input
-    # that breaks a test turns nothing red: `fuzz-issues` logs it as an issue.
-    # Once it is committed below testdata/fuzz/, `test` runs it, and there it
-    # counts. No name of its own, as for `lint`.
+    # Where the caller asks for it: every fuzz test, with inputs nobody thought of,
+    # briefly for a change and longer on a schedule. What a run learns is kept for
+    # the next one. An input that breaks a test turns nothing red: `fuzz-issues` logs
+    # it as an issue. Once it is committed below testdata/fuzz/, `test` runs it, and
+    # there it counts. No name of its own, as for `lint`.
     needs:
       - modules
       - lint
