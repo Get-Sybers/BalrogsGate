@@ -6,7 +6,6 @@
 # Third-party tools are installed from release archives verified against the
 # SHA-256 pinned here: the Actions allowlist admits only Get-Sybers, GitHub and
 # Marketplace-verified creators. Raise a version and its checksum together.
-# Go tools use `go install`, which verifies them against the Go checksum database.
 # Documentation (Markdown, links, spelling) is linted by reusable-docs.yml.
 # A caller keeps each tool's configuration under .github/ or, as the handbook
 # lays it out, at the root, with the same file name; .github/ wins.
@@ -59,6 +58,7 @@ env:
   GITLEAKS_VERSION: "8.30.1"
   GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
   SCC_VERSION: "4.1.0"
+  SCC_SHA256: "c7328436d3027f4357d3d7853f7dc3ac2bbcb4ca08f1adad91a27c593884079b"
 
 defaults:
   run:
@@ -187,23 +187,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: stable
-          cache: false
-      - name: Install scc
-        # `go install` verifies the module against the Go checksum database.
-        env:
-          GOTOOLCHAIN: auto
+      - name: Install scc (checksum pinned)
+        working-directory: ${{ runner.temp }}
         run: |
-          for attempt in 1 2 3; do
-            if go install "github.com/boyter/scc/v4@v$SCC_VERSION"; then exit 0; fi
-            echo "Attempt $attempt failed."
-            if ((attempt < 3)); then sleep $((attempt * 15)); fi
-          done
-          echo "::error::scc could not be installed in three attempts."
-          exit 1
+          tarball="scc_Linux_x86_64.tar.gz"
+          curl -fsSLO --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/boyter/scc/releases/download/v$SCC_VERSION/$tarball"
+          echo "$SCC_SHA256  $tarball" | sha256sum -c -
+          tar xzf "$tarball" scc
+          sudo install scc /usr/local/bin/scc
       - name: Count comment and code lines
         # scc honours .gitignore, .ignore and .sccignore; --no-min-gen skips
         # generated ("do not edit") and minified files.

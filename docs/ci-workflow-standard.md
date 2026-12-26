@@ -119,6 +119,26 @@ Instead, `reusable-changes.yml` decides inside the run:
   schedules, manual runs, merge queues, the first commit, and an unknown base.
 - Superseded PR runs are cancelled; runs on `main` are not.
 
+## Caches
+
+[GitHub's rules](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching)
+decide what a cache is worth, and each has a consequence here:
+
+- **A caller runs on its default branch.** A cache that a pull request saves is
+  given to that pull request alone, and what a run on the default branch saves is
+  given to every one. The templates start on a push to `main`. A caller without
+  that trigger begins each pull request with empty caches.
+- **A key names all that decides the content.** A cache that is found under its
+  exact key is never written again. golangci-lint, which takes about a minute to
+  compile, is kept under its version, Go's and the runner's.
+- **A job does without.** What nobody used for seven days is deleted, and all the
+  caches of a repository together have 10 GB. A tool with a release archive is
+  not cached: it is downloaded and held to its checksum.
+- **Nothing that is published comes from a cache.** Cached files are not signed,
+  so no release workflow of BalrogsGate reads one.
+- **No secret goes into a cached folder.** Whoever can open a pull request can
+  read what the default branch has cached.
+
 ## The latest release
 
 A caller runs what the release it pins holds, so a pin that falls behind keeps
@@ -190,8 +210,8 @@ code, moving design notes into `docs/`, or splitting the file.
 
 - Third-party actions are pinned to a full commit SHA with a `# vX.Y.Z`
   comment. Tools from outside the Actions allowlist (gitleaks, lychee, typos,
-  shellcheck, shfmt, bats, hadolint, trivy) are installed from release archives
-  checked against a SHA-256 pinned in the reusable workflow. Go tools (scc, govulncheck,
+  shellcheck, shfmt, bats, hadolint, trivy, scc) are installed from release archives
+  checked against a SHA-256 pinned in the reusable workflow. Go tools (govulncheck,
   golangci-lint, goreleaser) use
   `go install`, which verifies them against the Go checksum database; only
   those installation steps allow automatic Go toolchain downloads. Build,

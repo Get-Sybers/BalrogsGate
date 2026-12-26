@@ -37,7 +37,14 @@ end
   fail!("reusable-go.yml: #{name} must use go install") unless install["run"].include?("go install ")
 end
 fail!("reusable-go.yml: golangci-lint must come from the caller pre-commit pin") unless
-  step.call("lint", "Install golangci-lint")["run"].include?('select(.repo == "https://github.com/golangci/golangci-lint")')
+  step.call("lint", "Find the golangci-lint pin")["run"].include?('select(.repo == "https://github.com/golangci/golangci-lint")')
+# It is compiled once for a version of it, of Go and of the runner, and only the very same is taken from the cache.
+cache = step.call("lint", "Cache golangci-lint")
+parts = %w[runner.os runner.arch steps.golangci.outputs.rev steps.golangci.outputs.go]
+fail!("reusable-go.yml: the cache of golangci-lint must be kept by version, Go and runner") unless
+  cache.dig("with", "key") == "golangci-lint-#{parts.map { |part| "${{ #{part} }}" }.join("-")}" && !cache["with"].key?("restore-keys")
+fail!("reusable-go.yml: golangci-lint is compiled unless that very program is there") unless
+  step.call("lint", "Install golangci-lint")["if"] == "steps.#{cache["id"]}.outputs.cache-hit != 'true'"
 { "gofmt" => "gofmt -l", "go vet" => 'go vet "${flags[@]}" ./...', "go mod tidy" => "go mod tidy -diff",
   "golangci-lint" => 'golangci-lint run "${config[@]}" ./...' }.each do |name, command|
   fail!("reusable-go.yml: lint must run #{command}") unless step.call("lint", name)["run"].include?(command)

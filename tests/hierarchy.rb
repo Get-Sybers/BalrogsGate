@@ -126,6 +126,17 @@ Dir[File.join(ROOT, ".github/workflows/*.yml")].each do |file|
   end
 end
 
+# Nothing that is published comes from a cache, whose files nobody signs. setup-go caches unless it is told not to.
+Dir[File.join(ROOT, ".github/workflows/reusable-release*.yml")].each do |file|
+  YAML.safe_load_file(file)["jobs"].each do |id, job|
+    Array(job["steps"]).each do |step|
+      cached = step["uses"].to_s.start_with?("actions/cache") || step.dig("with", "cache") ||
+               (step["uses"].to_s.start_with?("actions/setup-go@") && step.dig("with", "cache") != false)
+      fail!("#{File.basename(file)}: #{id}: #{step["name"]}: a release takes nothing from a cache") if cached
+    end
+  end
+end
+
 # Pinning: third-party actions by full SHA with a version comment; BalrogsGate by release tag placeholder.
 files = Dir[File.join(ROOT, ".github/workflows/*.yml")] + Dir[File.join(ROOT, "templates/*.yml")]
 files.each do |file|

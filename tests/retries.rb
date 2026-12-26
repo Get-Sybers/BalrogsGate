@@ -39,9 +39,8 @@ def attempts(file, job, name, tool, works_on, env: {}, each: 1, more: "")
   step = WORKFLOWS.fetch(file).fetch(job)["steps"].find { |item| item["name"] == name } || fail!("#{file}: no step #{name}")
   Dir.mktmpdir("retries-") do |dir|
     bin, calls = File.join(dir, "bin"), File.join(dir, "calls")
-    FileUtils.mkdir_p([bin, File.join(dir, ".github")])
+    FileUtils.mkdir_p(bin)
     File.write(calls, "")
-    File.write(File.join(dir, ".github/.pre-commit-config.yaml"), "repos:\n  - repo: https://github.com/golangci/golangci-lint\n    rev: v2.16.0\n")
     { tool => "echo \"$*\" >> #{calls}\n[ \"$(wc -l < #{calls})\" -gt #{(works_on - 1) * each} ] || exit 1\n#{more}", "sleep" => "" }.each do |name_, body|
       File.write(File.join(bin, name_), "#!/usr/bin/env bash\n#{body}\n")
       File.chmod(0o755, File.join(bin, name_))
@@ -52,9 +51,8 @@ def attempts(file, job, name, tool, works_on, env: {}, each: 1, more: "")
   end
 end
 
-[["reusable-go.yml", "lint", "Install golangci-lint at the .pre-commit-config.yaml pin", "go", {}],
+[["reusable-go.yml", "lint", "Install golangci-lint", "go", { "REV" => "v2.16.0" }],
  ["reusable-go.yml", "vuln", "Install govulncheck", "go", {}],
- ["reusable-lint.yml", "comments", "Install scc", "go", { "SCC_VERSION" => "3.7.0" }],
  ["reusable-ansible.yml", "molecule", "Install pinned collections", "ansible-galaxy", { "COLLECTION" => "." }]].each do |file, job, name, tool, env|
   { 1 => [true, 1], 2 => [true, 2], 3 => [true, 3], 4 => [false, 3] }.each do |works_on, (good, tries)|
     ok, tried, out = attempts(file, job, name, tool, works_on, env: env)

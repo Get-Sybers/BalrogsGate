@@ -14,16 +14,18 @@ BUDGET = STEPS.find { |step| step["name"] == "Hold every file and the repository
 
 def fail!(message) = raise(message)
 
-# Workflow shape: scc comes from the Go checksum database, and generated files are skipped.
+# Workflow shape: scc comes from its release, held to a checksum, and generated files are skipped.
 inputs = (WORKFLOW["on"] || WORKFLOW[true]).dig("workflow_call", "inputs")
 { "comment-budget" => 40, "comment-budget-total" => 25, "comment-budget-min-lines" => 50 }.each do |name, default|
   fail!("#{name} must be a number defaulting to #{default}") unless inputs.dig(name, "type") == "number" && inputs.dig(name, "default") == default
 end
 fail!("comments: 0 must turn the budget off") unless JOB["if"] == "inputs.comment-budget > 0"
 fail!("comments: must only read contents") unless JOB["permissions"] == { "contents" => "read" }
-install = STEPS.find { |step| step["name"] == "Install scc" }
-fail!("comments: install scc with go install at SCC_VERSION") unless install["run"].include?('go install "github.com/boyter/scc/v4@v$SCC_VERSION"')
-fail!("comments: scc installation must allow automatic Go toolchains") unless install.dig("env", "GOTOOLCHAIN") == "auto"
+install = STEPS.find { |step| step["name"] == "Install scc (checksum pinned)" }.fetch("run")
+fail!("comments: scc comes from its release at SCC_VERSION, and is checked before it is unpacked") unless
+  install.match?(%r{scc/releases/download/v\$SCC_VERSION/.*\$SCC_SHA256 .*sha256sum -c -.*tar xzf}m)
+fail!("comments: scc is not compiled") if STEPS.any? { |step| step["uses"].to_s.include?("setup-go") || step["run"].to_s.include?("go install") }
+fail!("comments: SCC_SHA256 must be a checksum") unless WORKFLOW.dig("env", "SCC_SHA256").to_s.match?(/\A[0-9a-f]{64}\z/)
 fail!("comments: SCC_VERSION must be exact") unless WORKFLOW.dig("env", "SCC_VERSION").to_s.match?(/\A\d+\.\d+\.\d+\z/)
 count = STEPS.find { |step| step["name"] == "Count comment and code lines" }.fetch("run")
 fail!("comments: count every file, skipping generated and minified ones") unless count.include?("scc --by-file --format json") && count.include?("--no-min-gen")
