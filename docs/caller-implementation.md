@@ -14,7 +14,7 @@ be opened by someone for its checks to start.
 | Need | Credential | Where it is configured |
 | --- | --- | --- |
 | Any caller, private or public, calls BalrogsGate's reusable workflows | None. BalrogsGate is public, so callers reference an exact release tag. | Not applicable |
-| Lint, technology gates, nightly links, Go releases, container publishing | The automatic `GITHUB_TOKEN`, scoped by each job's `permissions` | No credential to configure; private Go releases and container publishing have an attestation plan prerequisite (see [Environments](#environments-only-for-repositories-using-releaseyml)) |
+| Lint, technology gates, nightly links, Go releases, container publishing | The automatic `GITHUB_TOKEN`, scoped by each job's `permissions` | No credential to configure; private Go releases have an attestation plan prerequisite (see [Environments](#environments-staging-and-production-only-for-staged-releases)), and a release of an image or a template waits for the owner's yes (see [Images and LXC templates](#images-and-lxc-templates)) |
 | `update.yml`: a weekly pin-raise PR that triggers CI | A **fine-grained personal access token** of the repository's owner. A PR opened with `GITHUB_TOKEN` does not run CI. | `UPDATE_PINS_TOKEN`, a secret of the [environment `update-pins`](#environment-update-pins-for-repositories-using-updateyml) |
 | `release.yml`: deploy to `staging` and `production` | **OIDC** federation; no stored cloud keys | Cloud trust policy plus environment variables |
 
