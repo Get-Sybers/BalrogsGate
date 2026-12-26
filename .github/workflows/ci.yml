@@ -47,10 +47,12 @@ jobs:
         .github/tool-pins.yml
         ansible.cfg
         Makefile
-      # Nothing here runs either: Git reads one, and Dependabot the other.
+      # No gate depends on these: Git reads the first, Dependabot the second, and
+      # rules.yml holds the third against GitHub by itself.
       not-needed: |
         .gitignore
         .github/dependabot.yml
+        .github/rulesets/main.json
       # What this repository's own CI cannot run: these reusable workflows are
       # called by none of the jobs here, and tests read them and run single
       # steps, no more. Three kinds of file are not on the list. A template
@@ -68,7 +70,6 @@ jobs:
         .github/workflows/reusable-release-go.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-release.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-rules.yml no job here calls it, so its first whole run is in a caller
-        .github/workflows/rules.yml it starts on a pull request only when a rule file changes
 
   docs:
     uses: ./.github/workflows/reusable-docs.yml
