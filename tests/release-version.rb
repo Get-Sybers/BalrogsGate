@@ -200,9 +200,14 @@ fail!("served: #{out}#{calls}") unless ok && calls == ["mod download -json githu
 ok, out, calls = serve.call({ "README.md" => "no module\n" }, there)
 fail!("served: a repository without a Go module has nothing to ask for: #{out}#{calls}") unless ok && calls.empty?
 { "another commit" => ['echo \'{"Origin":{"Hash":"fff"}}\'', "The version is spent", 1], "no answer" => ["echo '{\"Error\":\"not found\"}'; exit 1", "does not serve the release", 2],
-  "a release that does not install" => ['case "$1" in mod) echo \'{"Origin":{"Hash":"abc123"}}\' ;; *) exit 1 ;; esac', "cannot be installed", 2] }.each do |what, (go, message, count)|
+  "a release that does not install" => ['case "$1" in mod) echo \'{"Origin":{"Hash":"abc123"}}\' ;; *) exit 1 ;; esac', "cannot be installed", 3] }.each do |what, (go, message, count)|
   ok, out, calls = serve.call({ "go.mod" => "module github.com/Owner/Repo\n" }, go)
   fail!("served: #{what} passed, or was asked for #{calls.size} times: #{out}") if ok || !out.include?(message) || calls.size != count
 end
+
+# A connection that drops while the release is installed is no broken release.
+once = "case \"$1\" in mod) echo '{\"Origin\":{\"Hash\":\"abc123\"}}' ;; *) [[ -e tried ]] || { touch tried; exit 1; } ;; esac"
+ok, out, calls = serve.call({ "go.mod" => "module github.com/Owner/Repo\n" }, once.gsub("tried", "$OLDPWD/tried"))
+fail!("served: one dropped connection: #{calls}: #{out}") unless ok && calls.size == 3 && out.include?("is served by Go's proxy and installs.")
 
 puts "release version: ok"

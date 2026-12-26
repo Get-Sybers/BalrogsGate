@@ -328,7 +328,14 @@ jobs:
       - name: Install pinned collections
         env:
           COLLECTION: ${{ inputs.collection }}
-        run: ansible-galaxy collection install -r "$COLLECTION/requirements.yml"
+        run: |
+          for attempt in 1 2 3; do
+            if ansible-galaxy collection install -r "$COLLECTION/requirements.yml"; then exit 0; fi
+            echo "Attempt $attempt failed."
+            if ((attempt < 3)); then sleep $((attempt * 15)); fi
+          done
+          echo "::error::The collections could not be installed in three attempts."
+          exit 1
       - name: Converge, idempotence, verify and negative scenarios
         working-directory: ${{ inputs.collection }}
         run: molecule test --all

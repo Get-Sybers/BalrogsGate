@@ -43,7 +43,7 @@ jobs:
   release:
     name: Release the version the changelog names
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
       version: ${{ steps.read.outputs.version }}
       made: ${{ steps.tag.outputs.made }}
@@ -232,7 +232,15 @@ jobs:
               bad "Go's proxy serves another commit under this version than the one released here. The version is spent: release the next one."
               continue
             fi
-            if (cd "$empty" && GOBIN="$empty/bin" go install "$path/...@v$VERSION"); then
+            installed=false
+            for pause in $PAUSES; do
+              sleep "$pause"
+              if (cd "$empty" && GOBIN="$empty/bin" go install "$path/...@v$VERSION"); then
+                installed=true
+                break
+              fi
+            done
+            if [[ "$installed" == true ]]; then
               echo "$path@v$VERSION is served by Go's proxy and installs." | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
             else
               bad "The release cannot be installed."
