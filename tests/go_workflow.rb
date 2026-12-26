@@ -118,6 +118,22 @@ fail!("inputs: well-formed ones were rejected") unless
   end
 end
 
+# golangci-lint runs once without a tag and once with each set, or nobody lints what lies behind a tag.
+linter = step.call("lint", "golangci-lint (.golangci.yml, config verified)")
+fail!("reusable-go.yml: the linter must get the build-tag sets through env") unless linter.dig("env", "TAGS") == "${{ inputs.tags }}"
+Dir.mktmpdir("linter-") do |bin|
+  File.write(File.join(bin, "golangci-lint"), "#!/usr/bin/env bash\necho \"called: $*\"\n[[ \"$*\" != *\"$FAILS\"* ]]\n")
+  File.chmod(0o755, File.join(bin, "golangci-lint"))
+  run = ->(tags, fails = "never") { run_go_step(linter["run"], { "x.go" => "package x\n" }, commit: false, env: { "PATH" => "#{bin}:#{ENV.fetch('PATH')}", "TAGS" => tags, "FAILS" => fails, "GITHUB_WORKSPACE" => "/nowhere" }) }
+  calls = ->(out) { out.lines.grep(/^called: /).map { |line| line.delete_prefix("called: ").strip } }
+  ok, out = run.call("")
+  fail!("lint: without tags: #{out}") unless ok && calls.call(out) == ["config verify", "run ./..."]
+  ok, out = run.call("slow integration,fuse")
+  fail!("lint: with tags: #{out}") unless ok && calls.call(out) == ["config verify", "run ./...", "run --build-tags slow ./...", "run --build-tags integration,fuse ./..."]
+  ok, = run.call("slow", "--build-tags slow")
+  fail!("lint: a finding behind a build tag must fail") if ok
+end
+
 # Structure: the Go standard's rules over one module's own directory.
 structure = step.call("lint", "Structure of the module")["run"]
 MOD = "module github.com/Owner/Repo\n\ngo 1.22\n"

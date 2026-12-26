@@ -428,7 +428,7 @@ when a file changes. Five inputs add to that:
 | --- | --- |
 | `platforms` | The runners every module is built and tested on, as a JSON list; `windows-2025` and `macos-15` beside the two for Linux |
 | `cross` | GOOS/GOARCH pairs, as in `windows/amd64 darwin/arm64`: every module is also built for each with cgo off |
-| `tags` | Build-tag sets, as in `fuse integration,slow`: every module is also vetted, built and tested with each |
+| `tags` | Build-tag sets, as in `fuse integration,slow`: every module is also linted, vetted, built and tested with each |
 | `vet-flags` | Flags for `go vet`, as in `-unsafeptr=false` |
 | `get-accessors` | Accepts exported `Get` names, for a module that mirrors a foreign API |
 
