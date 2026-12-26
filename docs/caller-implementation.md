@@ -14,7 +14,7 @@ be opened by someone for its checks to start.
 | Need | Credential | Where it is configured |
 | --- | --- | --- |
 | Any caller, private or public, calls BalrogsGate's reusable workflows | None. BalrogsGate is public, so callers reference an exact release tag. | Not applicable |
-| Lint, technology gates, nightly links, Go releases, container publishing | The automatic `GITHUB_TOKEN`, scoped by each job's `permissions` | No credential to configure; private Go releases and container publishing have an attestation plan prerequisite (see [Environments](#environments-only-for-repositories-using-releaseyml)) |
+| Lint, technology gates, nightly links, Go releases, container publishing | The automatic `GITHUB_TOKEN`, scoped by each job's `permissions` | No credential to configure; private Go releases have an attestation plan prerequisite (see [Environments](#environments-staging-and-production-only-for-staged-releases)), and a release of an image or a template waits for the owner's yes (see [Images and LXC templates](#images-and-lxc-templates)) |
 | `update.yml`: a weekly pin-raise PR that triggers CI | A **fine-grained personal access token** of the repository's owner. A PR opened with `GITHUB_TOKEN` does not run CI. | `UPDATE_PINS_TOKEN`, a secret of the [environment `update-pins`](#environment-update-pins-for-repositories-using-updateyml) |
 | `release.yml`: deploy to `staging` and `production` | **OIDC** federation; no stored cloud keys | Cloud trust policy plus environment variables |
 
@@ -90,7 +90,7 @@ that adds a job of its own adds it to `verdict`'s `needs`, and to its
 `not-needed` expression if the plan decides whether that job runs. Merge
 queue is optional; every CI template also runs on `merge_group`.
 
-### Environments (only for repositories using `release.yml`)
+### Environments `staging` and `production` (only for staged releases)
 
 | Setting | `staging` | `production` |
 | --- | --- | --- |
@@ -110,13 +110,11 @@ to **public** repositories on Free, Pro and Team plans. For a private
 repository on Pro or Team, enforce production approval at the deployment
 target. Do not configure the production cloud role until then.
 
-`release-go.yml` uses no environment, and `reusable-release-image.yml` uses one
-only where the caller names it in `environment`. Their only write scopes are
-`contents: write` (release assets) and `packages: write` (GHCR), plus
-attestation scopes.
-Both unconditionally generate artifact attestations, which require **GitHub
-Enterprise Cloud** for private repositories. Private personal-account callers
-therefore cannot use these publishing workflows unchanged.
+`release-go.yml` uses no environment. It always generates artifact
+attestations, which require **GitHub Enterprise Cloud** for private
+repositories, so private personal-account callers cannot use it unchanged.
+The environment `release` of images and LXC templates is described in
+[their own section](#images-and-lxc-templates).
 
 ### Environment `update-pins` (for repositories using `update.yml`)
 
@@ -252,6 +250,7 @@ reads `.lycheeignore` from the working directory only, so with
 | `.github/workflows/scorecard.yml` (public only) | `templates/` | Recommended |
 | `.github/workflows/release.yml` with `.github/scripts/{lint,test,build,deploy}.sh` | `templates/release.yml` | Staged releases |
 | `.github/workflows/release.yml` with `.goreleaser.yaml` | `templates/release-go.yml` | Go releases |
+| `.github/workflows/release.yml` | `templates/release-image.yml` or `templates/release-template.yml` | [Images and LXC templates](#images-and-lxc-templates) |
 | A `release` job in `ci.yml` | [Releasing the version the changelog names](#releasing-the-version-the-changelog-names) | Repositories that release by raising a version |
 
 Every caller replaces `REPLACE_WITH_BALROGSGATE_VERSION` with an exact,
@@ -490,7 +489,7 @@ workflow, so a repository that builds archives on a published release keeps
 ### Images with a version of their own
 
 A repository that holds several images can give each its own version, held in
-its Dockerfile as a build argument, `ARG MY_RELEASE=v1.2.3`. Three things then
+its Dockerfile as a build argument, `ARG MY_RELEASE=v1.2.3`. Three things
 go together.
 
 **The gate builds and scans them all.** `docker-bake.hcl` lists each image as a
@@ -532,53 +531,56 @@ Dockerfile that changed and kept its version, or went back:
 It judges the Dockerfile alone. A change to a file the image only copies does
 not ask for a new version.
 
-**One image is published at a time**, by a workflow that is started by hand or
-after `all_green`:
+**One image is released at a time**, by the workflow of the next section.
 
-```yaml
-on:
-  workflow_dispatch:
-    inputs:
-      image:
-        description: Image to publish at the version its Dockerfile holds
-        required: true
-        type: choice
-        options:
-          - my-image
+### Images and LXC templates
 
-permissions:
-  contents: none
-
-concurrency:
-  group: release-${{ inputs.image }}
-  cancel-in-progress: false
-
-jobs:
-  release:
-    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-release-image.yml@vX.Y.Z
-    permissions:
-      contents: read
-      packages: write
-      id-token: write
-      attestations: write
-    with:
-      bake-target: ${{ inputs.image }}
-      image: ${{ inputs.image }}
-      version-arg: MY_RELEASE
-      environment: production
-```
+Copy `templates/release-image.yml`, or `templates/release-template.yml` for a
+repository of LXC templates, as `.github/workflows/release.yml`. Both call the
+same workflow, which takes one image or one template to a run. It is started by
+hand from the default branch, and there is nothing else to say: the version
+stands in the repository.
 
 | Input | Meaning |
 | --- | --- |
-| `image` | Publishes as `ghcr.io/<owner>/<repository>/<image>`; empty, under the repository's own name |
-| `version-arg` | The version is the one tag, published once and only from the default branch; empty, the tags come from the Git ref |
-| `latest` | Moves the tag `latest` to the published version too |
-| `environment` | What the first job that writes to the registry waits for, such as an environment with a required reviewer |
-| `platforms` | Platforms to build and scan, `linux/amd64,linux/arm64` unless given |
+| `image` | A target of the Bake file. It is published as `ghcr.io/<owner>/<repository>/<image>` |
+| `template` | A folder below `templates/`, in place of `image`. It is baked with the repository's own `playbooks/bake-template.yml` and published the same way |
+| `version-arg` | For an image, the build argument that holds its version in its Dockerfile. A template's is `lxc_template_version` in its manifest |
+| `platforms` | Platforms an image is built and scanned for, `linux/amd64,linux/arm64` unless given |
+| `latest` | Moves the tag `latest` to the released version too |
 
-A version that is published already is refused before anybody is asked to
-approve, and again right before the tag is made. A registry that gives no
-clear answer stops the release.
+**The owner of the repository is asked for every release, and nobody else can
+answer.** No input turns that off.
+
+- *In a public repository* GitHub asks, in the environment `release`. Create it
+  before the first release, exactly so, or the workflow stops:
+
+  | Setting | Value |
+  | --- | --- |
+  | Required reviewers | The owner of the repository and nobody else |
+  | Prevent self-review | Off, or the owner could not answer for a release they started |
+  | Allow administrators to bypass | Off |
+  | Deployment branches and tags | **Selected branches and tags**: the default branch and nothing else |
+
+- *In a private repository on a personal plan* GitHub has no required
+  reviewers. The caller adds the trigger `issue_comment` and the permission
+  `issues: write`, as in `templates/release-template.yml`. A run that is started
+  opens an issue that asks the owner, and ends. The owner's comment `approve`
+  starts the release of exactly that commit; `reject` closes the request. A
+  comment of anybody else's, or with any other text, does nothing.
+
+GitHub knows accounts, not people: whoever holds a token of the owner's with
+the right to review deployments or to comment on issues can answer in the
+owner's name. Give automation a token without **Deployments: write** and
+**Issues: write**, and it can start a release but not approve one.
+
+A version that is published already is refused before the owner is asked, and
+again right before the version is given. A registry that gives no clear answer
+stops the release, and so does a CRITICAL or HIGH hole for which there is a fix.
+In a template that rule holds for Debian's packages, which the bake has to
+bring up to date. A hole in a finished program of somebody else's is closed by
+their next release alone, so the run's summary lists it and goes on. The list
+of what is in a template is attached to its image.
 
 ## Verification checklist
 

@@ -22,9 +22,8 @@ JOBS.each { |id, job| fail!("#{id}: must only read contents") unless job["permis
 fail!("the gate must not reach a registry") if TEXT.match?(%r{docker/login-action|--push|type=registry|ghcr\.io})
 fail!("a Bake target must be required") unless INPUTS.dig("bake-target", "required") == true
 template = YAML.safe_load_file(File.join(ROOT, "templates/ci-container.yml"))
-%w[image release].each do |job|
-  fail!("the template's #{job} job must ask for its Bake target") unless template.dig("jobs", job, "with", "bake-target") == "REPLACE_WITH_BAKE_TARGET"
-end
+fail!("the template's image job must ask for its Bake target") unless template.dig("jobs", "image", "with", "bake-target") == "REPLACE_WITH_BAKE_TARGET"
+fail!("the template's CI may publish nothing: a release is a workflow of its own, which asks the owner") if File.read(File.join(ROOT, "templates/ci-container.yml")).match?(%r{workflows/reusable-release|: write})
 fail!("the template's gate must hold no write permission") unless template.dig("jobs", "image", "permissions") == { "contents" => "read" }
 JOBS.each { |id, job| job.fetch("steps").each { |step| fail!("#{id}: an input must reach a script through env") if step["run"].to_s.match?(/\$\{\{\s*inputs/) } }
 fail!("every image must be built and scanned") unless JOBS.dig("scan", "strategy", "matrix") == { "image" => "${{ fromJSON(needs.images.outputs.names) }}" }

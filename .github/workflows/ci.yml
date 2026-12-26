@@ -54,8 +54,10 @@ jobs:
       # holds no steps: tests/templates.rb holds each of its calls to the
       # workflow it names, as GitHub does before it starts a run.
       # tests/release-image-registry.rb runs reusable-release-image.yml from its
-      # refusals to its last tag against a registry on the runner; what is left
-      # is the login to GHCR and the attestation. And tests/update-run.rb runs
+      # refusals to its last tag against a registry on the runner, for an image
+      # and for a template; what is left is GitHub's question to the owner, the
+      # bake of a real template, the login to GHCR, the signature and the
+      # attestation. And tests/update-run.rb runs
       # both jobs of reusable-update.yml from the first step to the opened pull
       # request against a stand-in for GitHub, while update.yml runs the first
       # job for real; what is left is GitHub's own answers to the second.

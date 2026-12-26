@@ -86,7 +86,7 @@ ORDER = {
   "reusable-go.yml" => { "lint" => "modules", "test" => %w[modules lint], "vuln" => %w[modules lint] },
   "reusable-ansible.yml" => { "sanity" => "collection", "unit" => %w[collection sanity], "molecule" => %w[collection unit], "integration" => %w[collection unit] },
   "reusable-container.yml" => { "hadolint" => "images", "scan" => %w[images hadolint] },
-  "reusable-release-image.yml" => { "candidate" => "ready", "publish" => %w[ready candidate] },
+  "reusable-release-image.yml" => { "ask" => "ready", "candidate" => "ready", "publish" => %w[ready candidate], "answer" => %w[ready candidate publish] },
   "reusable-release.yml" => { "test" => "lint", "build" => "test", "deploy-staging" => "build", "deploy-production" => "deploy-staging" }
 }.freeze
 ORDER.each do |file, edges|

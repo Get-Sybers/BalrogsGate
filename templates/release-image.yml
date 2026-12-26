@@ -1,0 +1,42 @@
+---
+# Release one container image of this repository, at the version its Dockerfile
+# holds. Started by hand from the default branch. GitHub then asks the owner,
+# in the environment `release`, and nobody else can answer: the workflow stops
+# before the question if that is not so.
+#
+# For a public repository. A private one adds what
+# templates/release-template.yml has beyond this: the trigger `issue_comment`
+# and the permission `issues: write`.
+# Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
+name: Release an image
+
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: Image to release, at the version its Dockerfile holds
+        required: true
+        type: choice
+        options:
+          - REPLACE_WITH_BAKE_TARGET
+
+permissions:
+  contents: none
+
+# One release of an image at a time, and never one cut off halfway.
+concurrency:
+  group: release-${{ inputs.image }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-release-image.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      actions: read # who may approve, and who did
+      contents: write # the Git tag of the release
+      packages: write # the image, on ghcr.io
+      id-token: write # the identity it is signed with
+      attestations: write # its provenance
+    with:
+      image: ${{ inputs.image }}
+      version-arg: REPLACE_WITH_VERSION_ARGUMENT
