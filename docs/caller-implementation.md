@@ -421,14 +421,15 @@ already does, and say in the Makefile where the rest runs.
 ### What the Go gate can be asked for
 
 Without being asked, `reusable-go.yml` holds every module to the Go standard's
-structure, and runs `go generate` where a module has a directive and fails
-when a file changes. Five inputs add to that:
+structure, runs `go generate` where a module has a directive and fails when a
+file changes, and fetches each module as Go's proxy would serve it and builds
+it from outside. Five inputs add to that:
 
 | Input | Adds |
 | --- | --- |
 | `platforms` | The runners every module is built and tested on, as a JSON list; `windows-2025` and `macos-15` beside the two for Linux |
-| `cross` | GOOS/GOARCH pairs, as in `windows/amd64 darwin/arm64`: every module is also built for each with cgo off |
-| `tags` | Build-tag sets, as in `fuse integration,slow`: every module is also linted, vetted, built and tested with each |
+| `cross` | GOOS/GOARCH pairs, as in `windows/amd64 darwin/arm64`: every module is also built for each with cgo off, in the checkout and as Go's proxy would serve it |
+| `tags` | Build-tag sets, as in `fuse integration,slow`: every module is also linted, vetted, built and tested with each, and built with each as Go's proxy would serve it |
 | `vet-flags` | Flags for `go vet`, as in `-unsafeptr=false` |
 | `get-accessors` | Accepts exported `Get` names, for a module that mirrors a foreign API |
 
@@ -472,6 +473,11 @@ The version also has to be one that Go can find, for the module at the root and
 for each of these: from 2.0.0 on, the module's path ends in the major version,
 such as `/v2`. The job stops otherwise, because a released version cannot be
 changed afterwards.
+
+A public repository's Go modules are then fetched from `proxy.golang.org` and
+installed, as anybody would. The job `served` fails when the proxy does not
+have the release, or has another commit under that version. It cannot undo a
+release; it says at once what the next user would find out.
 
 The job declares no permission of its own, so it holds what the caller
 grants. With `contents: write` it releases, and only from the default branch:

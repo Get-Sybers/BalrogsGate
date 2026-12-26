@@ -17,7 +17,7 @@ template is named after the workflow file it becomes.
 | Plan | `reusable-changes.yml` | Plan whether the technology gate is needed | All `ci-*.yml` |
 | 1 Lint | `reusable-lint.yml` | Structure, hooks (prek), secrets (gitleaks history), comment budget (scc), PR title; run in parallel | All `ci-*.yml` |
 | 1 Docs | `reusable-docs.yml` | Markdown (markdownlint-cli2 at the caller's pin), offline links and anchors (lychee), spelling (typos); run in parallel | All `ci-*.yml` |
-| 2 Go | `reusable-go.yml` | find every `go.mod` -> per module, natively: structure, gofmt, `go vet`, `go mod tidy -diff`, golangci-lint at the caller's pin -> build and test on each platform, then the build-tag sets and other platforms the caller asked for and the `go generate` check; govulncheck | `ci-go.yml` |
+| 2 Go | `reusable-go.yml` | find every `go.mod` -> per module, natively: structure, gofmt, `go vet`, `go mod tidy -diff`, golangci-lint at the caller's pin -> build and test on each platform, then the build-tag sets and other platforms the caller asked for and the `go generate` check; the module fetched as Go's proxy would serve it and built from outside; govulncheck | `ci-go.yml` |
 | 2 Shell | `reusable-shell.yml` | `make conform` (shfmt, shellcheck, bats) | `ci-shell.yml` |
 | 2 Ansible | `reusable-ansible.yml` | caller-pinned ansible-lint over the repository, then in the collection's directory: pins, changelog, build -> tox-ansible sanity/unit matrices from `tox-ansible.ini` -> molecule, integration matrix | `ci-ansible.yml` |
 | 2 Container | `reusable-container.yml` | find the images of the caller's Bake target or group -> hadolint -> build each and scan it (Trivy); publishes nothing | `ci-container.yml` |
@@ -164,17 +164,28 @@ code, moving design notes into `docs/`, or splitting the file.
 - The Go gate holds each module to the Go standard's structure: the module
   path is `github.com/<owner>/<repository>`, as GitHub has it or all in lower
   case, then the module's directory, and the major version from `/v2` on, as Go
-  wants it; no `replace` points at a directory; no
-  assertion library is required directly; no exported name starts with `Get`;
-  no file is kept twice inside the module's directory, except under
-  `testdata/`, `vendor/` and `third_party/`, where two golden files may well
-  be equal, and except for the `go.sum` of modules with the same
+  wants it; no `replace` and no `exclude`, which count in the module alone and
+  for nobody who requires it; no requirement on a commit of the same owner that
+  is no release; no assertion library is required directly; no exported name
+  starts with `Get`; no file is kept twice inside the module's directory,
+  except under `testdata/`, `vendor/` and `third_party/`, where two golden
+  files may well be equal, and except for the `go.sum` of modules with the same
   dependencies. A stray `package main` and a package without tests are backlog:
   reported, and failing nothing. Where a module has a `go:generate` directive
   the gate runs it and fails when a file changes. A caller
   [asks for more](caller-implementation.md#what-the-go-gate-can-be-asked-for)
   through inputs, which reach the steps as data and are checked for their
   shape in the gate's first job.
+- The Go gate also proves that a release could be fetched, before there is one.
+  The job `fetch` lets `go` make the module from the commit under test, as
+  Go's proxy does once a tag is there, and builds every package and command of
+  it from an empty folder outside the checkout. That finds what the checkout
+  hides: a symbolic link, a file below a folder called `vendor`, a file name Go
+  refuses, a header from outside the module's folder, more than 500 MiB. Each
+  requirement has to come from `proxy.golang.org`, without `direct`. The
+  version is a made-up one, and no request for the module leaves the runner, so
+  nothing unmerged is published and forks and private repositories are proven
+  alike.
 - The Go release workflow verifies the tag is reachable from `origin/main`
   before running GoReleaser and requires an explicitly configured SHA-256
   `checksums.txt` manifest (enabled and unsplit) before publishing and using it

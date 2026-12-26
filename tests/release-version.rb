@@ -21,6 +21,8 @@ inputs = (WORKFLOW["on"] || WORKFLOW[true]).dig("workflow_call", "inputs")
 fail!("publish must be a boolean that is on by default") unless inputs.dig("publish", "type") == "boolean" && inputs.dig("publish", "default") == true
 fail!("the changelog must default to CHANGELOG.md") unless inputs.dig("changelog", "default") == "CHANGELOG.md"
 STEPS.each { |step| fail!("#{step['name']}: an input must reach a script through env") if step["run"].to_s.include?("${{") }
+fail!("the release has to say what it did, or nobody asks Go's proxy for it") unless
+  JOB["outputs"] == { "version" => "${{ steps.read.outputs.version }}", "made" => "${{ steps.tag.outputs.made }}" } && STEPS.last["id"] == "tag"
 checkout = STEPS.find { |step| step["uses"].to_s.start_with?("actions/checkout@") }
 fail!("the checkout must not keep the token") unless checkout.dig("with", "persist-credentials") == false
 guard = STEPS.first
@@ -168,5 +170,39 @@ result = release.call(MODULES.merge("PUBLISH" => "false"))
 fail!("release: with publish off no module is tagged: #{result[:calls]}") unless result[:ok] && result[:calls] == LOOK_UPS && result[:out].include?("go/v1.4.0 is not there yet")
 result = release.call(MODULES, answers.call(["v1.4.0"], 'echo "gh: Server Error (HTTP 502)" >&2; exit 1'))
 fail!("release: a module's tag that cannot be looked up must fail and make nothing: #{result[:calls]}") if result[:ok] || result[:calls] != LOOK_UPS.first(2)
+
+# What was made is told, and only then is Go's proxy asked for it.
+{ "a release" => [{}, NOT_FOUND, "true"], "a tag that was missing" => [MODULES, answers.call(["v1.4.0", "go/v1.4.0"]), "true"], "nothing" => [MODULES, nil, "false"],
+  "a look" => [MODULES.merge("PUBLISH" => "false"), NOT_FOUND, "false"] }.each do |what, (env, gh, made)|
+  result = release.call(env, gh)
+  fail!("release: #{what} has to say made=#{made}: #{result[:output]}#{result[:out]}") unless result[:ok] && result[:output] == "made=#{made}\n"
+end
+SERVED = WORKFLOW.dig("jobs", "served")
+fail!("served: it runs after a release was made, never for a private repository, and reads only") unless
+  SERVED["needs"] == ["release"] && SERVED["if"] == "needs.release.outputs.made == 'true' && !github.event.repository.private" && SERVED["permissions"] == { "contents" => "read" }
+fail!("served: the release must come from Go's proxy and from nowhere else") unless SERVED["env"] == { "GOPROXY" => "https://proxy.golang.org" }
+serve = lambda do |files, go, modules = ""|
+  Dir.mktmpdir("served-") do |dir|
+    bin = File.join(dir, "bin")
+    FileUtils.mkdir_p(bin)
+    files.each { |path, body| FileUtils.mkdir_p(File.dirname(File.join(dir, path))); File.write(File.join(dir, path), body) }
+    File.write(File.join(bin, "go"), "#!/usr/bin/env bash\necho \"$*\" >> #{dir}/calls\n#{go}\n")
+    File.chmod(0o755, File.join(bin, "go"))
+    env = { "PATH" => "#{bin}:#{ENV.fetch('PATH')}", "VERSION" => "1.4.0", "GO_MODULES" => modules, "PAUSES" => "0 0", "GITHUB_SHA" => "abc123", "GITHUB_STEP_SUMMARY" => File::NULL }
+    out, status = Open3.capture2e(env, "bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", SERVED["steps"].last["run"], chdir: dir)
+    [status.success?, out, File.exist?(File.join(dir, "calls")) ? File.readlines(File.join(dir, "calls"), chomp: true) : []]
+  end
+end
+TWO = { "go.mod" => "module github.com/Owner/Repo\n", "go/go.mod" => "module \"github.com/Owner/Repo/go\"\n" }.freeze
+there = 'case "$1" in mod) echo \'{"Origin":{"Hash":"abc123"}}\' ;; esac'
+ok, out, calls = serve.call(TWO, there, "go\n")
+fail!("served: #{out}#{calls}") unless ok && calls == ["mod download -json github.com/Owner/Repo@v1.4.0", "install github.com/Owner/Repo/...@v1.4.0", "mod download -json github.com/Owner/Repo/go@v1.4.0", "install github.com/Owner/Repo/go/...@v1.4.0"]
+ok, out, calls = serve.call({ "README.md" => "no module\n" }, there)
+fail!("served: a repository without a Go module has nothing to ask for: #{out}#{calls}") unless ok && calls.empty?
+{ "another commit" => ['echo \'{"Origin":{"Hash":"fff"}}\'', "The version is spent", 1], "no answer" => ["echo '{\"Error\":\"not found\"}'; exit 1", "does not serve the release", 2],
+  "a release that does not install" => ['case "$1" in mod) echo \'{"Origin":{"Hash":"abc123"}}\' ;; *) exit 1 ;; esac', "cannot be installed", 2] }.each do |what, (go, message, count)|
+  ok, out, calls = serve.call({ "go.mod" => "module github.com/Owner/Repo\n" }, go)
+  fail!("served: #{what} passed, or was asked for #{calls.size} times: #{out}") if ok || !out.include?(message) || calls.size != count
+end
 
 puts "release version: ok"
