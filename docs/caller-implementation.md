@@ -565,7 +565,15 @@ target of one group, and `ci.yml` calls the container gate with that group:
     with:
       bake-target: default
       version-arg: MY_RELEASE
+      test-script: "{image}/test/contract_test.sh"
 ```
+
+**Every image is tested, not only built.** `test-script` names a Bash script in
+the repository, with `{image}` for the name of the image. The gate runs it on
+the image it has just built, whose reference is in `IMAGE`, and before the scan.
+An image without its script fails the gate. A caller that names no script gets a
+warning for each image, because a build and a scan say nothing about whether it
+works.
 
 A Dockerfile that holds `MY_RELEASE` and is no image of the group fails the
 gate, so a new image cannot be left out of the Bake file unnoticed. An empty

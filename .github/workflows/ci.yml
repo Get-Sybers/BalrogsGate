@@ -194,6 +194,7 @@ jobs:
       bake-file: tests/images/docker-bake.hcl
       bake-target: default
       version-arg: IMAGE_VERSION
+      test-script: tests/images/{image}/test.sh
 
   # The version rule, held to the same images.
   image-version:

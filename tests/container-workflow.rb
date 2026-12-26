@@ -116,6 +116,26 @@ fail!("find: a single target asks nothing of the others: #{out}") unless ok && n
 ok, = find("default", version_arg: "V;id")
 fail!("find: a malformed argument name passed") if ok
 
+# Every image is tested once it is built, by the caller's own script, and one without a script is told so or refused.
+order = JOBS.dig("scan", "steps").map { |step| step["name"] }
+fail!("the image must be tested between its build and its scan") unless order.index("Build the image and load it") < order.index("Test the image") && order.index("Test the image") < order.index("Vulnerability gate (CRITICAL, HIGH; fixed only)")
+fail!("the test must get what was built") unless JOBS.dig("scan", "steps").find { |step| step["name"] == "Test the image" }["env"] ==
+  { "IMAGE" => "ci-scan:${{ github.sha }}", "NAME" => "${{ matrix.image }}", "SCRIPT" => "${{ inputs.test-script }}" }
+tried = ->(given, files) { run_step(script("scan", "Test the image"), files, env: { "IMAGE" => "ci-scan:abc", "NAME" => "one", "SCRIPT" => given }) }
+works = { "one/test/contract_test.sh" => "echo \"tested $IMAGE\"\n", "two/test/contract_test.sh" => "echo wrong\n" }
+ok, _, out = tried.call("{image}/test/contract_test.sh", works)
+fail!("test: the image's own script must run on what was built: #{out}") unless ok && out == "tested ci-scan:abc\n"
+ok, _, out = tried.call("test.sh", { "test.sh" => "[[ $NAME == one ]] && echo \"one script for all: $NAME\"\n" })
+fail!("test: one script may test every image: #{out}") unless ok && out.include?("one script for all: one")
+ok, _, out = tried.call("{image}/test/contract_test.sh", { "one/test/contract_test.sh" => "echo broken; exit 3\n" })
+fail!("test: an image that fails its test passed: #{out}") if ok
+{ "{image}/test/contract_test.sh" => {}, "/etc/profile" => works, "../{image}.sh" => works, "{image}/test" => works }.each do |given, files|
+  ok, _, out = tried.call(given, files)
+  fail!("test: #{given} was taken for a test: #{out}") if ok || !out.include?("::error title=No test::one has no test")
+end
+ok, _, out = tried.call("", works)
+fail!("test: a caller without a test must be told: #{out}") unless ok && out.include?("::warning title=Not tested::one is built and scanned")
+
 # hadolint runs over every Dockerfile, with .github/.hadolint.yaml when there is one, and one finding fails the step.
 LINT = script("hadolint", "Lint the Dockerfile of every image")
 lint = lambda do |files, bad = "none"|
