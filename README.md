@@ -1,5 +1,9 @@
 # BalrogsGate
 
+<p align="center">
+  <img src="docs/balrogsgate.png" alt="BalrogsGate banner: a wizard with a glowing staff and a sword stands in the way of a huge, burning demon" width="85%">
+</p>
+
 Centralised CI for Get-Sybers repositories: reusable, lint-first GitHub Actions
 workflows, thin caller templates, and the `get_sybers.ci_deployment` Ansible
 controller that plans which gates run and checks release prerequisites.
