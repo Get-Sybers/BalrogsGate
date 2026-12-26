@@ -52,6 +52,8 @@ pins:
     checksum: ORAS_SHA256
     github: oras-project/oras
     asset: oras_{version}_linux_amd64.tar.gz
+  - version: GORELEASER_VERSION
+    github: goreleaser/goreleaser
   - version: PREK_VERSION
     pypi: prek
     requirement: prek==$PREK_VERSION

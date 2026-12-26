@@ -112,8 +112,8 @@ fail!("docs: spelling with a root _typos.toml: #{calls}") unless calls == ["typo
 
 # Go: the golangci-lint pin and .golangci.yml are found under .github/ or at the root.
 { ".github/.pre-commit-config.yaml" => pins([GOLANGCI, "v2.14.0"]), ".pre-commit-config.yaml" => pins([GOLANGCI, "v2.14.0"]) }.each do |config, body|
-  ok, calls, _, out = run_step("reusable-go.yml", "lint", "Install golangci-lint", { config => body })
-  fail!("go: pin in #{config}: #{out}#{calls}") unless ok && calls == ["go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0"]
+  ok, _, _, out = run_step("reusable-go.yml", "lint", "Find the golangci-lint pin", { config => body }, env: { "GITHUB_OUTPUT" => "/dev/stdout" })
+  fail!("go: pin in #{config}: #{out}") unless ok && out.lines.include?("rev=v2.14.0\n")
 end
 lint = ->(files) { run_step("reusable-go.yml", "lint", "golangci-lint", files.merge("mod/go.mod" => "module m\n"), chdir: "mod")[1] }
 calls = lint.call(".github/.golangci.yml" => "version: \"2\"\n")
