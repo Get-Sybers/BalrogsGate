@@ -44,6 +44,12 @@ jobs:
         .github/ci-deployment/*
         .github/.pre-commit-config.yaml
         .github/.ansible-lint
+        .github/.gitleaks.toml
+        .github/.yamllint
+        .github/pinact.yaml
+        .github/zizmor.yml
+        .editorconfig
+        .shellcheckrc
         .github/tool-pins.yml
         ansible.cfg
         Makefile

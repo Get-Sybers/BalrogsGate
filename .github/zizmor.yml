@@ -1,0 +1,11 @@
+---
+# zizmor (https://docs.zizmor.sh), run by the hook of .github/.pre-commit-config.yaml.
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        # Everything is SHA-pinned; Dependabot keeps the pins current.
+        "*": hash-pin
+  self-repository:
+    # The tests find and run the workflows by the path `./.github/workflows/`.
+    disable: true

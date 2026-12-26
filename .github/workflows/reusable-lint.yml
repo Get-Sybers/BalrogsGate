@@ -26,6 +26,10 @@ on:
         description: Require the common mandatory files and a CHANGELOG [Unreleased] section
         type: boolean
         default: true
+      common-hooks:
+        description: Require the hooks that every repository runs in the caller's .pre-commit-config.yaml
+        type: boolean
+        default: true
       comment-budget:
         description: Most comment lines a file may hold, as a percentage of its comment and code lines; 0 turns the check off
         type: number
@@ -114,6 +118,31 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: The hooks that every repository runs are there
+        # The tier runs the hooks a caller lists, so one that is left out would
+        # go unnoticed. A hook whose files a repository lacks costs nothing.
+        if: inputs.common-hooks
+        env:
+          COMMON: >-
+            actionlint check-added-large-files check-case-conflict check-dependabot
+            check-executables-have-shebangs check-github-workflows check-illegal-windows-names
+            check-json check-merge-conflict check-shebang-scripts-are-executable check-symlinks
+            check-toml check-vcs-permalinks destroyed-symlinks detect-private-key
+            editorconfig-checker end-of-file-fixer fix-byte-order-marker gitleaks
+            markdownlint-cli2 mixed-line-ending pinact shellcheck shfmt trailing-whitespace
+            yamllint zizmor
+        run: |
+          config=.pre-commit-config.yaml
+          [[ -f .github/.pre-commit-config.yaml ]] && config=.github/.pre-commit-config.yaml
+          hooks="$(yq -r '.repos[].hooks[].id' "$config")"
+          missing=()
+          for hook in $COMMON; do
+            grep -qxF -- "$hook" <<< "$hooks" || missing+=("$hook")
+          done
+          if (( ${#missing[@]} )); then
+            echo "::error file=$config::Every repository runs these hooks, and they are not here: ${missing[*]}. Copy them from .github/.pre-commit-config.yaml of BalrogsGate."
+            exit 1
+          fi
       - name: Cache hook environments
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

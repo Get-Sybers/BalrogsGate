@@ -15,7 +15,7 @@ template is named after the workflow file it becomes.
 | Tier | Reusable workflow | Jobs, in order | Caller template |
 | --- | --- | --- | --- |
 | Plan | `reusable-changes.yml` | Plan whether the technology gate is needed | All `ci-*.yml` |
-| 1 Lint | `reusable-lint.yml` | Structure, hooks (prek), secrets (gitleaks history), comment budget (scc), PR title; run in parallel | All `ci-*.yml` |
+| 1 Lint | `reusable-lint.yml` | Structure, hooks (prek) and that [the common ones](#the-hooks-that-every-repository-runs) are there, secrets (gitleaks history), comment budget (scc), PR title; run in parallel | All `ci-*.yml` |
 | 1 Lint | `reusable-latest-release.yml` | Every pin of BalrogsGate names its latest release, and Dependabot looks for the next one | The lint tier calls it. A job in the CI of a repository [without that tier](caller-implementation.md#a-repository-with-a-ci-of-its-own) |
 | 1 Lint | `reusable-openssf.yml` | A security policy by which a vulnerability can be reported, private reports switched on, the OpenSSF scan in place | The lint tier calls it. A job in the CI of a repository [without that tier](caller-implementation.md#a-repository-with-a-ci-of-its-own) |
 | 1 Docs | `reusable-docs.yml` | Markdown (markdownlint-cli2 at the caller's pin), offline links and anchors (lychee), spelling (typos); run in parallel | All `ci-*.yml` |
@@ -118,6 +118,27 @@ Instead, `reusable-changes.yml` decides inside the run:
 - **Always run:** changes to `.github/workflows/` or `.github/actions/`,
   schedules, manual runs, merge queues, the first commit, and an unknown base.
 - Superseded PR runs are cancelled; runs on `main` are not.
+
+## The hooks that every repository runs
+
+A caller's `.pre-commit-config.yaml` names its linters and their versions, and
+the lint tier runs what it finds there. So that none is dropped unnoticed, the
+tier first holds the file to a common set and names each hook that is missing.
+BalrogsGate's own [`.pre-commit-config.yaml`](../.github/.pre-commit-config.yaml)
+carries the set and is the file to copy it from; its CI runs every hook on
+BalrogsGate itself.
+
+| What they look at | Hooks |
+| --- | --- |
+| Files | `check-added-large-files`, `check-case-conflict`, `check-executables-have-shebangs`, `check-illegal-windows-names`, `check-json`, `check-merge-conflict`, `check-shebang-scripts-are-executable`, `check-symlinks`, `check-toml`, `check-vcs-permalinks`, `destroyed-symlinks`, `end-of-file-fixer`, `fix-byte-order-marker`, `mixed-line-ending`, `trailing-whitespace` |
+| Style | `editorconfig-checker`, `yamllint`, `markdownlint-cli2`, `shellcheck`, `shfmt` |
+| Secrets | `gitleaks`, `detect-private-key` |
+| Workflows | `actionlint`, `zizmor`, `pinact`, `check-github-workflows`, `check-dependabot` |
+
+A hook that finds none of its files passes at once, so a repository without
+shell scripts carries `shellcheck` as well. What a repository runs beside the
+set, such as golangci-lint or ansible-lint, it adds itself. `common-hooks: false`
+turns the check off.
 
 ## Caches
 
