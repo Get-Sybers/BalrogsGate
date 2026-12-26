@@ -75,4 +75,11 @@ end
 fail!("the scan to copy is not the scan") unless run_step(SCAN, { ".github/workflows/scorecard.yml" => File.read(File.join(ROOT, "templates/scorecard.yml")) }).first
 fail!("BalrogsGate's own scan must be the one it gives out") unless FileUtils.identical?(File.join(ROOT, "templates/scorecard.yml"), File.join(ROOT, ".github/workflows/scorecard.yml"))
 
+# On a pull request that changes it the scan is tried, and nothing of it reaches the public or the alerts.
+scan = YAML.safe_load_file(File.join(ROOT, "templates/scorecard.yml"))
+fail!("the scan must be tried on a pull request that changes it") unless scan[true]["pull_request"] == { "paths" => [".github/workflows/scorecard.yml"] }
+steps = scan.dig("jobs", "analysis", "steps").to_h { |step| [step["name"], step] }
+fail!("a pull request may publish nothing") unless steps.dig("Run analysis", "with", "publish_results") == "${{ github.event_name != 'pull_request' }}" &&
+  steps.dig("Upload to code scanning", "if") == "github.event_name != 'pull_request'"
+
 puts "openssf: ok"

@@ -162,7 +162,7 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: |
           tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
-          curl -fsSLO "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS_VERSION/$tarball"
+          curl -fsSLO --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS_VERSION/$tarball"
           echo "$GITLEAKS_SHA256  $tarball" | sha256sum -c -
           tar xzf "$tarball" gitleaks
           sudo install gitleaks /usr/local/bin/gitleaks

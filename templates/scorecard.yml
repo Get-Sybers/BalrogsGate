@@ -10,6 +10,10 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  # Tries this file on a pull request that changes it, and publishes nothing.
+  pull_request:
+    paths:
+      - .github/workflows/scorecard.yml
 
 permissions: {}
 
@@ -40,7 +44,7 @@ jobs:
         with:
           results_file: results.sarif
           results_format: sarif
-          publish_results: true
+          publish_results: ${{ github.event_name != 'pull_request' }}
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -48,6 +52,7 @@ jobs:
           path: results.sarif
           retention-days: 5
       - name: Upload to code scanning
+        if: github.event_name != 'pull_request'
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: results.sarif

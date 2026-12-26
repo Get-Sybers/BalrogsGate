@@ -139,7 +139,7 @@ jobs:
       - name: Install hadolint (checksum pinned)
         working-directory: ${{ runner.temp }}
         run: |
-          curl -fsSL -o hadolint "https://github.com/hadolint/hadolint/releases/download/v$HADOLINT_VERSION/hadolint-linux-x86_64"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o hadolint "https://github.com/hadolint/hadolint/releases/download/v$HADOLINT_VERSION/hadolint-linux-x86_64"
           echo "$HADOLINT_SHA256  hadolint" | sha256sum -c -
           sudo install hadolint /usr/local/bin/hadolint
       - name: Lint the Dockerfile of every image
@@ -195,7 +195,7 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: |
           tarball="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
-          curl -fsSLO "https://github.com/aquasecurity/trivy/releases/download/v$TRIVY_VERSION/$tarball"
+          curl -fsSLO --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/aquasecurity/trivy/releases/download/v$TRIVY_VERSION/$tarball"
           echo "$TRIVY_SHA256  $tarball" | sha256sum -c -
           tar xzf "$tarball" trivy
           sudo install trivy /usr/local/bin/trivy
