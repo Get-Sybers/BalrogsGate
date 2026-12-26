@@ -146,6 +146,12 @@ can show:
   It cannot be a reusable workflow, because Scorecard checks the workflow that
   runs it before it publishes a result. What it finds is under *Security, Code
   scanning*.
+- **The scan sees every file.** It reads GitHub's archive of the repository
+  unless it is given `file_mode: git`, as in the template. An archive lacks what
+  `.gitattributes` marks `export-ignore`. With `.github/` marked, the scan finds
+  no policy and reports nothing about any workflow, and does not say why. The
+  scan cannot clone a repository with SHA-256 objects, such as BalrogsGate: that
+  one has to keep everything in its archive.
 
 `openssf: false` turns the job off.
 
