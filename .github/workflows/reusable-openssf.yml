@@ -79,3 +79,27 @@ jobs:
             echo "::error::No workflow runs the OpenSSF Scorecard. Copy templates/scorecard.yml of BalrogsGate as .github/workflows/scorecard.yml."
             exit 1
           fi
+      - name: The OpenSSF scan sees every file
+        if: steps.repository.outputs.private == 'false'
+        run: |
+          # The scan reads GitHub's archive of the repository unless it is told to clone it. What
+          # .gitattributes marks export-ignore is not in an archive, and the scan does not say so:
+          # with .github/ left out it finds no policy, and reports nothing about any workflow.
+          # A submodule is a folder in an archive and a single entry in the index.
+          git ls-files --stage > "$RUNNER_TEMP/tracked"
+          git archive --format=tar --output "$RUNNER_TEMP/archive.tar" HEAD
+          tracked="$(grep -vc '^160000 ' "$RUNNER_TEMP/tracked" || true)"
+          archived="$(tar -tvf "$RUNNER_TEMP/archive.tar" | grep -vc '^d' || true)"
+          if ((tracked > 0 && tracked == archived)); then
+            exit 0
+          fi
+          status=0
+          shopt -s nullglob
+          for file in .github/workflows/*.yml .github/workflows/*.yaml; do
+            modes="$(yq -r '.jobs[].steps[]? | select((.uses // "") | test("^ossf/scorecard-action@")) | .with.file_mode // "archive"' "$file")"
+            if [[ -n "$modes" ]] && grep -qvx git <<< "$modes"; then
+              echo "::error file=$file::.gitattributes keeps $((tracked - archived)) of $tracked files out of the archive that this scan reads, and the scan does not say so. Give ossf/scorecard-action 'file_mode: git', as templates/scorecard.yml of BalrogsGate does."
+              status=1
+            fi
+          done
+          exit "$status"

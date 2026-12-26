@@ -15,7 +15,9 @@ fail!("the lint tier must call it unless a caller turns it off") unless LINT[tru
   LINT.dig("jobs", "openssf").slice("if", "uses") == { "if" => "inputs.openssf", "uses" => "./.github/workflows/reusable-openssf.yml" }
 fail!("the scan is asked of a public repository alone") unless STEP.call("The OpenSSF scan is there")["if"] == "steps.repository.outputs.private == 'false'"
 
-def run_step(name, files, private_: "false", form: "true")
+def git(repo, *args) = system("git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args, exception: true)
+
+def run_step(name, files, private_: "false", form: "true", commit: nil)
   Dir.mktmpdir("openssf-") do |dir|
     bin, repo, output = %w[bin repo output].map { |item| File.join(dir, item) }
     FileUtils.mkdir_p([bin, repo])
@@ -27,7 +29,13 @@ def run_step(name, files, private_: "false", form: "true")
       FileUtils.mkdir_p(File.dirname(File.join(repo, path)))
       File.write(File.join(repo, path), body)
     end
-    env = { "PATH" => "#{bin}:#{ENV.fetch('PATH')}", "GITHUB_REPOSITORY" => "Owner/Repo", "GITHUB_OUTPUT" => output, "PRIVATE" => private_ }
+    if commit
+      git(repo, "init", "-q")
+      git(repo, "add", "-A")
+      commit.call(repo)
+      git(repo, "commit", "-q", "-m", "all of it")
+    end
+    env = { "PATH" => "#{bin}:#{ENV.fetch('PATH')}", "GITHUB_REPOSITORY" => "Owner/Repo", "GITHUB_OUTPUT" => output, "PRIVATE" => private_, "RUNNER_TEMP" => dir }
     out, err, status = Open3.capture3(env, "bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", STEP.call(name).fetch("run"), chdir: repo)
     [status.success?, out + err, File.read(output)]
   end
@@ -66,6 +74,29 @@ uses = ->(line) { { ".github/workflows/scan.yml" => "jobs:\n  a:\n    steps:\n  
 fail!("the scan was not seen") unless run_step(SCAN, uses.call("uses: ossf/scorecard-action@0123 # v2")).first
 ["uses: actions/checkout@0123", "# uses: ossf/scorecard-action@0123", "run: echo ossf/scorecard-action@0123"].each { |line| fail!("#{line} was taken for the scan") if run_step(SCAN, uses.call(line)).first }
 
+# An archive lacks what .gitattributes keeps out of it, and the scan says nothing about a file it never saw.
+SIGHT = "The OpenSSF scan sees every file"
+fail!("the scan is asked of a public repository alone") unless STEP.call(SIGHT)["if"] == "steps.repository.outputs.private == 'false'"
+scan_by = ->(mode, file = "scan.yml") { { ".github/workflows/#{file}" => "jobs:\n  a:\n    steps:\n      - run: ls\n      - uses: ossf/scorecard-action@0123 # v2\n#{"        with:\n          file_mode: #{mode}\n" if mode}" } }
+hidden = { ".gitattributes" => ".github/ export-ignore\n" }
+one_test = { ".gitattributes" => "/fuzz_test.go export-ignore\n", "fuzz_test.go" => "package a\n" }
+plain = ->(_repo) {}
+{ "nothing is kept out" => [scan_by.call(nil), true], "names of every kind" => [scan_by.call(nil).merge("a b.txt" => "", "ü.txt" => "", "a\nb.txt" => ""), true],
+  "a clone" => [scan_by.call("git").merge(hidden), true], "no scan at all, which the step before reports" => [hidden, true],
+  "the workflows are kept out" => [scan_by.call(nil).merge(hidden), false], "an archive by name" => [scan_by.call("archive").merge(hidden), false],
+  "one test is kept out" => [scan_by.call(nil).merge(one_test), false], "one of two scans clones" => [scan_by.call("git").merge(scan_by.call(nil, "z.yaml"), hidden), false],
+  "a workflow that cannot be read" => [scan_by.call("git").merge(".github/workflows/z.yml" => "jobs: [\n").merge(hidden), false] }.each do |case_, (files, good)|
+  ok, out, = run_step(SIGHT, files, commit: plain)
+  fail!("#{case_}: #{ok ? 'accepted' : "refused: #{out}"}") unless ok == good
+  fail!("#{case_}: the reason is missing: #{out}") unless good || case_.include?("cannot be read") || out.include?("Give ossf/scorecard-action 'file_mode: git'")
+end
+ok, out, = run_step(SIGHT, scan_by.call("git").merge(scan_by.call(nil, "z.yaml"), hidden), commit: plain)
+fail!("the scan that misses files is not named: #{out}") unless !ok && out.include?("file=.github/workflows/z.yaml::.gitattributes keeps 2 of 3 files")
+submodule = ->(repo) { git(repo, "update-index", "--add", "--cacheinfo", "160000,#{'1' * 40},sub") }
+ok, out, = run_step(SIGHT, scan_by.call(nil), commit: submodule)
+fail!("a submodule was taken for a file that is kept out: #{out}") unless ok
+fail!("a folder that is no repository was accepted") if run_step(SIGHT, scan_by.call(nil)).first
+
 # What BalrogsGate gives out passes its own check.
 %w[templates/SECURITY.md .github/SECURITY.md].each do |file|
   policy = File.read(File.join(ROOT, file)).sub("Get-Sybers/REPLACE_WITH_REPOSITORY", "Owner/Repo").sub("Get-Sybers/BalrogsGate/security", "Owner/Repo/security")
@@ -73,7 +104,12 @@ fail!("the scan was not seen") unless run_step(SCAN, uses.call("uses: ossf/score
   fail!("#{file}: #{out}") unless ok
 end
 fail!("the scan to copy is not the scan") unless run_step(SCAN, { ".github/workflows/scorecard.yml" => File.read(File.join(ROOT, "templates/scorecard.yml")) }).first
-fail!("BalrogsGate's own scan must be the one it gives out") unless FileUtils.identical?(File.join(ROOT, "templates/scorecard.yml"), File.join(ROOT, ".github/workflows/scorecard.yml"))
+given = File.read(File.join(ROOT, "templates/scorecard.yml"))
+fail!("the scan to copy does not see every file") unless run_step(SIGHT, { ".github/workflows/scorecard.yml" => given }.merge(hidden), commit: plain).first
+own, copy = [".github/workflows/scorecard.yml", "templates/scorecard.yml"].map { |file| YAML.safe_load_file(File.join(ROOT, file)) }
+modes = [own, copy].map { |scan| scan.dig("jobs", "analysis", "steps").find { |step| step["name"] == "Run analysis" }["with"].delete("file_mode") }
+fail!("a caller's scan clones, and BalrogsGate's cannot: its objects are SHA-256") unless modes == %w[archive git]
+fail!("BalrogsGate's own scan must be the one it gives out in everything else") unless own == copy
 
 # On a pull request that changes it the scan is tried, and nothing of it reaches the public or the alerts.
 scan = YAML.safe_load_file(File.join(ROOT, "templates/scorecard.yml"))
