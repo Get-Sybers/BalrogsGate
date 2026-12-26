@@ -203,6 +203,8 @@ updates:
       default-days: 7
       exclude:
         - Get-Sybers/BalrogsGate*
+    commit-message:
+      prefix: "chore(deps)"
     groups:
       # Every `uses:` line of BalrogsGate in one pull request, apart from the rest.
       balrogsgate:
@@ -212,6 +214,11 @@ updates:
         patterns:
           - "*"
 ```
+
+The prefix makes the titles of its pull requests Conventional Commits, which the
+lint tier asks for. Without one Dependabot copies the style of the history. Where
+every pull request has to add a line to the changelog, exempt Dependabot's: it
+cannot write one.
 
 The lint tier checks both halves (`latest-release`): every pin of BalrogsGate
 has to name its latest release, and Dependabot has to look for the next one. A
