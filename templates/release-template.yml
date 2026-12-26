@@ -1,0 +1,47 @@
+---
+# Release one LXC template of this repository, at the version its manifest
+# templates/<name>/template.yml holds. Started by hand from the default branch.
+#
+# For a private repository, where GitHub does not ask on a personal plan: the
+# run opens an issue that asks the owner, and ends. The owner's comment
+# `approve` on it starts the run that releases, and nobody else's counts.
+#
+# A public repository leaves out what is marked "private". GitHub asks there,
+# in the environment `release`.
+# Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
+name: Release a template
+
+on:
+  workflow_dispatch:
+    inputs:
+      template:
+        description: Template to release, at the version its manifest holds
+        required: true
+        type: choice
+        options:
+          - REPLACE_WITH_TEMPLATE
+  # private: the owner's answer
+  issue_comment:
+    types:
+      - created
+
+permissions:
+  contents: none
+
+# One release of a template at a time, and never one cut off halfway.
+concurrency:
+  group: release-${{ inputs.template || github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-release-image.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      actions: read # who may approve, and who did
+      contents: write # the Git tag of the release
+      packages: write # the image, on ghcr.io
+      id-token: write # the identity it is signed with, in a public repository
+      attestations: write # its provenance, in a public repository
+      issues: write # private: the question, and what became of it
+    with:
+      template: ${{ inputs.template }}

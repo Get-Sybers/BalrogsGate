@@ -27,7 +27,7 @@ template is named after the workflow file it becomes.
 | Beside | `reusable-tested.yml` | Name each changed file that no CI job runs; fails on one and blocks nothing | BalrogsGate's own `ci.yml`; a caller [adds the job](caller-implementation.md#naming-what-ci-cannot-run) |
 | Release | `reusable-release.yml` | lint -> test -> build once -> `staging` -> `production` | `release.yml` |
 | Release | `reusable-release-go.yml` | tag ancestry check -> goreleaser -> verified-checksum build-provenance attestation | `release-go.yml` |
-| Release | `reusable-release-image.yml` | refuse what may not be published -> build and push a candidate for every platform -> scan each platform's digest -> give that digest its tags on GHCR and attest it (never on PRs) | `ci-container.yml` (`release`), or a workflow started by hand |
+| Release | `reusable-release-image.yml` | a container image or an LXC template: refuse what may not be released -> ask the owner, whom nobody can stand in for -> build and push a candidate -> scan its digest -> give that digest its version, a signature, a provenance attestation and a Git tag | `release-image.yml`, `release-template.yml` |
 | Release | `reusable-release-version.yml` | Read the newest version section of the changelog -> hold the named files to it -> tag and release it on the default branch unless its tag is there | A [`release` job](caller-implementation.md#releasing-the-version-the-changelog-names) in `ci.yml` |
 | Schedule | `reusable-links.yml` | Nightly external links into one report issue | `links.yml` |
 | Schedule | `reusable-update.yml` | Weekly: find what can be raised (`prek update --cooldown-days 7`, an optional repository command) -> open or refresh one signed PR with the owner's token | `update.yml` |
@@ -208,22 +208,31 @@ code, moving design notes into `docs/`, or splitting the file.
   `.hadolint.yaml` from `.github/` or the root. Builds start without a cache,
   so the scan judges the base image and the packages of the day. The gate
   holds `contents: read` and nothing else, on every event.
-- Publishing an image is a workflow of its own, started after `all_green` or
-  by hand, and one call publishes one image. Its first job refuses what may
-  not be published before anything is written and before anybody is asked to
-  approve: a pull request, a tag whose commit is not on the default branch, an
-  image's own version from another branch, and a version that is published
-  already. The next builds and pushes a uniquely tagged candidate once,
-  verifies that its runnable platforms are exactly the ones asked for, and
-  scans the digest of each. Only then does the last job, which checks nothing
-  out and builds nothing, assign the release tags to that very digest and
-  attest it. Because digests are scanned after the push, the `ci-candidate-*`
+- Images and LXC templates are released by one workflow, started by hand, one
+  to a run. A template is published as an image too, so only the building
+  differs. The first job refuses what may not be released before anything is
+  written and before anybody is asked: a pull request, another branch than the
+  default one, a version that is published already, and a Git tag that is on
+  another commit. Then **the owner of the repository is asked, every time, and
+  nobody else can answer**. In a public repository GitHub asks, in the
+  environment `release`, and the first job stops unless the owner is its one
+  reviewer and administrators cannot skip the question. A private repository
+  on a personal plan has no required reviewers: there the run opens an issue
+  that asks the owner and ends, and the owner's comment starts the run that
+  releases. A repeated run asks again.
+- After the yes the workflow builds and pushes a uniquely tagged candidate
+  once and scans its digest: for an image, each platform that was asked for
+  and none beyond them; for a template, after making sure that the scan found
+  its packages. Only then does the last job, which checks nothing out and
+  builds nothing, give that very digest its version and a Git tag
+  `<name>/vX.Y.Z`, and in a public repository a signature and a provenance
+  attestation. Because digests are scanned after the push, the `ci-candidate-*`
   tag is visible to package readers before it passes and remains until package
   retention or cleanup removes it. Consumers must not use candidate tags;
   restrict package access and configure cleanup accordingly.
-- An image's tags come from the Git ref, with `latest` on the default branch
-  only, or from the image itself: a version its Dockerfile holds is published
-  once and never overwritten.
+- An image's version stands in its Dockerfile and a template's in its
+  manifest. It is raised in the pull request that changes the image, published
+  once and never overwritten. `latest` moves only where the caller asks for it.
 
 ## Differences from the handbook
 
