@@ -261,7 +261,10 @@ fail!("reusable-go.yml: a requirement must come from Go's proxy and from nowhere
 outside = step.call("fetch", "Fetch the module and build it from outside")
 fail!("reusable-go.yml: fetch must get the tags and the platforms through env") unless outside["env"] == { "TAGS" => "${{ inputs.tags }}", "CROSS" => "${{ inputs.cross }}" }
 # Nothing of these modules is anywhere but in the test: a request that left would meet a dead end and fail the case.
-CLOSED = { "GOFLAGS" => "-modcacherw", "GOPROXY" => "off", "GOSUMDB" => "off", "TAGS" => "", "CROSS" => "",
+# And no case waits for the next try.
+AT_ONCE = Dir.mktmpdir("at-once-").tap { |dir| File.write(File.join(dir, "sleep"), "#!/bin/sh\n", perm: 0o755) }
+at_exit { FileUtils.rm_rf(AT_ONCE) }
+CLOSED = { "PATH" => "#{AT_ONCE}:#{ENV.fetch('PATH')}", "GOFLAGS" => "-modcacherw", "GOPROXY" => "off", "GOSUMDB" => "off", "TAGS" => "", "CROSS" => "",
            "HTTP_PROXY" => "http://127.0.0.1:9", "HTTPS_PROXY" => "http://127.0.0.1:9" }.freeze
 fetch = lambda do |files, env: {}, **more|
   Dir.mktmpdir("fetch-") { |temp| run_go_step(outside["run"], files, env: CLOSED.merge("TMPDIR" => temp).merge(env), **more) }

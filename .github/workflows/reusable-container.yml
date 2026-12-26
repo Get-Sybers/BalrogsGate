@@ -48,7 +48,7 @@ jobs:
   images:
     name: Find the images
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
     outputs:
@@ -128,7 +128,7 @@ jobs:
     needs:
       - images
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -184,13 +184,22 @@ jobs:
           BAKE_FILE: ${{ inputs.bake-file }}
           IMAGE: ${{ matrix.image }}
         run: |
-          docker buildx bake \
-            --file "$BAKE_FILE" \
-            --set "$IMAGE.platform=linux/amd64" \
-            --set "$IMAGE.tags=ci-scan:$GITHUB_SHA" \
-            --set "$IMAGE.output=type=docker" \
-            --load \
-            "$IMAGE"
+          build() {
+            docker buildx bake \
+              --file "$BAKE_FILE" \
+              --set "$IMAGE.platform=linux/amd64" \
+              --set "$IMAGE.tags=ci-scan:$GITHUB_SHA" \
+              --set "$IMAGE.output=type=docker" \
+              --load \
+              "$IMAGE"
+          }
+          # A build fetches from many places, and each drops a connection now and
+          # then. It is tried once more, and starts at the step that failed.
+          if ! build; then
+            echo "::warning::The build failed and is tried once more."
+            sleep 30
+            build
+          fi
       - name: Install trivy (checksum pinned)
         working-directory: ${{ runner.temp }}
         run: |

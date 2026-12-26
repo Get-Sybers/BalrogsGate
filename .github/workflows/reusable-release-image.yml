@@ -81,7 +81,7 @@ jobs:
       github.event.issue.state == 'open' &&
       contains(github.event.issue.body, '<!-- balrogsgate release {'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       actions: read
       contents: read
@@ -454,16 +454,25 @@ jobs:
           for platform in "${platforms[@]}"; do
             platform_overrides+=(--set "$BAKE_TARGET.platform=$platform")
           done
-          docker buildx bake \
-            --file "$BAKE_FILE" \
-            "${platform_overrides[@]}" \
-            --set "$BAKE_TARGET.tags=$IMAGE:$tag" \
-            --set "$BAKE_TARGET.output=type=registry" \
-            --provenance=mode=max \
-            --sbom=true \
-            --push \
-            --metadata-file "$metadata_file" \
-            "$BAKE_TARGET"
+          build() {
+            docker buildx bake \
+              --file "$BAKE_FILE" \
+              "${platform_overrides[@]}" \
+              --set "$BAKE_TARGET.tags=$IMAGE:$tag" \
+              --set "$BAKE_TARGET.output=type=registry" \
+              --provenance=mode=max \
+              --sbom=true \
+              --push \
+              --metadata-file "$metadata_file" \
+              "$BAKE_TARGET"
+          }
+          # A build fetches from many places, and each drops a connection now and
+          # then. It is tried once more, and starts at the step that failed.
+          if ! build; then
+            echo "::warning::The build failed and is tried once more."
+            sleep 30
+            build
+          fi
           digest="$(jq -er --arg target "$BAKE_TARGET" '.[$target]["containerimage.digest"]' "$metadata_file")"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - name: Vulnerability gate for each platform digest
@@ -553,7 +562,15 @@ jobs:
           sudo apt-get install -yqq zstd > /dev/null
           python3 -m venv build/venv
           build/venv/bin/pip install --quiet "ansible-core==$ANSIBLE_CORE_VERSION"
-          build/venv/bin/ansible-galaxy collection install --no-cache -r requirements.yml -p build/collections
+          # Ansible Galaxy and GitHub drop a connection now and then: three attempts.
+          for attempt in 1 2 3; do
+            if build/venv/bin/ansible-galaxy collection install --no-cache -r requirements.yml -p build/collections; then break; fi
+            if ((attempt == 3)); then
+              echo "::error::The collections could not be installed in three attempts."
+              exit 1
+            fi
+            sleep $((attempt * 15))
+          done
           # The files as they were installed, against what Galaxy published. A collection from Git is pinned by its commit.
           yq -r '.collections[] | select((.type // "galaxy") == "galaxy") | .name' requirements.yml \
             | xargs -r build/venv/bin/ansible-galaxy collection verify -p build/collections

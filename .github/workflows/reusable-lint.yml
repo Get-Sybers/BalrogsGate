@@ -69,7 +69,7 @@ jobs:
     name: Structure
     if: inputs.structure
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -195,7 +195,14 @@ jobs:
         # `go install` verifies the module against the Go checksum database.
         env:
           GOTOOLCHAIN: auto
-        run: go install "github.com/boyter/scc/v3@v$SCC_VERSION"
+        run: |
+          for attempt in 1 2 3; do
+            if go install "github.com/boyter/scc/v3@v$SCC_VERSION"; then exit 0; fi
+            echo "Attempt $attempt failed."
+            if ((attempt < 3)); then sleep $((attempt * 15)); fi
+          done
+          echo "::error::scc could not be installed in three attempts."
+          exit 1
       - name: Count comment and code lines
         # scc honours .gitignore, .ignore and .sccignore; --no-min-gen skips
         # generated ("do not edit") and minified files.

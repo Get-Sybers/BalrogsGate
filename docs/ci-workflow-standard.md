@@ -155,6 +155,19 @@ can show:
 
 `openssf: false` turns the job off.
 
+## A connection that drops
+
+GitHub, Go's proxy, Ansible Galaxy and the registries each fail for a moment now
+and then, and no check may turn red for that. Whatever a workflow fetches is
+tried again: a download five times, an installation three times, the build of an
+image once more. The second build starts at the step that failed. A job that
+checks a repository out has at least ten minutes, because a checkout tries three
+times and waits up to 135 seconds for each connection. `tests/retries.rb` holds
+every workflow to this that BalrogsGate's own CI runs.
+
+A runner that cannot reach GitHub at all fails its job all the same. **Re-run
+failed jobs** starts them on another one.
+
 ## Comment budget
 
 The lint tier's `comments` job keeps comments in proportion to code. scc counts

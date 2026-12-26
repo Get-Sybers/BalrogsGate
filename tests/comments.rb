@@ -22,7 +22,7 @@ end
 fail!("comments: 0 must turn the budget off") unless JOB["if"] == "inputs.comment-budget > 0"
 fail!("comments: must only read contents") unless JOB["permissions"] == { "contents" => "read" }
 install = STEPS.find { |step| step["name"] == "Install scc" }
-fail!("comments: install scc with go install at SCC_VERSION") unless install["run"] == 'go install "github.com/boyter/scc/v3@v$SCC_VERSION"'
+fail!("comments: install scc with go install at SCC_VERSION") unless install["run"].include?('go install "github.com/boyter/scc/v3@v$SCC_VERSION"')
 fail!("comments: scc installation must allow automatic Go toolchains") unless install.dig("env", "GOTOOLCHAIN") == "auto"
 fail!("comments: SCC_VERSION must be exact") unless WORKFLOW.dig("env", "SCC_VERSION").to_s.match?(/\A\d+\.\d+\.\d+\z/)
 count = STEPS.find { |step| step["name"] == "Count comment and code lines" }.fetch("run")
