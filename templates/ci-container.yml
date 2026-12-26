@@ -72,6 +72,8 @@ jobs:
     with:
       # Replace this with a build target declared by docker-bake.hcl.
       bake-target: REPLACE_WITH_BAKE_TARGET
+      # The script that tests an image once it is built; {image} is its name.
+      test-script: "{image}/test/contract_test.sh"
 
   verdict:
     if: ${{ always() }}

@@ -11,3 +11,4 @@ them to a registry on the runner itself, with the steps of
 | A group of several images, and an image built from another | `docker-bake.hcl` |
 | A version of its own for each image | `IMAGE_VERSION` in each `Dockerfile` |
 | A heredoc, which hadolint has to be able to read | `greeting/Dockerfile` |
+| A test for each image, which the gate runs on what it built | `test.sh` in each folder |

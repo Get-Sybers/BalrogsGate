@@ -1,11 +1,12 @@
 ---
 # Container technology gate (handbook §3.5). Order: find the images in the
-# caller's Bake file -> hadolint -> build each one for linux/amd64 and scan it.
+# caller's Bake file -> hadolint -> build each one for linux/amd64, test it with
+# the caller's own script and scan it.
 # Nothing is published from here, and no job holds more than `contents: read`:
 # reusable-release-image.yml publishes.
 #
 # A repository that holds several images names a group of its Bake file: every
-# target of the group is an image that is linted, built and scanned. The list
+# target of the group is an image that is linted, built, tested and scanned. The list
 # of images therefore lives in the Bake file and nowhere else.
 #
 # Every build starts without a cache, so the scan judges the base image and
@@ -28,6 +29,13 @@ on:
           Build argument that holds an image's version in its Dockerfile, as in
           `ARG NAME=v1.2.3`. Set, every image has to carry a version that way,
           and every Dockerfile that does has to be an image of the group.
+        type: string
+        default: ""
+      test-script:
+        description: >-
+          Bash script that tests an image once it is built, with {image} for its
+          name, as in {image}/test/contract_test.sh. It gets the reference of the
+          built image in IMAGE. Every image has to have one.
         type: string
         default: ""
 
@@ -200,6 +208,24 @@ jobs:
             sleep 30
             build
           fi
+      # Whether the image works. That it can be built, and that the scan finds no
+      # hole in it, says nothing about that.
+      - name: Test the image
+        env:
+          IMAGE: ci-scan:${{ github.sha }}
+          NAME: ${{ matrix.image }}
+          SCRIPT: ${{ inputs.test-script }}
+        run: |
+          if [[ -z "$SCRIPT" ]]; then
+            echo "::warning title=Not tested::$NAME is built and scanned, and nothing tests whether it works. The input test-script names its test."
+            exit 0
+          fi
+          script="${SCRIPT//\{image\}/$NAME}"
+          if [[ "$script" == /* || "/$script/" == */../* || ! -f "$script" ]]; then
+            echo "::error title=No test::$NAME has no test: $script is no file of this repository."
+            exit 1
+          fi
+          bash "$script"
       - name: Install trivy (checksum pinned)
         working-directory: ${{ runner.temp }}
         run: |
