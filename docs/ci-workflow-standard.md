@@ -167,7 +167,8 @@ code, moving design notes into `docs/`, or splitting the file.
   assertion library is required directly; no exported name starts with `Get`;
   no file is kept twice inside the module's directory, except under
   `testdata/`, `vendor/` and `third_party/`, where two golden files may well
-  be equal. A stray `package main` and a package without tests are backlog:
+  be equal, and except for the `go.sum` of modules with the same
+  dependencies. A stray `package main` and a package without tests are backlog:
   reported, and failing nothing. Where a module has a `go:generate` directive
   the gate runs it and fails when a file changes. A caller
   [asks for more](caller-implementation.md#what-the-go-gate-can-be-asked-for)

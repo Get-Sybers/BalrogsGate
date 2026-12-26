@@ -150,6 +150,9 @@ fail!("structure: a module path in lower case was rejected: #{out}") unless ok
 # Two test cases may well expect the same output, and vendored code is not ours to change.
 ok, out = run_go_step(structure, GOOD.merge("testdata/a.golden" => "same\n", "x/testdata/b.golden" => "same\n", "vendor/y/LICENSE" => "same\n", "third_party/z.txt" => "same\n"))
 fail!("structure: equal test data was taken for a file kept twice: #{out}") unless ok
+# Modules side by side in one repository may well have the same dependencies.
+ok, out = run_go_step(structure, GOOD.merge("a/go.mod" => MOD.sub("Repo", "Repo/a"), "a/go.sum" => "same\n", "b/go.mod" => MOD.sub("Repo", "Repo/b"), "b/go.sum" => "same\n"))
+fail!("structure: the equal go.sum of two modules was taken for a file kept twice: #{out}") unless ok
 # A module in a directory carries the directory in its path, and is judged on its own files alone.
 nested = { "LICENSE" => "same\n", "sub/LICENSE" => "same\n", "sub/go.mod" => MOD.sub("Repo", "Repo/sub"), "sub/lib.go" => LIB, "sub/lib_test.go" => LIB_TEST }
 ok, out = run_go_step(structure, nested, chdir: "sub")
