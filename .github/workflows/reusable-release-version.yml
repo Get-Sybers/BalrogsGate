@@ -3,8 +3,8 @@
 # section of the changelog is the version. When its tag is not there yet, the
 # tag and the GitHub release are made on the commit this run is for, with that
 # section as the notes, so adding the section in a pull request is what makes
-# a release. A caller runs this after `all_green`, on a push to its default
-# branch.
+# a release. A Go module in a folder gets a tag of its own on the same commit.
+# A caller runs this after `all_green`, on a push to its default branch.
 #
 # The job declares no permission of its own, so it holds what its caller
 # grants and no more: `contents: write` to release, or `contents: read` with
@@ -20,6 +20,13 @@ on:
         default: CHANGELOG.md
       names:
         description: Files that have to carry that version too, one to a line, such as the Go file that holds a Version constant
+        type: string
+        default: ""
+      go-modules:
+        description: >-
+          Folders that hold a Go module, one to a line. Go finds such a module only
+          by a tag with the folder's name, so each gets <folder>/vX.Y.Z on the commit
+          of the release. The module at the root needs no entry.
         type: string
         default: ""
       publish:
@@ -55,6 +62,7 @@ jobs:
         env:
           CHANGELOG: ${{ inputs.changelog }}
           NAMES: ${{ inputs.names }}
+          GO_MODULES: ${{ inputs.go-modules }}
         run: |
           set -euo pipefail
           if [[ ! -f "$CHANGELOG" ]]; then
@@ -82,19 +90,30 @@ jobs:
               status=1
             fi
           done <<< "$NAMES"
-          (( status == 0 )) || exit 1
           # A released version stays as it is, so one that Go cannot find is stopped here.
-          if [[ -f go.mod ]]; then
-            module="$(awk '$1 == "module" { gsub(/"/, "", $2); print $2; exit }' go.mod)"
-            major=$(( 10#${version%%.*} ))
-            named=1
+          major=$(( 10#${version%%.*} ))
+          findable() {
+            local module named=1
+            module="$(awk '$1 == "module" { gsub(/"/, "", $2); print $2; exit }' "$1")"
             if [[ "$module" =~ /v([2-9]|[1-9][0-9]+)$ ]]; then named="${BASH_REMATCH[1]}"; fi
             if (( (major < 2 ? 1 : major) != named )); then
               echo "::error::Go would not find version $version of the module: its path in go.mod ends in the major version from /v2 on, and in none before."
               printf 'go.mod names the module %s\n' "$module"
-              exit 1
+              status=1
             fi
-          fi
+          }
+          if [[ -f go.mod ]]; then findable go.mod; fi
+          while IFS= read -r folder; do
+            [[ -n "$folder" ]] || continue
+            if [[ "$folder" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$ && -f "$folder/go.mod" ]]; then
+              findable "$folder/go.mod"
+            else
+              echo "::error::go-modules has to name folders that hold a go.mod, each written like tools/x on a line of its own."
+              printf 'It names this one: %s\n' "$folder"
+              status=1
+            fi
+          done <<< "$GO_MODULES"
+          (( status == 0 )) || exit 1
           # The section's own text: everything up to the next section.
           awk -v head="## [$version] - " '
             index($0, "## [") == 1 { on = index($0, head) == 1; next }
@@ -104,24 +123,43 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.read.outputs.version }}
+          GO_MODULES: ${{ inputs.go-modules }}
           PUBLISH: ${{ inputs.publish }}
         run: |
           set -euo pipefail
-          tag="v$VERSION"
-          # Only a clear "not found" means that the tag is still to be made.
-          if answer="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" 2>&1)"; then
-            echo "$tag is already there: nothing to release." | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
-            exit 0
-          elif [[ "$answer" != *"HTTP 404"* ]]; then
-            echo "::error::Cannot tell whether $tag is there."
+          say() { echo "$1" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"; }
+          there() {
+            local answer
+            if answer="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$1" 2>&1)"; then return 0; fi
+            # Only a clear "not found" means that the tag is still to be made.
+            if [[ "$answer" == *"HTTP 404"* ]]; then return 1; fi
+            echo "::error::Cannot tell whether $1 is there."
             printf '%s\n' "$answer"
             exit 1
+          }
+          tag="v$VERSION"
+          commit="$GITHUB_SHA"
+          if there "$tag"; then
+            say "$tag is already there: nothing to release."
+            commit=""
+          elif [[ "$PUBLISH" != "true" ]]; then
+            say "$tag is not there yet: a run that publishes releases it."
+          else
+            # GitHub's list of what was merged follows the section's text.
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$tag" \
+              --notes-file "$RUNNER_TEMP/release-notes.md" --generate-notes
+            say "Released $tag."
           fi
-          if [[ "$PUBLISH" != "true" ]]; then
-            echo "$tag is not there yet: a run that publishes releases it." | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
-            exit 0
-          fi
-          # GitHub's list of what was merged follows the section's text.
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$tag" \
-            --notes-file "$RUNNER_TEMP/release-notes.md" --generate-notes
-          echo "Released $tag." | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          while IFS= read -r folder; do
+            [[ -n "$folder" ]] || continue
+            if there "$folder/$tag"; then
+              say "$folder/$tag is already there."
+            elif [[ "$PUBLISH" != "true" ]]; then
+              say "$folder/$tag is not there yet: a run that publishes makes it."
+            else
+              # An earlier run may have made the release and ended before this tag.
+              if [[ -z "$commit" ]]; then commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$tag" --jq .sha)"; fi
+              gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$folder/$tag" -f "sha=$commit" > /dev/null
+              say "Tagged $folder/$tag."
+            fi
+          done <<< "$GO_MODULES"

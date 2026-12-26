@@ -85,7 +85,9 @@ CHANGELOG = <<~MD
 
   - older
 MD
-read = ->(files, names = "", changelog = "CHANGELOG.md") { run_step("Read the version and its notes", { "CHANGELOG" => changelog, "NAMES" => names }, files: files) }
+read = lambda do |files, names = "", changelog = "CHANGELOG.md", modules = ""|
+  run_step("Read the version and its notes", { "CHANGELOG" => changelog, "NAMES" => names, "GO_MODULES" => modules }, files: files)
+end
 result = read.call("CHANGELOG.md" => CHANGELOG)
 fail!("read: #{result[:out]}") unless result[:ok] && result[:output] == "version=1.4.0\n"
 fail!("read: the notes are the section's own text: #{result[:notes].inspect}") unless
@@ -120,9 +122,21 @@ end
   fail!("read: #{version} of #{path}, which Go would not find, was accepted") if result[:ok] || result[:output] != "" || !result[:out].include?("Go would not find version #{version}")
 end
 
+# A module in a folder is named with that folder, holds a go.mod there, and is held to the same rule.
+folder = ->(names, path, version = "1.4.0") { read.call({ "CHANGELOG.md" => CHANGELOG.sub("1.4.0", version), "go/x/go.mod" => "module #{path}\n" }, "", "CHANGELOG.md", names) }
+fail!("read: a module in a folder was rejected: #{folder.call("go/x\n", 'github.com/Owner/Repo/go/x')[:out]}") unless folder.call("\ngo/x\n", "github.com/Owner/Repo/go/x")[:ok]
+fail!("read: the second major version of a module in a folder was rejected") unless folder.call("go/x", "github.com/Owner/Repo/go/x/v2", "2.0.0")[:ok]
+fail!("read: a version Go would not find in a folder was accepted") if folder.call("go/x", "github.com/Owner/Repo/go/x", "2.0.0")[:ok]
+["go", "go/x/", "./go/x", ".", "../go/x", "go//x", "-x", "go/x tools", "$(id)"].each do |names|
+  result = folder.call(names, "github.com/Owner/Repo/go/x")
+  fail!("read: go-modules #{names.inspect} was accepted") if result[:ok] || result[:output] != "" || !result[:out].include?("It names this one: #{names}")
+end
+
 # Releasing: once, on this run's commit, and never on an answer that is not a clear "not found".
 NOT_FOUND = 'echo "gh: Not Found (HTTP 404)" >&2; exit 1'
-release = ->(env = {}, gh = NOT_FOUND) { run_step("Tag and release the version unless its tag is there", { "VERSION" => "1.4.0", "PUBLISH" => "true" }.merge(env), gh: gh) }
+release = lambda do |env = {}, gh = NOT_FOUND|
+  run_step("Tag and release the version unless its tag is there", { "VERSION" => "1.4.0", "PUBLISH" => "true", "GO_MODULES" => "" }.merge(env), gh: gh)
+end
 result = release.call
 fail!("release: #{result[:out]}") unless result[:ok]
 fail!("release: the tag must be looked up, then made on this commit with the notes: #{result[:calls]}") unless
@@ -135,5 +149,24 @@ result = release.call({}, 'echo "gh: Server Error (HTTP 502)" >&2; exit 1')
 fail!("release: an answer that is no clear 'not found' must fail and release nothing: #{result[:calls]}") if result[:ok] || result[:calls].size != 1
 result = release.call("PUBLISH" => "false")
 fail!("release: with publish off nothing is made: #{result[:calls]}") unless result[:ok] && result[:calls].size == 1 && result[:out].include?("a run that publishes releases it")
+
+# A module in a folder gets its tag on the commit of the release, also when an earlier run ended before it.
+MODULES = { "GO_MODULES" => "go\n\ntools/x\n" }.freeze
+LOOK_UPS = %w[v1.4.0 go/v1.4.0 tools/x/v1.4.0].map { |tag| "api repos/Owner/Repo/git/ref/tags/#{tag}" }.freeze
+tagged = ->(name, sha) { "api --method POST repos/Owner/Repo/git/refs -f ref=refs/tags/#{name}/v1.4.0 -f sha=#{sha}" }
+answers = ->(there, otherwise = NOT_FOUND) { "case \"$*\" in *'--method POST'*) exit 0 ;; *'/commits/tags/v1.4.0 '*) echo def456 ;; #{there.map { |tag| "*'/tags/#{tag}'" }.join('|')}) echo '{}' ;; *) #{otherwise} ;; esac" }
+result = release.call(MODULES, answers.call(["none"]))
+fail!("release: each module in a folder must be tagged on this commit: #{result[:out]}#{result[:calls]}") unless
+  result[:ok] && result[:calls].reject { |call| call.start_with?("release create") } == [LOOK_UPS[0], LOOK_UPS[1], tagged.call("go", "abc123"), LOOK_UPS[2], tagged.call("tools/x", "abc123")] &&
+  result[:calls][1].start_with?("release create v1.4.0 ")
+result = release.call(MODULES, answers.call(["v1.4.0", "go/v1.4.0"]))
+fail!("release: a missing tag must go to the commit of the release that is there: #{result[:out]}#{result[:calls]}") unless
+  result[:ok] && result[:calls] == [LOOK_UPS[0], LOOK_UPS[1], LOOK_UPS[2], "api repos/Owner/Repo/commits/tags/v1.4.0 --jq .sha", tagged.call("tools/x", "def456")]
+result = release.call(MODULES, nil)
+fail!("release: nothing is made where every tag is there: #{result[:calls]}") unless result[:ok] && result[:calls] == LOOK_UPS
+result = release.call(MODULES.merge("PUBLISH" => "false"))
+fail!("release: with publish off no module is tagged: #{result[:calls]}") unless result[:ok] && result[:calls] == LOOK_UPS && result[:out].include?("go/v1.4.0 is not there yet")
+result = release.call(MODULES, answers.call(["v1.4.0"], 'echo "gh: Server Error (HTTP 502)" >&2; exit 1'))
+fail!("release: a module's tag that cannot be looked up must fail and make nothing: #{result[:calls]}") if result[:ok] || result[:calls] != LOOK_UPS.first(2)
 
 puts "release version: ok"
