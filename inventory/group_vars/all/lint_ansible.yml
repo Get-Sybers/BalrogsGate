@@ -1,3 +1,0 @@
----
-lint_ansible_core_version: "{{ lookup('ansible.builtin.env', 'LINT_ANSIBLE_CORE') }}"
-lint_ansible_python_version: "{{ lookup('ansible.builtin.env', 'LINT_ANSIBLE_PYTHON') }}"

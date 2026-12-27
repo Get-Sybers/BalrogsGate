@@ -1,0 +1,29 @@
+---
+# In: pre_commit_unit_check, with `name`, `argv`, `folder` in the checkout, `environment`, and `silent` for a linter that says
+# what is wrong and ends well all the same. Out: a report of what it said, and its name in __pre_commit_unit_refused.
+- name: check | Hold the repository to {{ pre_commit_unit_check['name'] }}
+  block:
+    # No module runs a linter. It only reads: what a hook repairs is in this host's clone.
+    - name: check | Run {{ pre_commit_unit_check['name'] }}
+      ansible.builtin.command:
+        argv: "{{ pre_commit_unit_command + pre_commit_unit_check['argv'] }}"
+        chdir: "{{ pre_commit_unit_checkout }}/{{ pre_commit_unit_check['folder'] }}"
+      become: true
+      become_user: "{{ pre_commit_unit_account }}"
+      environment: "{{ pre_commit_unit_surroundings | combine(pre_commit_unit_check['environment']) }}"
+      register: __pre_commit_unit_result
+      changed_when: false
+      failed_when: __pre_commit_unit_result['rc'] != 0 or (pre_commit_unit_check['silent'] and __pre_commit_unit_result['stdout'] | length > 0)
+  rescue:
+    # The other checks still report. tasks/verdict.yml fails the host once all have.
+    - name: check | Note the failure of {{ pre_commit_unit_check['name'] }}
+      ansible.builtin.set_fact:
+        __pre_commit_unit_refused: "{{ __pre_commit_unit_refused + [pre_commit_unit_check['name']] }}"
+  always:
+    - name: check | Keep what was said by {{ pre_commit_unit_check['name'] }}
+      ansible.builtin.template:
+        src: report.log.j2
+        dest: "{{ pre_commit_unit_reports }}/{{ (inventory_hostname ~ ' ' ~ pre_commit_unit_check['name']) | ansible.builtin.regex_replace('/', '__') }}.log"
+        owner: "{{ pre_commit_unit_owner }}"
+        group: "{{ pre_commit_unit_group }}"
+        mode: "0644"

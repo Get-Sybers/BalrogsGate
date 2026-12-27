@@ -1,0 +1,25 @@
+---
+namespace: get_sybers
+name: pull_request
+version: 1.0.0
+readme: README.md
+license:
+  - MIT
+authors:
+  - Get-Sybers
+description: What BalrogsGate decides and checks on a pull request, from the event itself to the age of the pinned tools.
+tags:
+  - tools
+dependencies: {}
+repository: https://github.com/Get-Sybers/BalrogsGate
+build_ignore:
+  - .ansible
+  - .ansible-lint
+  - .tox
+  - changelogs/.plugin-cache.yaml
+  - extensions/molecule
+  - scripts
+  - test-requirements.txt
+  - tests
+  - tox-ansible.ini
+  - tox.ini

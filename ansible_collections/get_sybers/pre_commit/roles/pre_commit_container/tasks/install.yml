@@ -1,0 +1,10 @@
+---
+- name: install | Install hadolint
+  ansible.builtin.include_role:
+    name: get_sybers.pre_commit.pre_commit_unit
+    tasks_from: tool
+  loop:
+    - "{{ pre_commit_unit_tools['hadolint'] }}"
+  loop_control:
+    loop_var: pre_commit_unit_tool
+    label: "{{ pre_commit_unit_tool['name'] }}"

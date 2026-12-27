@@ -1,0 +1,63 @@
+---
+- name: place | Make the folders that the account only reads
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ pre_commit_unit_owner }}"
+    group: "{{ pre_commit_unit_group }}"
+    mode: "0755"
+  loop:
+    - "{{ pre_commit_unit_given }}"
+    - "{{ pre_commit_unit_bin }}"
+    - "{{ pre_commit_unit_downloads }}"
+    - "{{ pre_commit_unit_programs }}"
+    - "{{ pre_commit_unit_reports }}"
+
+- name: place | Name the copy that the account may clone
+  ansible.builtin.template:
+    src: gitconfig.j2
+    dest: "{{ pre_commit_unit_given }}/gitconfig"
+    owner: "{{ pre_commit_unit_owner }}"
+    group: "{{ pre_commit_unit_group }}"
+    mode: "0644"
+
+# A dry run ends here. It cannot look up a commit, and the account may not be there yet.
+- name: place | Clone the checkout for the account
+  when: not ansible_check_mode
+  block:
+    # The account cannot reach into the folders of the user of the run, where the checkout is.
+    - name: place | Copy the repository of the checkout
+      ansible.builtin.git:
+        repo: "file://{{ pre_commit_unit_source }}"
+        dest: "{{ pre_commit_unit_mirror }}"
+        refspec: +HEAD:refs/heads/linted
+        version: "{{ pre_commit_unit_commit }}"
+        bare: true
+        umask: "0022"
+
+    - name: place | Make the folders that the account writes
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ pre_commit_unit_account }}"
+        group: "{{ pre_commit_unit_account_group }}"
+        mode: "0755"
+      become: true
+      become_user: "{{ pre_commit_unit_account }}"
+      environment: "{{ pre_commit_unit_surroundings }}"
+      loop:
+        - "{{ pre_commit_unit_home }}"
+        - "{{ pre_commit_unit_cache }}"
+        - "{{ pre_commit_unit_place }}"
+        - "{{ pre_commit_unit_temp }}"
+
+    # A hook that repairs a file must not change it under the feet of another linter, and what it repaired is taken back.
+    - name: place | Clone that copy
+      ansible.builtin.git:
+        repo: "file://{{ pre_commit_unit_mirror }}"
+        dest: "{{ pre_commit_unit_checkout }}"
+        version: "{{ pre_commit_unit_commit }}"
+        force: true
+      become: true
+      become_user: "{{ pre_commit_unit_account }}"
+      environment: "{{ pre_commit_unit_surroundings | combine({'GIT_CONFIG_GLOBAL': pre_commit_unit_given ~ '/gitconfig'}) }}"

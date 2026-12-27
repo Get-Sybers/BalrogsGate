@@ -13,4 +13,4 @@ exclude_paths:
   - .github/workflows/
   - templates/
   # What the scenarios of the lint roles lint. Some of it is wrong on purpose.
-  - ansible_collections/get_sybers/lint/extensions/molecule/*/testdata/
+  - ansible_collections/get_sybers/pre_commit/extensions/molecule/*/testdata/

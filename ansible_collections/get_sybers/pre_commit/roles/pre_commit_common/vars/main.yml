@@ -1,0 +1,86 @@
+---
+# The hooks that reusable-gate-screen.yml has run before this. gitleaks is there as the search through the whole history:
+# its hook reads staged files, and here none is.
+pre_commit_common_screened_hooks:
+  - actionlint
+  - check-added-large-files
+  - check-case-conflict
+  - check-dependabot
+  - check-github-workflows
+  - check-illegal-windows-names
+  - check-merge-conflict
+  - check-symlinks
+  - destroyed-symlinks
+  - detect-private-key
+  - forbid-submodules
+  - gitleaks
+  - pinact
+  - zizmor
+# The hooks of a language that has a role of its own, which runs its linter over what it finds.
+pre_commit_common_language_hooks:
+  pre_commit_ansible:
+    - ansible-lint
+  pre_commit_go:
+    - golangci-lint
+    - golangci-lint-config-verify
+    - golangci-lint-fmt
+    - golangci-lint-full
+pre_commit_common_left_out: >-
+  {{ (pre_commit_common_screened_hooks + pre_commit_common_skipped_hooks
+      + ([] if pre_commit_common_markdown_enabled else ['markdownlint-cli2'])
+      + (pre_commit_common_language_hooks | dict2items | selectattr('key', 'in', pre_commit_common_languages) | map(attribute='value') | flatten))
+     | select('in', pre_commit_common_hook_ids) | unique | list }}
+
+pre_commit_common_documents: "{{ pre_commit_common_tracked | select('search', '\\.(md|markdown|rst|adoc)$') | list }}"
+# A tool finds its settings at the root by itself, and is told of the ones under .github/, which win.
+pre_commit_common_links_settings: "{{ ['.github/lychee.toml'] | select('in', pre_commit_common_tracked) | list }}"
+pre_commit_common_spelling_settings: >-
+  {{ ['.github/_typos.toml', '.github/.typos.toml', '.github/typos.toml'] | select('in', pre_commit_common_tracked) | list }}
+
+pre_commit_common_tools:
+  - enabled: "{{ pre_commit_common_links_enabled }}"
+    tool: "{{ pre_commit_unit_tools['lychee'] }}"
+  - enabled: "{{ pre_commit_common_spelling_enabled }}"
+    tool: "{{ pre_commit_unit_tools['typos'] }}"
+  - enabled: "{{ pre_commit_common_comment_budget > 0 }}"
+    tool: "{{ pre_commit_unit_tools['scc'] }}"
+
+pre_commit_common_checks:
+  - name: hooks
+    enabled: "{{ pre_commit_common_hooks_file | length > 0 }}"
+    silent: false
+    folder: .
+    argv: "{{ ['prek', 'run', '--config', pre_commit_common_hooks_file, '--all-files', '--show-diff-on-failure'] }}"
+    environment:
+      SKIP: "{{ pre_commit_common_left_out | join(',') }}"
+  - name: links
+    enabled: "{{ pre_commit_common_links_enabled }}"
+    silent: false
+    folder: .
+    argv: >-
+      {{ ['lychee', '--offline', '--include-fragments', '--no-progress']
+         + (['--config', pre_commit_common_links_settings | first] if pre_commit_common_links_settings else []) + ['.'] }}
+    environment: {}
+  - name: spelling
+    enabled: "{{ pre_commit_common_spelling_enabled and pre_commit_common_documents | length > 0 }}"
+    silent: false
+    folder: .
+    argv: >-
+      {{ ['typos', '--format', 'brief', '--force-exclude']
+         + (['--config', pre_commit_common_spelling_settings | first] if pre_commit_common_spelling_settings else []) + ['--'] + pre_commit_common_documents }}
+    environment: {}
+  - name: comment lines
+    enabled: "{{ pre_commit_common_comment_budget > 0 }}"
+    silent: false
+    folder: .
+    argv: "{{ ['scc', '--by-file', '--format', 'json', '--no-cocomo', '--no-min-gen', '--output', pre_commit_unit_temp ~ '/scc.json', '.'] }}"
+    environment: {}
+  - name: comment budget
+    enabled: "{{ pre_commit_common_comment_budget > 0 }}"
+    silent: false
+    folder: .
+    argv: "{{ ['bash', '--noprofile', '--norc', '-eo', 'pipefail', pre_commit_unit_given ~ '/comment-budget.sh'] }}"
+    environment:
+      FILE_BUDGET: "{{ pre_commit_common_comment_budget | string }}"
+      TOTAL_BUDGET: "{{ pre_commit_common_comment_budget_total | string }}"
+      MIN_LINES: "{{ pre_commit_common_comment_budget_min_lines | string }}"

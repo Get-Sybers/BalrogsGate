@@ -1,0 +1,3 @@
+---
+pre_commit_container_version_argument: "{{ lookup('ansible.builtin.env', 'LINT_VERSION_ARG') }}"
+pre_commit_container_event: "{{ lookup('ansible.builtin.env', 'GITHUB_EVENT_NAME') }}"

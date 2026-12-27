@@ -44,7 +44,6 @@ jobs:
         templates/*
         tests/*
         .github/scripts/*
-        .github/ci-deployment/*
         ansible_collections/*
         inventory/*
         .github/.pre-commit-config.yaml
@@ -191,7 +190,7 @@ jobs:
           cache: false
       - name: Install Ansible and Molecule
         env:
-          COLLECTION: ansible_collections/get_sybers/lint
+          COLLECTION: ansible_collections/get_sybers/pre_commit
         run: python3 -m pip install -r "$COLLECTION/requirements.txt" -r "$COLLECTION/test-requirements.txt"
       - name: Every scenario
         env:
@@ -211,12 +210,11 @@ jobs:
     with:
       target: test
       python: "3.12"
-      python-requirements: .github/ci-deployment/ansible_collections/get_sybers/ci_deployment/requirements.txt
-      ansible-requirements: .github/ci-deployment/ansible_collections/get_sybers/ci_deployment/requirements.yml
+      python-requirements: ansible_collections/get_sybers/pre_commit/requirements.txt
       timeout-minutes: 15
 
   # The Ansible gate, run with every part of it on the stand-in collection.
-  # ansible-lint covers the whole repository, get_sybers.ci_deployment included.
+  # ansible-lint covers the whole repository, its own collections included.
   ansible:
     needs:
       - changes
@@ -232,8 +230,10 @@ jobs:
       molecule: true
       integration: true
 
-  # The Ansible gate on the collection of the lint gate, as on that of any other repository. Its scenarios have the job
-  # `molecule`, which has the token that one of them needs.
+  # The Ansible gate on a collection of BalrogsGate's own, as on that of any other repository: on `merge`, because it needs
+  # another one of this repository. `gate-lint` lints all four
+  # and runs their sanity tests, and the unit tests are the same in each. The scenarios have the job `molecule`, which has
+  # the token that one of them needs.
   collection:
     needs:
       - changes
@@ -244,8 +244,8 @@ jobs:
     permissions:
       contents: read
     with:
-      collection: ansible_collections/get_sybers/lint
-      requirements: ansible_collections/get_sybers/lint/test-requirements.txt
+      collection: ansible_collections/get_sybers/merge
+      requirements: ansible_collections/get_sybers/merge/test-requirements.txt
 
   # The Go gate, run on the stand-in module with every input it takes.
   go:

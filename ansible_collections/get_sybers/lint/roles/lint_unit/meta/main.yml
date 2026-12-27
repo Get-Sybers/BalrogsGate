@@ -1,9 +1,0 @@
----
-galaxy_info:
-  role_name: lint_unit
-  namespace: get_sybers
-  author: Get-Sybers
-  description: Give a host its own clone of a repository, and run checks and install tools for the lint roles.
-  license: MIT
-  min_ansible_version: "2.19.0"
-dependencies: []

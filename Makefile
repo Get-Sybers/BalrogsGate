@@ -1,7 +1,7 @@
 # BalrogsGate's own checks, as its CI runs them. `make conform` runs both.
 # lint needs Go and shellcheck; test needs Ruby, Go, Git, Bash, jq, yq, the
 # pinned Ansible of the collection's requirements.txt, and Docker for one test;
-# molecule needs the requirements.txt and test-requirements.txt of get_sybers.lint,
+# molecule needs the requirements.txt and test-requirements.txt of get_sybers.pre_commit,
 # Go, gh, CI_GITHUB_TOKEN, and sudo to make the account that lints.
 .PHONY: conform lint test molecule
 

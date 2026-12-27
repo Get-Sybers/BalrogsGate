@@ -1,0 +1,18 @@
+---
+pre_commit_container_settings: "{{ ['.github/.hadolint.yaml'] | select('in', pre_commit_container_tracked) | list }}"
+
+pre_commit_container_checks:
+  - name: hadolint
+    enabled: true
+    silent: false
+    folder: .
+    argv: "{{ ['hadolint'] + (['--config', pre_commit_container_settings | first] if pre_commit_container_settings else []) + pre_commit_container_files }}"
+    environment: {}
+  - name: image version
+    enabled: "{{ pre_commit_container_version_argument | length > 0 }}"
+    silent: false
+    folder: .
+    argv: "{{ ['bash', '--noprofile', '--norc', '-eo', 'pipefail', pre_commit_unit_given ~ '/image-version.sh'] }}"
+    environment:
+      EVENT: "{{ pre_commit_container_event }}"
+      VERSION_ARG: "{{ pre_commit_container_version_argument }}"

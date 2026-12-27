@@ -1,8 +1,0 @@
----
-lint_common_skipped_hooks: "{{ lookup('ansible.builtin.env', 'LINT_SKIP_HOOKS') | ansible.builtin.split(',') | reject('equalto', '') | list }}"
-lint_common_markdown_enabled: "{{ lookup('ansible.builtin.env', 'LINT_MARKDOWN') | bool }}"
-lint_common_links_enabled: "{{ lookup('ansible.builtin.env', 'LINT_LINKS') | bool }}"
-lint_common_spelling_enabled: "{{ lookup('ansible.builtin.env', 'LINT_SPELLING') | bool }}"
-lint_common_comment_budget: "{{ lookup('ansible.builtin.env', 'LINT_COMMENT_BUDGET') | int }}"
-lint_common_comment_budget_total: "{{ lookup('ansible.builtin.env', 'LINT_COMMENT_BUDGET_TOTAL') | int }}"
-lint_common_comment_budget_min_lines: "{{ lookup('ansible.builtin.env', 'LINT_COMMENT_BUDGET_MIN_LINES') | int }}"

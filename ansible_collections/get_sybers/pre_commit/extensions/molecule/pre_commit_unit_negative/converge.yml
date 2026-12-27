@@ -1,0 +1,131 @@
+---
+- name: Converge
+  hosts: all
+  gather_facts: true
+  gather_subset:
+    - "!all"
+    - "!min"
+    - user
+  tasks:
+    - name: Prepare the place
+      ansible.builtin.import_role:
+        name: get_sybers.pre_commit.pre_commit_unit
+
+    - name: Install a tool
+      ansible.builtin.include_role:
+        name: get_sybers.pre_commit.pre_commit_unit
+        tasks_from: tool
+      loop:
+        - "{{ pre_commit_unit_tools['scc'] }}"
+      loop_control:
+        loop_var: pre_commit_unit_tool
+        label: "{{ pre_commit_unit_tool['name'] }}"
+
+    - name: Keep a secret as the user of the run
+      ansible.builtin.copy:
+        content: a secret
+        dest: "{{ pre_commit_work }}/secret"
+        owner: "{{ ansible_facts['user_id'] }}"
+        group: "{{ ansible_facts['user_gid'] }}"
+        mode: "0600"
+
+    - name: Run the checks
+      ansible.builtin.include_role:
+        name: get_sybers.pre_commit.pre_commit_unit
+        tasks_from: check
+      loop:
+        - name: fails
+          silent: false
+          folder: .
+          argv:
+            - cat
+            - missing.txt
+          environment: {}
+        - name: objects
+          silent: true
+          folder: .
+          argv:
+            - cat
+            - README.md
+          environment: {}
+        - name: passes
+          silent: false
+          folder: .
+          argv:
+            - cat
+            - README.md
+          environment: {}
+        - name: becomes root
+          silent: false
+          folder: .
+          argv:
+            - sudo
+            - --non-interactive
+            - true
+          environment: {}
+        - name: reads the checkout
+          silent: false
+          folder: .
+          argv:
+            - ls
+            - "{{ pre_commit_source }}"
+          environment: {}
+        - name: reads a secret of the run
+          silent: false
+          folder: .
+          argv:
+            - cat
+            - "{{ pre_commit_work }}/secret"
+          environment: {}
+        - name: forges a report
+          silent: false
+          folder: .
+          argv:
+            - touch
+            - "{{ pre_commit_unit_reports }}/forged.log"
+          environment: {}
+        - name: replaces the reports
+          silent: false
+          folder: .
+          argv:
+            - mv
+            - "{{ pre_commit_unit_reports }}"
+            - "{{ pre_commit_unit_reports }}.old"
+          environment: {}
+        - name: changes a tool
+          silent: false
+          folder: .
+          argv:
+            - touch
+            - "{{ pre_commit_unit_bin }}/scc"
+          environment: {}
+        - name: replaces the tools
+          silent: false
+          folder: .
+          argv:
+            - mv
+            - "{{ pre_commit_unit_given }}"
+            - "{{ pre_commit_unit_given }}.old"
+          environment: {}
+      loop_control:
+        loop_var: pre_commit_unit_check
+        label: "{{ pre_commit_unit_check['name'] }}"
+
+    - name: Expect a refusal
+      block:
+        - name: Ask for the verdict
+          ansible.builtin.include_role:
+            name: get_sybers.pre_commit.pre_commit_unit
+            tasks_from: verdict
+
+        - name: Fail where the verdict did not
+          ansible.builtin.fail:
+            msg: The verdict accepted two checks that failed.
+      rescue:
+        - name: Keep what it said
+          ansible.builtin.copy:
+            content: "{{ ansible_failed_result | ansible.builtin.to_json }}"
+            dest: "{{ pre_commit_source }}/../refused.json"
+            owner: "{{ ansible_facts['user_id'] }}"
+            group: "{{ ansible_facts['user_gid'] }}"
+            mode: "0644"

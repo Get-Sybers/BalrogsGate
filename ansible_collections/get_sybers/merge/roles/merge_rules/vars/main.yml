@@ -1,0 +1,6 @@
+---
+merge_rules_repo_api: "{{ merge_rules_api }}/repos/{{ merge_rules_repository }}"
+merge_rules_headers: >-
+  {{ {'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'}
+     | ansible.builtin.combine({'Authorization': 'Bearer ' ~ merge_rules_token} if merge_rules_token else {}) }}
+merge_rules_file_name: '^[A-Za-z0-9._-]+\.json\Z'

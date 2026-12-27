@@ -1,0 +1,66 @@
+---
+pre_commit_ansible_linter: https://github.com/ansible/ansible-lint
+pre_commit_ansible_linter_version: '^v?[0-9]+\.[0-9]+\.[0-9]+\Z'
+# A home of its own, where Ansible keeps its collections, and the programs of its own toolchain first.
+pre_commit_ansible_home: "{{ pre_commit_unit_place }}/home"
+pre_commit_ansible_venv: "{{ pre_commit_unit_place }}/venv"
+pre_commit_ansible_environment:
+  HOME: "{{ pre_commit_ansible_home }}"
+  XDG_CONFIG_HOME: "{{ pre_commit_ansible_home }}/.config"
+  XDG_DATA_HOME: "{{ pre_commit_ansible_home }}/.local/share"
+  XDG_STATE_HOME: "{{ pre_commit_ansible_home }}/.local/state"
+  PATH: "{{ pre_commit_ansible_venv }}/bin:{{ lookup('ansible.builtin.env', 'PATH') }}"
+  GITHUB_OUTPUT: "{{ pre_commit_unit_temp }}/environments"
+# The same for a task that is no check.
+pre_commit_ansible_surroundings: "{{ pre_commit_unit_surroundings | combine(pre_commit_ansible_environment) }}"
+pre_commit_ansible_settings: "{{ ['.github/.ansible-lint'] | select('in', pre_commit_ansible_tracked) | list }}"
+
+# The files that Ansible is managed with. __pre_commit_ansible_* is what tasks/inspect.yml has read.
+pre_commit_ansible_needs:
+  - file: "{{ __pre_commit_ansible_prefix }}galaxy.yml"
+    present: "{{ __pre_commit_ansible_prefix ~ 'galaxy.yml' in pre_commit_ansible_tracked }}"
+    hint: What is linted here is a collection.
+  - file: "{{ __pre_commit_ansible_prefix }}ansible.cfg"
+    present: "{{ 'ansible.cfg' in pre_commit_ansible_tracked or __pre_commit_ansible_prefix ~ 'ansible.cfg' in pre_commit_ansible_tracked }}"
+    hint: It may also stand at the root.
+  - file: "{{ __pre_commit_ansible_prefix }}requirements.yml"
+    present: "{{ __pre_commit_ansible_prefix ~ 'requirements.yml' in pre_commit_ansible_tracked }}"
+    hint: It lists the collections that this one needs.
+  - file: "{{ __pre_commit_ansible_prefix }}test-requirements.txt"
+    present: "{{ __pre_commit_ansible_toolchain | length > 0 }}"
+    hint: It pins the toolchain, and may also be called requirements.txt or stand at the root.
+
+# A part of the standard layout is linted where its file is.
+pre_commit_ansible_sanity_enabled: "{{ __pre_commit_ansible_prefix ~ 'tox-ansible.ini' in pre_commit_ansible_tracked }}"
+pre_commit_ansible_checks:
+  - name: ansible-lint
+    enabled: true
+    silent: false
+    folder: .
+    argv: >-
+      {{ ['ansible-lint', '--profile', 'production'] + (['--config-file', pre_commit_ansible_settings | first] if pre_commit_ansible_settings else []) }}
+    environment: "{{ pre_commit_ansible_environment }}"
+  - name: pins
+    enabled: "{{ __pre_commit_ansible_prefix ~ 'scripts/check_pins.py' in pre_commit_ansible_tracked }}"
+    silent: false
+    folder: "{{ pre_commit_ansible_folder }}"
+    argv: "{{ ['python3', 'scripts/check_pins.py', '--resolve-git'] }}"
+    environment: "{{ pre_commit_ansible_environment }}"
+  - name: changelog
+    enabled: "{{ __pre_commit_ansible_prefix ~ 'changelogs/config.yaml' in pre_commit_ansible_tracked }}"
+    silent: false
+    folder: "{{ pre_commit_ansible_folder }}"
+    argv: "{{ ['antsibull-changelog', 'lint'] }}"
+    environment: "{{ pre_commit_ansible_environment }}"
+  - name: build
+    enabled: true
+    silent: false
+    folder: "{{ pre_commit_ansible_folder }}"
+    argv: "{{ ['ansible-galaxy', 'collection', 'build', '--force', '--output-path', pre_commit_unit_temp ~ '/dist'] }}"
+    environment: "{{ pre_commit_ansible_environment }}"
+pre_commit_ansible_sanity_check:
+  name: sanity
+  silent: false
+  folder: "{{ pre_commit_ansible_folder }}"
+  argv: "{{ ['tox', '--ansible', '--conf', 'tox-ansible.ini', '-e', __pre_commit_ansible_environments | join(',')] }}"
+  environment: "{{ pre_commit_ansible_environment }}"

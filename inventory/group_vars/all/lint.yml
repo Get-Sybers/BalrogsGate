@@ -1,4 +1,0 @@
----
-# What every lint role shares. The collection's README describes them.
-lint_source: "{{ lookup('ansible.builtin.env', 'CI_SOURCE') }}"
-lint_work: "{{ lookup('ansible.builtin.env', 'CI_WORK') }}"

@@ -1,0 +1,36 @@
+---
+- name: program | Make a folder for {{ pre_commit_unit_tool['name'] }}
+  ansible.builtin.file:
+    path: "{{ pre_commit_unit_programs }}/{{ pre_commit_unit_tool['name'] }}"
+    state: directory
+    owner: "{{ pre_commit_unit_owner }}"
+    group: "{{ pre_commit_unit_group }}"
+    mode: "0755"
+
+- name: program | Unpack {{ pre_commit_unit_tool['name'] }}
+  ansible.builtin.unarchive:
+    src: "{{ pre_commit_unit_downloads }}/{{ pre_commit_unit_tool['url'] | basename }}"
+    dest: "{{ pre_commit_unit_programs }}/{{ pre_commit_unit_tool['name'] }}"
+    remote_src: true
+    creates: "{{ pre_commit_unit_programs }}/{{ pre_commit_unit_tool['name'] }}/{{ pre_commit_unit_tool['program'] }}"
+    owner: "{{ pre_commit_unit_owner }}"
+    group: "{{ pre_commit_unit_group }}"
+  when: pre_commit_unit_tool['packed']
+
+- name: program | Copy {{ pre_commit_unit_tool['name'] }}
+  ansible.builtin.copy:
+    src: "{{ pre_commit_unit_downloads }}/{{ pre_commit_unit_tool['url'] | basename }}"
+    dest: "{{ pre_commit_unit_programs }}/{{ pre_commit_unit_tool['name'] }}/{{ pre_commit_unit_tool['program'] }}"
+    remote_src: true
+    owner: "{{ pre_commit_unit_owner }}"
+    group: "{{ pre_commit_unit_group }}"
+    mode: "0755"
+  when: not pre_commit_unit_tool['packed']
+
+- name: program | Put on the path {{ pre_commit_unit_tool['name'] }}
+  ansible.builtin.file:
+    src: "{{ pre_commit_unit_programs }}/{{ pre_commit_unit_tool['name'] }}/{{ pre_commit_unit_tool['program'] }}"
+    dest: "{{ pre_commit_unit_bin }}/{{ pre_commit_unit_tool['name'] }}"
+    state: link
+    owner: "{{ pre_commit_unit_owner }}"
+    group: "{{ pre_commit_unit_group }}"

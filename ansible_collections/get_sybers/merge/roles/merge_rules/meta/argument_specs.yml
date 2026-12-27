@@ -1,0 +1,28 @@
+---
+argument_specs:
+  main:
+    short_description: Compare the rules GitHub enforces with the required gate and the rule files.
+    options:
+      merge_rules_repository:
+        type: str
+        description: The repository as owner/name, defaulting to GITHUB_REPOSITORY.
+      merge_rules_api:
+        type: str
+        description: The GitHub REST API, defaulting to GITHUB_API_URL.
+      merge_rules_branch:
+        type: str
+        description: The default branch, defaulting to CI_DEFAULT_BRANCH.
+      merge_rules_token:
+        type: str
+        description: >-
+          The run's own short-lived token, defaulting to CI_GITHUB_TOKEN. It reads and changes
+          nothing else. Without one the rules of a public repository are read anonymously.
+      merge_rules_required:
+        type: str
+        description: The status check the default branch has to require.
+      merge_rules_integration:
+        type: int
+        description: The app that has to report that check.
+      merge_rules_directory:
+        type: str
+        description: The directory of rule files, relative to the checkout.

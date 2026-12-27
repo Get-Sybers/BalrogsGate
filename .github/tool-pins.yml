@@ -1,7 +1,7 @@
 ---
 # The tools that the reusable workflows pin, and where their releases are.
 # tools.yml holds them against the latest releases every week, with the role
-# get_sybers.ci_deployment.tool_pins, whose README describes the keys.
+# pull_request_pins, whose README describes the keys.
 files:
   - .github/workflows/*.yml
 pins:

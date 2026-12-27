@@ -8,7 +8,7 @@ require "yaml"
 ROOT = File.expand_path("..", __dir__)
 SHA = /\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z/
 GITHUB = %r{\Agit\+https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git(#/[A-Za-z0-9_./-]*)?\z}
-HUB_COLLECTION = "git+https://github.com/Get-Sybers/BalrogsGate.git#/.github/ci-deployment/ansible_collections/get_sybers/ci_deployment/"
+HUB_COLLECTION = "git+https://github.com/Get-Sybers/BalrogsGate.git#/ansible_collections/get_sybers/"
 
 def git(dir, *args)
   out, err, status = Open3.capture3("git", *args, chdir: dir)
@@ -38,9 +38,10 @@ def merge_candidate(dir, base, files)
     "GITHUB_SHA" => merge, "CI_PR_NUMBER" => "42", "CI_PR_BASE" => base, "CI_PR_HEAD" => head }
 end
 
+PLAYS = { "plan" => "get_sybers.pull_request.plan", "release_preflight" => "get_sybers.release.release_preflight" }.freeze
 def play(work, entry, env, failure: nil, args: ["-v"])
   out, err, status = Open3.capture3(env, "ansible-playbook", *args, "-i", "localhost,",
-                                  "get_sybers.ci_deployment.#{entry}", chdir: work)
+                                  PLAYS.fetch(entry), chdir: work)
   if failure
     raise "expected #{failure.inspect} to fail:\n#{out}#{err}" if status.success? || !out.include?(failure)
   elsif !status.success?
@@ -89,8 +90,7 @@ def github_pinned!(path, manifest)
   end
 end
 
-collection_dir = ".github/ci-deployment/ansible_collections/get_sybers/ci_deployment"
-github_pinned!("collection requirements.yml", load_yaml("#{collection_dir}/requirements.yml"))
+collections = "ansible_collections/get_sybers"
 template_text = File.read(File.join(ROOT, "templates/ci-deployment/requirements.yml"))
 release_tag = "v1.2.3"
 caller_manifest = template_text.sub("version: REPLACE_WITH_BALROGSGATE_VERSION", "version: #{release_tag}")
@@ -98,7 +98,7 @@ template = YAML.safe_load(caller_manifest)
 github_pinned!("caller template", template)
 raise "caller template must pin the BalrogsGate collection" unless template["collections"].count { |dep| dep["name"] == HUB_COLLECTION } == 1
 raise "caller pip pins drifted from the collection" unless
-  File.read(File.join(ROOT, "templates/ci-deployment/requirements.txt")) == File.read(File.join(ROOT, collection_dir, "requirements.txt"))
+  File.read(File.join(ROOT, "templates/ci-deployment/requirements.txt")) == File.read(File.join(ROOT, collections, "pull_request/requirements.txt"))
 
 manifest_steps = {}
 { "reusable-changes.yml" => "plan", "reusable-release.yml" => "lint", "reusable-rules.yml" => "rules" }.each do |file, job|
@@ -199,9 +199,9 @@ begin
   # Pull the controller and a role through a git manifest, as CI does from GitHub.
   galaxy_env = { "ANSIBLE_HOME" => File.join(work, "ansible"), "TMPDIR" => short }
   hub = File.join(work, "hub")
-  FileUtils.mkdir_p(File.join(hub, ".github/ci-deployment"))
-  FileUtils.cp_r(File.join(ROOT, ".github/ci-deployment/ansible_collections"), File.join(hub, ".github/ci-deployment"))
-  FileUtils.rm_rf(Dir.glob(File.join(hub, ".github/ci-deployment/ansible_collections/get_sybers/ci_deployment/{.ansible,tests/output}")))
+  FileUtils.mkdir_p(hub)
+  FileUtils.cp_r(File.join(ROOT, "ansible_collections"), hub)
+  FileUtils.rm_rf(Dir.glob(File.join(hub, collections, "*/{.ansible,.tox,tests/output}")))
   role = File.join(work, "role")
   [hub, role].each do |dir|
     git(work, "init", "--quiet", dir)
@@ -211,7 +211,7 @@ begin
   commit(hub, {})
   git(hub, "tag", release_tag)
   # A newer default-branch commit must not replace the pinned release.
-  git(hub, "rm", "-q", "#{collection_dir}/playbooks/plan.yml")
+  git(hub, "rm", "-q", "#{collections}/pull_request/playbooks/plan.yml")
   commit(hub, {})
   role_sha = commit(role, { "meta/main.yml" => "---\ngalaxy_info:\n  author: CI test\n  description: fixture\n  license: MIT\n" \
                                                 "  min_ansible_version: \"2.19\"\n  platforms: []\ndependencies:\n  - unvalidated_dependency\n",
@@ -226,8 +226,8 @@ begin
   end
   raise "manifest role was not installed" unless File.exist?(File.join(installed, "roles/fixture_role/tasks/main.yml"))
   raise "unvalidated role dependency was installed" if File.exist?(File.join(installed, "roles/unvalidated_dependency"))
-  raise "manifest collection was not installed" unless
-    File.exist?(File.join(installed, "collections/ansible_collections/get_sybers/ci_deployment/MANIFEST.json"))
+  there = Dir.glob(File.join(installed, "collections", collections, "*/MANIFEST.json")).map { |file| file.split("/")[-2] }.sort
+  raise "the one entry of the manifest installs every collection: #{there}" unless there == %w[merge pre_commit pull_request release]
 
   common = { "ANSIBLE_COLLECTIONS_PATH" => File.join(installed, "collections"), "ANSIBLE_COLLECTIONS_SCAN_SYS_PATH" => "false",
              "ANSIBLE_ROLES_PATH" => File.join(installed, "roles"),
@@ -237,8 +237,8 @@ begin
   imports = File.join(work, "imports.yml")
   File.write(imports, <<~YAML)
     ---
-    - ansible.builtin.import_playbook: get_sybers.ci_deployment.plan
-    - ansible.builtin.import_playbook: get_sybers.ci_deployment.release_preflight
+    - ansible.builtin.import_playbook: get_sybers.pull_request.plan
+    - ansible.builtin.import_playbook: get_sybers.release.release_preflight
   YAML
   out, err, status = Open3.capture3(common, "ansible-playbook", "--syntax-check", "-i", "localhost,", imports, chdir: work)
   raise "FQCN imports failed:\n#{out}#{err}" unless status.success?

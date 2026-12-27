@@ -18,8 +18,8 @@ on:
     paths:
       - .github/workflows/tools.yml
       - .github/tool-pins.yml
-      - .github/ci-deployment/ansible_collections/get_sybers/ci_deployment/playbooks/tool_pins.yml
-      - .github/ci-deployment/ansible_collections/get_sybers/ci_deployment/roles/tool_pins/**
+      - ansible_collections/get_sybers/pull_request/playbooks/tool_pins.yml
+      - ansible_collections/get_sybers/pull_request/roles/pull_request_pins/**
 
 permissions:
   contents: none
@@ -41,12 +41,12 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install pinned Ansible
-        run: pip install -r .github/ci-deployment/ansible_collections/get_sybers/ci_deployment/requirements.txt
+        run: pip install -r ansible_collections/get_sybers/pull_request/requirements.txt
       - name: Hold the pins against the latest releases
         env:
-          ANSIBLE_COLLECTIONS_PATH: ${{ github.workspace }}/.github/ci-deployment
+          ANSIBLE_COLLECTIONS_PATH: ${{ github.workspace }}
           ANSIBLE_COLLECTIONS_SCAN_SYS_PATH: "false"
           ANSIBLE_DISPLAY_OK_HOSTS: "false"
           ANSIBLE_DISPLAY_SKIPPED_HOSTS: "false"
           CI_GITHUB_TOKEN: ${{ github.token }}
-        run: ansible-playbook -i localhost, get_sybers.ci_deployment.tool_pins
+        run: ansible-playbook -i localhost, get_sybers.pull_request.tool_pins

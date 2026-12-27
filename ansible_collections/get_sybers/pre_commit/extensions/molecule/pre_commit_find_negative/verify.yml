@@ -1,0 +1,14 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read what the role said
+      ansible.builtin.set_fact:
+        __pre_commit_find_said: "{{ lookup('ansible.builtin.file', pre_commit_source ~ '/../refused.json') }}"
+
+    - name: Require a clean error that names the fault
+      ansible.builtin.assert:
+        that:
+          - "'.pre-commit-config.yaml has to hold' in __pre_commit_find_said"
+        fail_msg: "The role has to refuse it by name, and said {{ __pre_commit_find_said }}."

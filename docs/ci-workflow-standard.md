@@ -102,12 +102,12 @@ screen ─> lint ─> all_green
 
 ### How Ansible drives the linting
 
-`reusable-gate-lint.yml` checks out the play `get_sybers.lint.lint_repository`
+`reusable-gate-lint.yml` checks out the play `get_sybers.pre_commit.lint_repository`
 from the very commit of BalrogsGate that the workflow is of. A caller installs nothing
 and has no second pin to raise. The collection holds what lints and nothing else: each stage has one of its own. The
 play has two steps:
 
-1. **Find.** `lint_find` reads the tracked files and adds every language, and every
+1. **Find.** `pre_commit_find` reads the tracked files and adds every language, and every
    folder of it, to the inventory.
 2. **Lint.** Each folder is a host of its own. The role of its language installs what
    lints it, at the version that the repository or BalrogsGate pins, and runs every
@@ -116,10 +116,10 @@ play has two steps:
 
 | Role | Finds | Has to be there as well | Lints |
 | --- | --- | --- | --- |
-| `lint_common` | Every repository | Nothing | The hooks that the screen has not run, Markdown among them, links, spelling, the comment budget |
-| `lint_go` | `go.mod` | `go.sum`, unless the module requires nothing; `.golangci.yml` in the module's folder, in one above it or under `.github/`; golangci-lint's version among the hooks | Structure, gofmt, `go vet`, `go mod tidy`, golangci-lint |
-| `lint_ansible` | `galaxy.yml` | `ansible.cfg` and a `test-requirements.txt` or `requirements.txt`, beside it or at the root; `requirements.yml` beside it; ansible-lint's version among the hooks | ansible-lint, build, and where their files are there the pins, the changelog and sanity |
-| `lint_container` | `Dockerfile` and `Containerfile`, also with a name before or behind | Nothing | hadolint, the version of a changed image |
+| `pre_commit_common` | Every repository | Nothing | The hooks that the screen has not run, Markdown among them, links, spelling, the comment budget |
+| `pre_commit_go` | `go.mod` | `go.sum`, unless the module requires nothing; `.golangci.yml` in the module's folder, in one above it or under `.github/`; golangci-lint's version among the hooks | Structure, gofmt, `go vet`, `go mod tidy`, golangci-lint |
+| `pre_commit_ansible` | `galaxy.yml` | `ansible.cfg` and a `test-requirements.txt` or `requirements.txt`, beside it or at the root; `requirements.yml` beside it; ansible-lint's version among the hooks | ansible-lint, build, and where their files are there the pins, the changelog and sanity |
+| `pre_commit_container` | `Dockerfile` and `Containerfile`, also with a name before or behind | Nothing | hadolint, the version of a changed image |
 
 - **Nothing runs with more rights than it needs.** Hooks, packages, toolchains and
   linters are code that the repository chooses, so they run as an account of their own,
@@ -137,7 +137,7 @@ play has two steps:
 - **All checks report**, whichever failed. The last step of the job shows what each
   one said, the failed ones last.
 - **A new language is a role and a row.** The role is named `lint_<language>`, and the
-  row stands in the table of `lint_find`. No workflow and no other role changes.
+  row stands in the table of `pre_commit_find`. No workflow and no other role changes.
 - **Each check has one home.** A role runs a linter as a row of its table, and a test
   holds the row to the flags of the step in the workflows above. The three checks that
   are programs of their own are copies, and `.github/scripts/gates.rb` writes them and
@@ -404,7 +404,7 @@ code, moving design notes into `docs/`, or splitting the file.
 - The tools that a runner installs are pinned in BalrogsGate's workflows by
   version and checksum. `.github/tool-pins.yml` lists where their releases are,
   and `tools.yml` fails every week that one is behind. The role
-  `get_sybers.ci_deployment.tool_pins` does both the comparison and, in a clone,
+  `get_sybers.pull_request.tool_pins` does both the comparison and, in a clone,
   the raise. Dependabot raises the actions.
 - Linter versions come from the repository's `.pre-commit-config.yaml`; BalrogsGate
   pins only the runner-side tools. Callers keep that file and every other tool

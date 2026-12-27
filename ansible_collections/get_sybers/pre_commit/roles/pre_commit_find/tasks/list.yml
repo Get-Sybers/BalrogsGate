@@ -1,0 +1,32 @@
+---
+# No module reads the commit of a checkout without fetching.
+- name: list | Read the commit from git # noqa command-instead-of-module
+  ansible.builtin.command:
+    argv:
+      - git
+      - rev-parse
+      - --verify
+      - HEAD^{commit}
+    chdir: "{{ pre_commit_find_source }}"
+  register: __pre_commit_find_commit
+  check_mode: false
+  changed_when: false
+
+# No module lists what Git tracks. NUL separates the paths, so a file name cannot forge another entry.
+- name: list | Read the tracked files from git # noqa command-instead-of-module
+  ansible.builtin.command:
+    argv:
+      - git
+      - ls-files
+      - -z
+    chdir: "{{ pre_commit_find_source }}"
+    strip_empty_ends: false
+  register: __pre_commit_find_listed
+  check_mode: false
+  changed_when: false
+
+- name: list | Leave out what is not the repository's own
+  ansible.builtin.set_fact:
+    __pre_commit_find_files: >-
+      {{ __pre_commit_find_listed['stdout'] | ansible.builtin.split(pre_commit_find_separator) | reject('equalto', '')
+         | reject('search', pre_commit_find_elsewhere) | list }}

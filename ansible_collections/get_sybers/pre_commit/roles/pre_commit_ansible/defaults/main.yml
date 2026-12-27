@@ -1,0 +1,10 @@
+---
+# The checkout, and what pre_commit_find knows of it: its own files, the versions of its linters, and the collection's folder.
+pre_commit_ansible_source: "{{ pre_commit_source }}"
+pre_commit_ansible_tracked: "{{ pre_commit_tracked }}"
+pre_commit_ansible_linters: "{{ pre_commit_linters }}"
+pre_commit_ansible_folder: "{{ pre_commit_folder }}"
+# The version of ansible-core where the collection's own toolchain pins none.
+pre_commit_ansible_core_version: "2.21.5"
+# The version of Python that the toolchain runs on.
+pre_commit_ansible_python_version: "3.13"

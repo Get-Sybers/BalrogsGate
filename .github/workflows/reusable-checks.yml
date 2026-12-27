@@ -142,6 +142,8 @@ jobs:
             ' "$list")" || bad "$list" 1 "yq cannot read this list."
             while IFS='|' read -r line kind source type version; do
               [[ -n "$line" ]] || continue
+              # A collection of this very repository, by its folder: it is what this commit holds.
+              if [[ "$kind" == collections && "$type" == dir && "$source" =~ ^[A-Za-z0-9_][A-Za-z0-9_/-]*$ && -f "$source/galaxy.yml" ]]; then continue; fi
               if [[ ! "$source" =~ ^(git\+)?https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(#/[A-Za-z0-9_./-]*)?$ ]] ||
                 [[ "$kind" == collections && "$type" != git ]]; then
                 entry='src: https://github.com/<owner>/<repository>'

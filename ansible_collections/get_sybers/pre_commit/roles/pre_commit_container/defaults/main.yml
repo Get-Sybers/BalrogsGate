@@ -1,0 +1,8 @@
+---
+# What pre_commit_find knows of the repository: its own files, and the Dockerfiles among them.
+pre_commit_container_tracked: "{{ pre_commit_tracked }}"
+pre_commit_container_files: "{{ pre_commit_files }}"
+# The build argument that holds an image's version. Without one no version is asked for.
+pre_commit_container_version_argument: ""
+# The GitHub event. Only a pull request has a base to compare an image with.
+pre_commit_container_event: push

@@ -1,6 +1,0 @@
-# {{ ansible_managed }}. Do not edit by hand.
--r {{ lint_unit_checkout }}/{{ __lint_ansible_toolchain }}
-{% if not __lint_ansible_core_pinned %}
-ansible-core=={{ lint_ansible_core_version }}
-{% endif %}
-ansible-lint=={{ __lint_ansible_version | ansible.builtin.regex_replace('^v', '') }}

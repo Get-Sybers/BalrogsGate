@@ -1,0 +1,51 @@
+---
+# Runs on the machine itself, below the ephemeral folder of the scenario.
+prerun: false
+driver:
+  name: default
+platforms:
+  - name: module
+provisioner:
+  name: ansible
+  env:
+    ANSIBLE_COLLECTIONS_PATH: ${MOLECULE_PROJECT_DIRECTORY}/../../..
+    ANSIBLE_INJECT_FACTS_AS_VARS: "false"
+    ANSIBLE_PIPELINING: "true"
+    # The structure of a module holds its path to the repository it is in.
+    GITHUB_REPOSITORY: Example/fixture
+  inventory:
+    group_vars:
+      all:
+        ansible_connection: local
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+        pre_commit_source: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/run/source"
+        # Outside the home of the user of the run, which the account that lints cannot enter.
+        pre_commit_work: /var/tmp/molecule-pre_commit_go-default
+        # Git keeps the commit in the file that HEAD names.
+        pre_commit_commit: >-
+          {{ lookup('ansible.builtin.file', pre_commit_source ~ '/.git/refs/heads/'
+             ~ (lookup('ansible.builtin.file', pre_commit_source ~ '/.git/HEAD') | basename)) }}
+        pre_commit_tracked:
+          - .golangci.yml
+          - tool/go.mod
+          - tool/greet.go
+          - tool/greet_test.go
+        pre_commit_linters:
+          https://github.com/golangci/golangci-lint: v2.16.0
+        pre_commit_folder: tool
+        pre_commit_go_token: "{{ lookup('ansible.builtin.env', 'CI_GITHUB_TOKEN') }}"
+        pre_commit_go_tags:
+          - slow
+        __pre_commit_go_path: "{{ pre_commit_work }}/reports/{{ inventory_hostname }} {{ item['check'] }}.log"
+# Without idempotence: these roles lint and deploy nothing, so no second run has anything to prove.
+scenario:
+  test_sequence:
+    - cleanup
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - converge
+    - verify
+    - cleanup
+    - destroy

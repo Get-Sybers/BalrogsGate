@@ -1,0 +1,11 @@
+---
+argument_specs:
+  main:
+    short_description: Find the languages of a repository and add each folder of them to the inventory.
+    options:
+      pre_commit_find_source:
+        type: str
+        description: Absolute path of the checkout to search.
+      pre_commit_find_group:
+        type: str
+        description: The inventory group that everything found is added to.

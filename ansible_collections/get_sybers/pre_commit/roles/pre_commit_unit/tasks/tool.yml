@@ -1,0 +1,7 @@
+---
+# In: pre_commit_unit_tool, with `name`, `url`, `checksum`, `packed` and `program`. Out: the program in pre_commit_unit_bin.
+- name: tool | Download the release
+  ansible.builtin.import_tasks: download.yml
+
+- name: tool | Install the program
+  ansible.builtin.import_tasks: program.yml

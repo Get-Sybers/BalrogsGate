@@ -1,11 +1,11 @@
 ---
 # The lint gate: all linting of a repository, in one job that Ansible drives. The
-# play get_sybers.lint.lint_repository finds the languages by the files
+# play get_sybers.pre_commit.lint_repository finds the languages by the files
 # they are managed with, such as go.mod or galaxy.yml, installs what lints them, and lints
 # everything side by side. No caller names a language.
 #
 # A language is a role of that collection, lint_<language>, and a row in the table
-# of lint_find. What every repository has is one of them, lint_common: the hooks,
+# of pre_commit_find. What every repository has is one of them, pre_commit_common: the hooks,
 # Markdown, links, spelling and the comment budget. All checks report, whichever
 # failed, and a language that is only half there is told which files it lacks.
 #
@@ -107,7 +107,7 @@ jobs:
           path: controller
           persist-credentials: false
           sparse-checkout: |
-            ansible_collections/get_sybers/lint
+            ansible_collections/get_sybers/pre_commit
             inventory
       - name: Set up the Pythons that the play and tox look for
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -138,7 +138,7 @@ jobs:
         run: |
           python3.12 -m venv "$CI_WORK/ansible"
           "$CI_WORK/ansible/bin/pip" install --quiet \
-            -r controller/ansible_collections/get_sybers/lint/requirements.txt
+            -r controller/ansible_collections/get_sybers/pre_commit/requirements.txt
       - name: Lint with Ansible
         id: lint
         # The project of the play: its ansible.cfg and its inventory, and nothing of the change's.
@@ -165,13 +165,13 @@ jobs:
           token="$(< /proc/sys/kernel/random/uuid)"
           trap 'echo "::$token::"' EXIT
           echo "::stop-commands::$token"
-          "$CI_WORK/ansible/bin/ansible-playbook" get_sybers.lint.lint_repository
+          "$CI_WORK/ansible/bin/ansible-playbook" get_sybers.pre_commit.lint_repository
       - name: What each check said
         # Each report begins with how the check ended. Those that failed come last and open, where the log ends.
         if: ${{ !cancelled() }}
         run: |
           shopt -s nullglob
-          title() { basename "$1" .log | sed 's/^lint_//; s/__/\//g'; }
+          title() { basename "$1" .log | sed 's/^pre_commit_//; s/__/\//g'; }
           passed=()
           failed=()
           for log in "$CI_WORK"/reports/*.log; do

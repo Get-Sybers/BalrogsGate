@@ -1,0 +1,3 @@
+---
+changed:
+  - rules - the play of get_sybers.ci_deployment, with the role merge_rules.

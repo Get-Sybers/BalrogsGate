@@ -1,9 +1,0 @@
----
-galaxy_info:
-  role_name: lint_find
-  namespace: get_sybers
-  author: Get-Sybers
-  description: Find the languages of a repository by their own files and add them to the inventory.
-  license: MIT
-  min_ansible_version: "2.19.0"
-dependencies: []

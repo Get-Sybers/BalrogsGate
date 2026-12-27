@@ -5,5 +5,5 @@ retry_wait_time = 5
 timeout = 30
 # A site that asks for patience is there.
 accept = ["200..=206", "429"]
-# What the scenarios of get_sybers.lint lint. Some of it is wrong on purpose.
+# What the scenarios of get_sybers.pre_commit lint. Some of it is wrong on purpose.
 exclude_path = ["extensions/molecule/.*/testdata/"]

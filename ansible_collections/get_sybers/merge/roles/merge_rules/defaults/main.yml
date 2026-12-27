@@ -1,0 +1,9 @@
+---
+merge_rules_repository: "{{ lookup('ansible.builtin.env', 'GITHUB_REPOSITORY') }}"
+merge_rules_api: "{{ lookup('ansible.builtin.env', 'GITHUB_API_URL') | default('https://api.github.com', true) }}"
+merge_rules_branch: "{{ lookup('ansible.builtin.env', 'CI_DEFAULT_BRANCH') }}"
+merge_rules_token: "{{ lookup('ansible.builtin.env', 'CI_GITHUB_TOKEN') }}"
+merge_rules_required: all_green
+# GitHub Actions, so that no other app can report the check in its place.
+merge_rules_integration: 15368
+merge_rules_directory: .github/rulesets

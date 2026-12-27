@@ -294,18 +294,18 @@ published `vX.Y.Z` release tag; see [How callers consume CI](secure-release.md#h
 
 ### Ansible deployment controller
 
-The Ansible CI and staged release templates opt into `get_sybers.ci_deployment`,
-and `rules.yml` runs one of its plays.
-The collection is not vendored. Each caller keeps a two-file manifest in
+The Ansible CI and staged release templates run plays of BalrogsGate's collections
+`get_sybers.pull_request` and `get_sybers.release`, and `rules.yml` one of `get_sybers.merge`.
+The collections are not vendored. Each caller keeps a two-file manifest in
 `.github/ci-deployment/`, copied from `templates/ci-deployment/`:
 
 | File | Contents |
 | --- | --- |
 | `requirements.txt` | Exact pip pins for the Ansible runtime (`ansible-core` and its dependencies) |
-| `requirements.yml` | The `get_sybers.ci_deployment` collection, plus any other collections or roles, pulled from GitHub |
+| `requirements.yml` | The collections of BalrogsGate in one entry, plus any other collections or roles, pulled from GitHub |
 
 Replace `REPLACE_WITH_BALROGSGATE_VERSION` in `requirements.yml` with the same
-exact release tag used in the caller's `uses:` lines. The BalrogsGate collection
+exact release tag used in the caller's `uses:` lines. The BalrogsGate
 entry requires `vX.Y.Z`. All other entries must use a
 `git+https://github.com/<owner>/<repo>.git` source pinned to a full commit SHA
 (40 or 64 hex characters):
@@ -363,9 +363,9 @@ requires:
 
 The workflow writes the password to a `0600` file under `$RUNNER_TEMP/ansible`,
 removes it from the environment and passes `--vault-password-file`. The
-`ci_context` role refuses a plaintext `vault.yml` on every event. Pull request
+`pull_request_context` role refuses a plaintext `vault.yml` on every event. Pull request
 planning does not decrypt the file. On other events it loads the file with
-`no_log` into the single host variable `ci_deployment_secrets`, so the file
+`no_log` into the single host variable `pull_request_secrets`, so the file
 cannot override validated inputs; a missing or incorrect password fails closed.
 The temporary directory is removed after the job, even after a failure.
 

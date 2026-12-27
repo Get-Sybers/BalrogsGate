@@ -1,4 +1,4 @@
-# get_sybers.ci_deployment.tool_pins: pinned tools are held against their latest releases, and raised on demand.
+# get_sybers.pull_request.tool_pins: pinned tools are held against their latest releases, and raised on demand.
 # The play runs as it is, against stand-ins for GitHub and the Python package index.
 require "digest"
 require "fileutils"
@@ -36,11 +36,11 @@ end
 # Runs the play on a folder; returns [passed, output, the files afterwards].
 def play(dir, routes, raise_: false)
   serve(routes) do |url|
-    env = { "ANSIBLE_COLLECTIONS_PATH" => File.join(ROOT, ".github/ci-deployment"), "ANSIBLE_COLLECTIONS_SCAN_SYS_PATH" => "false", "ANSIBLE_HOME" => File.join(dir, ".ansible"),
+    env = { "ANSIBLE_COLLECTIONS_PATH" => ROOT, "ANSIBLE_COLLECTIONS_SCAN_SYS_PATH" => "false", "ANSIBLE_HOME" => File.join(dir, ".ansible"),
             "ANSIBLE_LOCALHOST_WARNING" => "false", "TMPDIR" => dir, "GITHUB_WORKSPACE" => dir, "GITHUB_API_URL" => url, "GITHUB_SERVER_URL" => url, "CI_GITHUB_TOKEN" => "stand-in",
             "http_proxy" => "", "https_proxy" => "", "no_proxy" => "127.0.0.1" }
-    out, err, status = Open3.capture3(env, "ansible-playbook", "-i", "localhost,", "get_sybers.ci_deployment.tool_pins", "-e", "tool_pins_pypi=#{url}", "-e", "tool_pins_delay=0",
-                                      "-e", "tool_pins_raise=#{raise_}", chdir: dir)
+    out, err, status = Open3.capture3(env, "ansible-playbook", "-i", "localhost,", "get_sybers.pull_request.tool_pins", "-e", "pull_request_pins_pypi=#{url}", "-e", "pull_request_pins_delay=0",
+                                      "-e", "pull_request_pins_raise=#{raise_}", chdir: dir)
     [status.success?, out + err, Dir[File.join(dir, "*.yml")].to_h { |file| [File.basename(file), File.read(file)] }]
   end
 end
@@ -153,6 +153,6 @@ events = tools["on"] || tools[true]
 fail!("the tools must be looked at every week, by hand, and when the look itself changes") unless events["schedule"].to_a.size == 1 && events.key?("workflow_dispatch") &&
   events.dig("pull_request", "paths").to_a.include?(".github/tool-pins.yml")
 job = tools.dig("jobs", "latest")
-fail!("the look may read and nothing more") unless tools["permissions"] == { "contents" => "none" } && job["permissions"] == { "contents" => "read" } && !job["steps"].last["run"].include?("tool_pins_raise")
+fail!("the look may read and nothing more") unless tools["permissions"] == { "contents" => "none" } && job["permissions"] == { "contents" => "read" } && !job["steps"].last["run"].include?("pull_request_pins_raise")
 
 puts "tool pins: ok"

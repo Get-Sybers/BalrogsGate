@@ -1,0 +1,5 @@
+---
+pre_commit_go_vet_flags: "{{ lookup('ansible.builtin.env', 'LINT_GO_VET_FLAGS') | ansible.builtin.split }}"
+pre_commit_go_tags: "{{ lookup('ansible.builtin.env', 'LINT_GO_TAGS') | ansible.builtin.split }}"
+pre_commit_go_get_accessors_enabled: "{{ lookup('ansible.builtin.env', 'LINT_GO_GET_ACCESSORS') | bool }}"
+pre_commit_go_token: "{{ lookup('ansible.builtin.env', 'CI_GITHUB_TOKEN') }}"

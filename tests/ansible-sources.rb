@@ -63,6 +63,13 @@ end
   ok, found = judge("a/requirements.yml" => body)
   fail!("#{what}: #{found}") if ok || found.size != 1 || !found.first.start_with?("::error file=a/requirements.yml,line=#{line}::") || !found.first.include?(message)
 end
+# A collection of the same repository is taken from its folder, which is in the commit. Any other folder is somebody's guess.
+folder = ->(name) { "collections:\n  - name: #{name}\n    type: dir\n" }
+sibling = { "ansible_collections/a/b/galaxy.yml" => "name: b\n" }
+fail!("a collection of this repository was refused") unless judge(sibling.merge("requirements.yml" => folder.call("ansible_collections/a/b"))) == [true, []]
+%w[ansible_collections/a/c ../b /etc ansible_collections/a/b/../b].each do |name|
+  fail!("the folder #{name} was accepted") if judge(sibling.merge("requirements.yml" => folder.call(name))).first
+end
 bad = list("ansible.posix", "2.2.2", type: nil)
 %w[requirements.yml requirements.yaml tests/integration/requirements.yml extensions/molecule/default/collections.yml ansible-requirements.yml].each do |path|
   fail!("#{path} is a list, too") if judge(path => bad).first

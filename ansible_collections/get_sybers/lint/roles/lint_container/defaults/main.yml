@@ -1,8 +1,0 @@
----
-# What lint_find knows of the repository: its own files, and the Dockerfiles among them.
-lint_container_tracked: "{{ lint_tracked }}"
-lint_container_files: "{{ lint_files }}"
-# The build argument that holds an image's version. Without one no version is asked for.
-lint_container_version_argument: ""
-# The GitHub event. Only a pull request has a base to compare an image with.
-lint_container_event: push

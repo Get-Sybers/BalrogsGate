@@ -1,6 +1,6 @@
 #!/usr/bin/env ruby
 # Writes what the gates take from the tiers and the technology gates: reusable-gate-screen.yml, and for the lint
-# roles of get_sybers.lint the pinned releases and the checks that are programs of their own. Each is taken
+# roles of get_sybers.pre_commit the pinned releases and the checks that are programs of their own. Each is taken
 # over word for word from the workflow that holds it, so it is changed there alone. Run this after such a change;
 # tests/gates.rb holds the files to what this writes, and the tables of the roles to the flags of the workflows.
 require "yaml"
@@ -124,12 +124,12 @@ ABOUT
 ])
 
 # ---- the lint gate: what its roles take over
-ROLES = "ansible_collections/get_sybers/lint/roles"
+ROLES = "ansible_collections/get_sybers/pre_commit/roles"
 # A check is a command in the table of its role. These three are programs of their own, and no module does their work.
 SCRIPTS = {
-  "lint_common/files/comment-budget.sh" => ["lint", "comments", "Hold every file and the repository to the budget"],
-  "lint_go/files/structure.sh" => ["go", "lint", "Structure of the module"],
-  "lint_container/files/image-version.sh" => ["image-version", "version", "Hold every Dockerfile to its version"]
+  "pre_commit_common/files/comment-budget.sh" => ["lint", "comments", "Hold every file and the repository to the budget"],
+  "pre_commit_go/files/structure.sh" => ["go", "lint", "Structure of the module"],
+  "pre_commit_container/files/image-version.sh" => ["image-version", "version", "Hold every Dockerfile to its version"]
 }.freeze
 SCRIPTS.each do |file, (name, job, title)|
   run = YAML.safe_load(Tiers.source(name)).dig("jobs", job, "steps").find { |step| step["name"] == title }&.fetch("run") or raise "reusable-#{name}.yml: #{job} has no step #{title}"
@@ -142,7 +142,7 @@ end
 
 PINS = Tiers.pins(%w[lint docs container]).to_h { |pin| pin.strip.delete('"').split(": ", 2) }.freeze
 hashes = HOOK_STEPS.fetch("Install prek")[/^ *prek==.*?(?=^ *EOF)/m].gsub(/^ {10}/, "").gsub("$PREK_VERSION", PINS.fetch("PREK_VERSION"))
-Tiers.put("#{ROLES}/lint_common/files/prek.txt", "# Written by .github/scripts/gates.rb from reusable-lint.yml; do not edit.\n#{hashes}")
+Tiers.put("#{ROLES}/pre_commit_common/files/prek.txt", "# Written by .github/scripts/gates.rb from reusable-lint.yml; do not edit.\n#{hashes}")
 
 # Where a release is stands in tool-pins.yml, its version and checksum in the tiers. The program is its name in the archive.
 LISTED = YAML.safe_load_file(File.join(Tiers::ROOT, ".github/tool-pins.yml"))["pins"].to_h { |pin| [pin["version"], pin] }.freeze
@@ -159,15 +159,15 @@ tools = { "lychee" => "lychee-x86_64-unknown-linux-gnu/lychee", "typos" => "typo
       program: #{program}
   TOOL
 end
-Tiers.put("#{ROLES}/lint_unit/vars/main.yml", <<~HEAD + tools.join)
+Tiers.put("#{ROLES}/pre_commit_unit/vars/main.yml", <<~HEAD + tools.join)
   ---
   # Written by .github/scripts/gates.rb from the tiers and .github/tool-pins.yml; do not edit.
   # The checks of this unit that failed. tasks/check.yml adds to it.
-  __lint_unit_refused: []
+  __pre_commit_unit_refused: []
   # The whole environment of the account that lints.
-  lint_unit_surroundings: >-
-    {{ dict(lint_unit_passed_on | zip(query('ansible.builtin.env', *lint_unit_passed_on))) | dict2items
-       | rejectattr('value', 'equalto', '') | items2dict | combine(lint_unit_environment) }}
+  pre_commit_unit_surroundings: >-
+    {{ dict(pre_commit_unit_passed_on | zip(query('ansible.builtin.env', *pre_commit_unit_passed_on))) | dict2items
+       | rejectattr('value', 'equalto', '') | items2dict | combine(pre_commit_unit_environment) }}
   # The releases that more than one repository is linted with, each held to its checksum.
-  lint_unit_tools:
+  pre_commit_unit_tools:
 HEAD

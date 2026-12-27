@@ -1,7 +1,0 @@
-{{ 'failed' if lint_unit_check['name'] in __lint_unit_refused else 'passed' }}
-{% if __lint_unit_result['stdout'] %}
-{{ __lint_unit_result['stdout'] }}
-{% endif %}
-{% if __lint_unit_result['stderr'] %}
-{{ __lint_unit_result['stderr'] }}
-{% endif %}

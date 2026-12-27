@@ -1,0 +1,6 @@
+---
+# What this collection needs. The collections of BalrogsGate are released together, so this one is taken from its folder in
+# this very commit, as seen from the root of the repository.
+collections:
+  - name: ansible_collections/get_sybers/pull_request
+    type: dir

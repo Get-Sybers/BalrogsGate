@@ -1,0 +1,16 @@
+---
+# Shared by the scenarios of the lint roles, before the first step and after the last: a run that was cut off leaves nothing
+# for the next one to stumble over.
+- name: Clean up
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Remove what a scenario has written
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      # Some of it belongs to the account that lints. The account stays: scenarios that run beside this one use it too.
+      become: true
+      loop:
+        - "{{ pre_commit_source | dirname }}"
+        - "{{ pre_commit_work }}"
