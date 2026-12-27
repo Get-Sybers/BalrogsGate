@@ -3,7 +3,7 @@ galaxy_info:
   role_name: merge_rules
   namespace: get_sybers
   author: Get-Sybers
-  description: Compare the rules GitHub enforces with the required gate and the repository's rule files.
+  description: Compare the rules that GitHub enforces with the required check and the rule files.
   license: MIT
   min_ansible_version: "2.19.0"
 dependencies: []

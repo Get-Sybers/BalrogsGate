@@ -1,0 +1,14 @@
+---
+pull_request_context_events:
+  - merge_group
+  - pull_request
+  - push
+  - schedule
+  - workflow_dispatch
+pull_request_context_commit_id: '^(?:[a-f0-9]{40}|[a-f0-9]{64})\Z'
+pull_request_context_vault_header: $ANSIBLE_VAULT;
+# A pull request is held to its base, and a push to the commit before it.
+__pull_request_context_base: "{{ pull_request_context_pr_base if pull_request_context_event == 'pull_request' else pull_request_context_before }}"
+__pull_request_context_host: "{{ 'pr-' ~ pull_request_context_pr_number if pull_request_context_event == 'pull_request' else 'ci-event' }}"
+# What tasks/vault.yml has decrypted.
+__pull_request_context_secrets: {}

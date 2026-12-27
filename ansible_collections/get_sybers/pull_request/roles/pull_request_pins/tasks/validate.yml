@@ -1,0 +1,26 @@
+---
+- name: validate | Require a checkout, and whole days
+  ansible.builtin.assert:
+    that:
+      - pull_request_pins_root is match('^/')
+      - pull_request_pins_min_age_days | int >= 0
+    fail_msg: pull_request_pins_root has to be the absolute path of a checkout, and pull_request_pins_min_age_days a number of days.
+    quiet: true
+
+- name: validate | Require a key, files and one source for each pin
+  ansible.builtin.assert:
+    that:
+      - item['version'] | length > 0
+      - item['version'] is match(pull_request_pins_key)
+      - item['checksum'] is match(pull_request_pins_key)
+      - item['files'] | length > 0
+      - (item['github'] | length > 0) != (item['pypi'] | length > 0)
+      - (item['checksum'] | length > 0) == (item['asset'] | length > 0 or item['archive'])
+      - not (item['asset'] | length > 0 and item['archive'])
+    fail_msg: >-
+      {{ item['version'] or 'A pin' }} needs the key of its version, its files, and either `github` or `pypi`. With a
+      `checksum` it needs the `asset` that has this checksum, or `archive: true` for the source archive, and without one neither.
+    quiet: true
+  loop: "{{ __pull_request_pins_all }}"
+  loop_control:
+    label: "{{ item['version'] or 'a pin without a version key' }}"

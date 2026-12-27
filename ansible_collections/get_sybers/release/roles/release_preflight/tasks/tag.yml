@@ -1,0 +1,32 @@
+---
+# No module resolves a tag, or asks whether one commit is behind another.
+- name: tag | Resolve the tag to its commit # noqa command-instead-of-module
+  ansible.builtin.command:
+    argv:
+      - git
+      - rev-parse
+      - --verify
+      - --end-of-options
+      - "{{ release_preflight_ref }}^{commit}"
+    chdir: "{{ release_preflight_source }}"
+    expand_argument_vars: false
+  register: __release_preflight_commit
+  check_mode: false
+  changed_when: false
+
+- name: tag | Require the tag to match the event checkout
+  ansible.builtin.assert:
+    that: __release_preflight_commit['stdout'] == release_preflight_sha
+    fail_msg: The local release tag does not point to the event commit.
+
+- name: tag | Verify the tag is reachable from origin main # noqa command-instead-of-module
+  ansible.builtin.command:
+    argv:
+      - git
+      - merge-base
+      - --is-ancestor
+      - "{{ release_preflight_sha }}"
+      - "{{ release_preflight_main }}"
+    chdir: "{{ release_preflight_source }}"
+  check_mode: false
+  changed_when: false

@@ -1,0 +1,15 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Require the gate to run, and the files that nothing runs to be named
+      ansible.builtin.assert:
+        that:
+          - lookup('ansible.builtin.file', pull_request_plan_output).splitlines() | first == 'run=true'
+          - >-
+            lookup('ansible.builtin.file', pull_request_plan_output).splitlines() | last | ansible.builtin.regex_replace('^untested=', '')
+            | ansible.builtin.from_json == [
+              {'path': '.github/workflows/nightly.yml', 'why': 'it starts on schedule and not on a pull request'},
+              {'path': 'deploy/site.yml', 'why': 'it needs a live machine'}]
+        fail_msg: "The plan says {{ lookup('ansible.builtin.file', pull_request_plan_output) }}"

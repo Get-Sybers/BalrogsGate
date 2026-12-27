@@ -1,0 +1,16 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Require a clean error that names the fault
+      ansible.builtin.assert:
+        that: >-
+          'No rule places 1 tracked file(s)'
+          in lookup('ansible.builtin.file', pull_request_source ~ '/../refused.json')
+        fail_msg: "The role has to refuse it by name, and said {{ lookup('ansible.builtin.file', pull_request_source ~ '/../refused.json') }}."
+
+    - name: Require that nothing was decided
+      ansible.builtin.assert:
+        that: pull_request_plan_output is not exists
+        fail_msg: The role has written a decision that it could not make.

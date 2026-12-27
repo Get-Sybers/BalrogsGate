@@ -10,6 +10,7 @@ and the linter of a language that has a role of its own in this run.
 
 | Variable | Type | Default | Meaning |
 | --- | --- | --- | --- |
+| `pre_commit_common_source` | str | `pre_commit_source` | Absolute path of the checkout. |
 | `pre_commit_common_tracked` | list of str | `pre_commit_tracked` | The repository's own files. |
 | `pre_commit_common_hooks_file` | str | `pre_commit_hooks_file` | The hooks' file, or nothing. |
 | `pre_commit_common_hook_ids` | list of str | `pre_commit_hook_ids` | The ids of the hooks in it. |

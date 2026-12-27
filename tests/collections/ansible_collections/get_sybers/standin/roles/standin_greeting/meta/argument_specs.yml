@@ -1,0 +1,17 @@
+---
+argument_specs:
+  main:
+    short_description: Write a greeting to a file.
+    options:
+      standin_greeting_name:
+        type: str
+        description: Who is greeted.
+      standin_greeting_path:
+        type: path
+        description: Absolute path of the file that the greeting is written to.
+      standin_greeting_owner:
+        type: str
+        description: Owner of that file.
+      standin_greeting_group:
+        type: str
+        description: Group of that file.

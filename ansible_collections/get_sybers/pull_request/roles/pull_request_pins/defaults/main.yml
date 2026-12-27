@@ -1,10 +1,19 @@
 ---
-pull_request_pins_root: "{{ lookup('ansible.builtin.env', 'GITHUB_WORKSPACE') }}"
+# The checkout, as an absolute path. Without a safe default for it, the play has to give one.
+# pull_request_pins_root:
+# The file that lists the pins, as seen from the checkout.
 pull_request_pins_list: .github/tool-pins.yml
+# How many days old a release has to be before it counts.
 pull_request_pins_min_age_days: 7
+# Write the latest releases into the files. Without it a pin that is behind fails the run.
 pull_request_pins_raise: false
-pull_request_pins_token: "{{ lookup('ansible.builtin.env', 'CI_GITHUB_TOKEN') }}"
-pull_request_pins_github_api: "{{ lookup('ansible.builtin.env', 'GITHUB_API_URL') | default('https://api.github.com', true) }}"
-pull_request_pins_github: "{{ lookup('ansible.builtin.env', 'GITHUB_SERVER_URL') | default('https://github.com', true) }}"
+# A token for GitHub's API. Without one GitHub answers fewer requests an hour.
+pull_request_pins_token: ""
+pull_request_pins_github_api: https://api.github.com
+pull_request_pins_github: https://github.com
 pull_request_pins_pypi: https://pypi.org
+# Seconds before a request that failed is made again.
 pull_request_pins_delay: 5
+# Who owns what is downloaded to work out its checksum: the user of the run.
+pull_request_pins_owner: "{{ ansible_facts['user_id'] }}"
+pull_request_pins_group: "{{ ansible_facts['user_gid'] }}"

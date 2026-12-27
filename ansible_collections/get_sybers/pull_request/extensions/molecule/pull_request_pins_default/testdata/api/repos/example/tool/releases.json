@@ -1,0 +1,33 @@
+[
+  {
+    "tag_name": "v2.0.0-rc.1",
+    "published_at": "2025-03-01T00:00:00Z",
+    "draft": false,
+    "prerelease": true,
+    "assets": []
+  },
+  {
+    "tag_name": "v1.2.0",
+    "published_at": "2025-02-01T00:00:00Z",
+    "draft": false,
+    "prerelease": false,
+    "assets": [
+      {
+        "name": "tool-1.2.0.tar.gz",
+        "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    ]
+  },
+  {
+    "tag_name": "v1.0.0",
+    "published_at": "2025-01-01T00:00:00Z",
+    "draft": false,
+    "prerelease": false,
+    "assets": [
+      {
+        "name": "tool-1.0.0.tar.gz",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    ]
+  }
+]

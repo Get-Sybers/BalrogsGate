@@ -1,26 +1,41 @@
 ---
 argument_specs:
   main:
-    short_description: Compute and write the CI technology gate decision.
+    short_description: Decide whether the technology gate has to run, and write the decision.
     options:
+      pull_request_plan_source:
+        type: path
+        description: Absolute path of the checkout.
+      pull_request_plan_event:
+        type: str
+        description: The name of the event.
+      pull_request_plan_sha:
+        type: str
+        description: The full commit that is judged.
+      pull_request_plan_base:
+        type: str
+        description: The full commit that it is compared with, or nothing.
       pull_request_plan_paths:
         type: str
         description: >-
-          Newline-delimited patterns with literal characters, asterisks and question marks
-          for the files the technology gate depends on. Empty means every file that is
-          neither documentation nor matched by pull_request_plan_not_needed.
+          Patterns of literal characters, asterisks and question marks, one to a line, for the files that the technology gate
+          depends on. Empty means every file that is neither documentation nor matched by pull_request_plan_not_needed.
       pull_request_plan_not_needed:
         type: str
         description: >-
-          Newline-delimited patterns, as for pull_request_plan_paths, for files the technology
-          gate does not depend on and that are not documentation. With pull_request_plan_paths
-          set, a tracked file that neither list places fails the plan.
+          Patterns of the same kind for files that it does not depend on and that are no documentation. With
+          pull_request_plan_paths, a tracked file that neither list places fails the plan.
       pull_request_plan_not_run:
         type: str
         description: >-
-          Files no CI job can run, one to a line: a pattern as for pull_request_plan_paths, with no
-          space in it, then the reason. On a pull request the changed ones are written to the
-          output as `untested`, with any changed workflow that does not start on a pull request.
+          Files that no job of CI can run, one to a line, a pattern of the same kind without a space in it and then the reason.
       pull_request_plan_output:
         type: path
-        description: Absolute path to the plan step's dedicated GitHub output file.
+        required: true
+        description: Absolute path of the output file of the step, which holds nothing else.
+      pull_request_plan_owner:
+        type: str
+        description: Owner of that file.
+      pull_request_plan_group:
+        type: str
+        description: Group of that file.

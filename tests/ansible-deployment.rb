@@ -38,9 +38,11 @@ def merge_candidate(dir, base, files)
     "GITHUB_SHA" => merge, "CI_PR_NUMBER" => "42", "CI_PR_BASE" => base, "CI_PR_HEAD" => head }
 end
 
-PLAYS = { "plan" => "get_sybers.pull_request.plan", "release_preflight" => "get_sybers.release.release_preflight" }.freeze
+PLAYS = { "plan" => "get_sybers.pull_request.plan_gate", "release_preflight" => "get_sybers.release.check_release" }.freeze
+# The inventories of the installed collections, as the workflows name them.
+def inventories(env) = %w[pull_request release].flat_map { |name| ["-i", File.join(env.fetch("ANSIBLE_COLLECTIONS_PATH"), "ansible_collections/get_sybers", name, "inventory")] }
 def play(work, entry, env, failure: nil, args: ["-v"])
-  out, err, status = Open3.capture3(env, "ansible-playbook", *args, "-i", "localhost,",
+  out, err, status = Open3.capture3(env, "ansible-playbook", *args, *inventories(env),
                                   PLAYS.fetch(entry), chdir: work)
   if failure
     raise "expected #{failure.inspect} to fail:\n#{out}#{err}" if status.success? || !out.include?(failure)
@@ -211,7 +213,7 @@ begin
   commit(hub, {})
   git(hub, "tag", release_tag)
   # A newer default-branch commit must not replace the pinned release.
-  git(hub, "rm", "-q", "#{collections}/pull_request/playbooks/plan.yml")
+  git(hub, "rm", "-q", "#{collections}/pull_request/playbooks/plan_gate.yml")
   commit(hub, {})
   role_sha = commit(role, { "meta/main.yml" => "---\ngalaxy_info:\n  author: CI test\n  description: fixture\n  license: MIT\n" \
                                                 "  min_ansible_version: \"2.19\"\n  platforms: []\ndependencies:\n  - unvalidated_dependency\n",
@@ -237,8 +239,8 @@ begin
   imports = File.join(work, "imports.yml")
   File.write(imports, <<~YAML)
     ---
-    - ansible.builtin.import_playbook: get_sybers.pull_request.plan
-    - ansible.builtin.import_playbook: get_sybers.release.release_preflight
+    - ansible.builtin.import_playbook: get_sybers.pull_request.plan_gate
+    - ansible.builtin.import_playbook: get_sybers.release.check_release
   YAML
   out, err, status = Open3.capture3(common, "ansible-playbook", "--syntax-check", "-i", "localhost,", imports, chdir: work)
   raise "FQCN imports failed:\n#{out}#{err}" unless status.success?

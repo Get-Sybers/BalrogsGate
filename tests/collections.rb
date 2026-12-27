@@ -55,10 +55,10 @@ Dir.mktmpdir("import-") do |dir|
   installed = Dir[File.join(dir, "installed", PLACE, "*")].map { |folder| File.basename(folder) }.sort
   fail!("one entry installs #{installed}") unless installed == STAGES
   STAGES.each do |stage|
-    more = Dir.children(File.join(dir, "installed", PLACE, stage)) - %w[CHANGELOG.md FILES.json LICENSE MANIFEST.json Makefile README.md changelogs extensions meta playbooks requirements.txt requirements.yml roles]
+    more = Dir.children(File.join(dir, "installed", PLACE, stage)) - %w[CHANGELOG.md FILES.json LICENSE MANIFEST.json Makefile README.md changelogs extensions inventory meta playbooks requirements.txt requirements.yml roles]
     fail!("#{stage}: what checks the collection is no part of it: #{more}") unless more.empty?
   end
   out, status = Open3.capture2e(env, "ansible-playbook", "-i", "localhost,", "--list-tasks", "site.yml", chdir: dir)
-  fail!("a playbook does not import the plays by their names: #{out}") unless status.success? && plays.size == 5
+  fail!("a playbook does not import the plays by their names: #{out}") unless status.success? && plays.size == 6
 end
 puts "collections: ok"

@@ -1,3 +1,3 @@
 ---
 changed:
-  - plan and tool_pins - the plays of get_sybers.ci_deployment, with roles that are named after this collection.
+  - plan_gate and compare_pins - the plays of get_sybers.ci_deployment, with roles that are named after this collection.

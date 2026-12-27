@@ -1,0 +1,56 @@
+---
+# No module compares two commits, or reads the files of one. NUL separates the paths, so a file name cannot forge another entry.
+- name: read | Read the changed files from git # noqa command-instead-of-module
+  ansible.builtin.command:
+    argv:
+      - git
+      - diff
+      - --no-ext-diff
+      - --no-textconv
+      - --no-renames
+      - --name-only
+      - -z
+      - "{{ pull_request_plan_base }}"
+      - "{{ pull_request_plan_sha }}"
+      - --
+    chdir: "{{ pull_request_plan_source }}"
+    strip_empty_ends: false
+  register: __pull_request_plan_diff
+  check_mode: false
+  changed_when: false
+  # The commit before a push may be gone, and then the gate runs.
+  failed_when: __pull_request_plan_diff['rc'] != 0 and pull_request_plan_event == 'pull_request'
+  when:
+    - pull_request_plan_event in ['pull_request', 'push']
+    - pull_request_plan_base is not match('^0*\Z')
+
+# A narrowed gate has to place every tracked file, on every event.
+- name: read | Read the tracked files from git # noqa command-instead-of-module
+  ansible.builtin.command:
+    argv:
+      - git
+      - ls-tree
+      - -r
+      - --name-only
+      - -z
+      - "{{ pull_request_plan_sha }}"
+    chdir: "{{ pull_request_plan_source }}"
+    strip_empty_ends: false
+  register: __pull_request_plan_tree
+  check_mode: false
+  changed_when: false
+  when: __pull_request_plan_wanted | length > 0 or pull_request_plan_event == 'pull_request'
+
+- name: read | Read the changed workflows from git # noqa command-instead-of-module
+  ansible.builtin.command:
+    argv:
+      - git
+      - show
+      - "{{ pull_request_plan_sha }}:{{ item }}"
+    chdir: "{{ pull_request_plan_source }}"
+  loop: >-
+    {{ __pull_request_plan_files | select('match', pull_request_plan_workflow_file) | select('in', __pull_request_plan_tracked)
+       | reject('match', __pull_request_plan_unrun_file) | list if pull_request_plan_event == 'pull_request' else [] }}
+  register: __pull_request_plan_workflows
+  check_mode: false
+  changed_when: false

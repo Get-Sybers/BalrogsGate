@@ -1,0 +1,29 @@
+---
+# No module lists the files of a commit. NUL separates the paths, so a file name cannot forge another entry.
+- name: documents | Read the files that the base of a pull request holds # noqa command-instead-of-module
+  ansible.builtin.command:
+    argv:
+      - git
+      - ls-tree
+      - -r
+      - --name-only
+      - -z
+      - HEAD^1
+    chdir: "{{ pre_commit_unit_checkout }}"
+    strip_empty_ends: false
+  become: true
+  become_user: "{{ pre_commit_unit_account }}"
+  environment: "{{ pre_commit_unit_surroundings }}"
+  register: __pre_commit_common_base
+  changed_when: false
+  when: pre_commit_common_event == 'pull_request'
+
+- name: documents | Judge what they name and what they do not
+  ansible.builtin.include_role:
+    name: get_sybers.pre_commit.pre_commit_unit
+    tasks_from: judge
+  loop:
+    - "{{ pre_commit_common_documents_finding }}"
+  loop_control:
+    loop_var: pre_commit_unit_finding
+    label: "{{ pre_commit_unit_finding['name'] }}"

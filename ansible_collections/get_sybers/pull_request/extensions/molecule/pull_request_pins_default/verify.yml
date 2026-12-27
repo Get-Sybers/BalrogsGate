@@ -1,0 +1,11 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Require the highest release, with its checksum
+      ansible.builtin.assert:
+        that:
+          - (lookup('ansible.builtin.file', pull_request_source ~ '/tools.yml') | ansible.builtin.from_yaml)['env']['TOOL_VERSION'] == '1.2.0'
+          - (lookup('ansible.builtin.file', pull_request_source ~ '/tools.yml') | ansible.builtin.from_yaml)['env']['TOOL_SHA256'] == 'b' * 64
+        fail_msg: "The pins are now {{ lookup('ansible.builtin.file', pull_request_source ~ '/tools.yml') }}"

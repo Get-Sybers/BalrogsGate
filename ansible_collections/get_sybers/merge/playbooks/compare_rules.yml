@@ -1,0 +1,10 @@
+---
+- name: Check the event first
+  ansible.builtin.import_playbook: get_sybers.pull_request.check_event
+
+- name: Compare the rules GitHub enforces with the gate and the rule files
+  hosts: ci_candidate
+  gather_facts: false
+  any_errors_fatal: true
+  roles:
+    - role: get_sybers.merge.merge_rules

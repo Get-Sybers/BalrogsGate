@@ -1,0 +1,10 @@
+{# A file name comes from the change under test, so it is escaped before it can be read as a command of the workflow. #}
+{% macro data(text) %}{{ text | string | replace('%', '%25') | replace('\r', '%0D') | replace('\n', '%0A') }}{% endmacro %}
+{% macro property(text) %}{{ data(text) | replace(':', '%3A') | replace(',', '%2C') }}{% endmacro %}
+{{ 'failed' if pre_commit_unit_finding['problems'] else 'passed' }}
+{% for problem in pre_commit_unit_finding['problems'] %}
+::error {% if problem['file'] %}file={{ property(problem['file']) }},{% if problem['line'] %}line={{ problem['line'] }},{% endif %}{% endif %}title={{ pre_commit_unit_finding['title'] }}::{{ data(problem['text']) }}
+{% endfor %}
+{% for note in pre_commit_unit_finding['notes'] %}
+{{ note | replace('\r', ' ') | replace('\n', ' ') }}
+{% endfor %}

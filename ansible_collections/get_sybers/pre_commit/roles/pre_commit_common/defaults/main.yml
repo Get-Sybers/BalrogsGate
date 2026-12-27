@@ -1,4 +1,6 @@
 ---
+# The checkout, as an absolute path.
+pre_commit_common_source: "{{ pre_commit_source }}"
 # What pre_commit_find knows of the repository: its own files, its hooks' file with the ids in it, and the roles that lint it.
 pre_commit_common_tracked: "{{ pre_commit_tracked }}"
 pre_commit_common_hooks_file: "{{ pre_commit_hooks_file }}"

@@ -9,6 +9,7 @@ version as vX.Y.Z, and a pull request that changes one has to raise it.
 
 | Variable | Type | Default | Meaning |
 | --- | --- | --- | --- |
+| `pre_commit_container_source` | str | `pre_commit_source` | Absolute path of the checkout. |
 | `pre_commit_container_tracked` | list of str | `pre_commit_tracked` | The repository's own files. |
 | `pre_commit_container_files` | list of str | `pre_commit_files` | The Dockerfiles among them. |
 | `pre_commit_container_version_argument` | str | Empty | The build argument that holds an image's version. Without one no version is asked for. |

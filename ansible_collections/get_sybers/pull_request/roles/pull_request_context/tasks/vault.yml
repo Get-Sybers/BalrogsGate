@@ -1,0 +1,44 @@
+---
+# What is sensitive arrives in an encrypted file alone, and goes into one variable, so that it cannot stand in for an input
+# that was validated.
+- name: vault | Look for the file
+  ansible.builtin.stat:
+    path: "{{ pull_request_context_vault_file }}"
+    follow: false
+    get_checksum: false
+    get_attributes: false
+    get_mime: false
+  register: __pull_request_context_vault
+
+- name: vault | Read its header
+  ansible.builtin.slurp:
+    src: "{{ pull_request_context_vault_file }}"
+  register: __pull_request_context_raw
+  no_log: true
+  when: __pull_request_context_vault['stat']['exists']
+
+- name: vault | Require an encrypted regular file
+  ansible.builtin.assert:
+    that:
+      - __pull_request_context_vault['stat']['isreg']
+      - (__pull_request_context_raw['content'] | ansible.builtin.b64decode).startswith(pull_request_context_vault_header)
+    fail_msg: The CI vault file must be a regular file encrypted with ansible-vault.
+    quiet: true
+  when: __pull_request_context_vault['stat']['exists']
+
+# A pull request is given nothing that is sensitive.
+- name: vault | Load it
+  when:
+    - __pull_request_context_vault['stat']['exists']
+    - pull_request_context_event != 'pull_request'
+  block:
+    - name: vault | Decrypt it
+      ansible.builtin.include_vars:
+        file: "{{ pull_request_context_vault_file }}"
+        name: __pull_request_context_secrets
+      no_log: true
+  rescue:
+    # The error itself may hold what is secret.
+    - name: vault | Report the failure without its details
+      ansible.builtin.fail:
+        msg: The CI vault file could not be decrypted or parsed; check ANSIBLE_VAULT_PASSWORD and the file format.

@@ -1,0 +1,21 @@
+---
+- name: judge | Require a rule for every tracked file
+  ansible.builtin.assert:
+    that: __pull_request_plan_unplaced | length == 0
+    fail_msg: >-
+      No rule places {{ __pull_request_plan_unplaced | length }} tracked file(s):
+      {{ __pull_request_plan_unplaced | map('ansible.builtin.to_json') | join(', ') }}.
+      Add each to paths if the technology gate depends on it, or to not-needed if it does not.
+    quiet: true
+
+- name: judge | Read when each changed workflow starts
+  block:
+    - name: judge | Require workflows that can be read
+      ansible.builtin.assert:
+        that: __pull_request_plan_untested is sequence
+        fail_msg: The changed workflows cannot be read.
+        quiet: true
+  rescue:
+    - name: judge | Report a changed workflow that cannot be read
+      ansible.builtin.fail:
+        msg: A changed workflow cannot be read as YAML, so whether a pull request runs it is unknown.

@@ -58,4 +58,6 @@ jobs:
           CI_PR_HEAD: ${{ github.event.pull_request.head.sha }}
           CI_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           CI_GITHUB_TOKEN: ${{ github.token }}
-        run: ansible-playbook -i localhost, get_sybers.merge.rules
+        run: |
+          ansible-playbook -i "$GITHUB_WORKSPACE/ansible_collections/get_sybers/pull_request/inventory" -i "$GITHUB_WORKSPACE/ansible_collections/get_sybers/merge/inventory" \
+            get_sybers.merge.compare_rules

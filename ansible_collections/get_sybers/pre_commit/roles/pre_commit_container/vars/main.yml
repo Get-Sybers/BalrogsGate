@@ -3,16 +3,21 @@ pre_commit_container_settings: "{{ ['.github/.hadolint.yaml'] | select('in', pre
 
 pre_commit_container_checks:
   - name: hadolint
-    enabled: true
     silent: false
     folder: .
     argv: "{{ ['hadolint'] + (['--config', pre_commit_container_settings | first] if pre_commit_container_settings else []) + pre_commit_container_files }}"
     environment: {}
-  - name: image version
-    enabled: "{{ pre_commit_container_version_argument | length > 0 }}"
-    silent: false
-    folder: .
-    argv: "{{ ['bash', '--noprofile', '--norc', '-eo', 'pipefail', pre_commit_unit_given ~ '/image-version.sh'] }}"
-    environment:
-      EVENT: "{{ pre_commit_container_event }}"
-      VERSION_ARG: "{{ pre_commit_container_version_argument }}"
+
+# ---- the version that a Dockerfile holds as a build argument. __pre_commit_container_* is what tasks/version.yml has read.
+pre_commit_container_separator: "\0"
+# Each file of a commit with the id of its content, so that two commits tell what has changed between them.
+__pre_commit_container_now: >-
+  {{ __pre_commit_container_trees['results'][0]['stdout'] | ansible.builtin.split(pre_commit_container_separator) | reject('equalto', '') | list }}
+__pre_commit_container_base: >-
+  {{ [] if __pre_commit_container_trees['results'] | length < 2 else
+     __pre_commit_container_trees['results'][1]['stdout'] | ansible.builtin.split(pre_commit_container_separator) | reject('equalto', '') | list }}
+# The Dockerfiles that the base holds with another content.
+__pre_commit_container_changed: >-
+  {{ __pre_commit_container_base | difference(__pre_commit_container_now) | map('ansible.builtin.regex_replace', '^[^\t]*\t', '')
+     | select('in', pre_commit_container_files) | list }}
+pre_commit_container_version_finding: "{{ lookup('ansible.builtin.template', 'version.yml.j2') | ansible.builtin.from_yaml }}"

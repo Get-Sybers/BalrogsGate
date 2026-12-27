@@ -1,0 +1,3 @@
+---
+changed:
+  - all roles - start no shell. Four checks that were scripts are worked out with tasks and templates.

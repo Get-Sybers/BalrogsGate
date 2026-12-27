@@ -1,8 +1,8 @@
 #!/usr/bin/env ruby
 # Writes what the gates take from the tiers and the technology gates: reusable-gate-screen.yml, and for the lint
-# roles of get_sybers.pre_commit the pinned releases and the checks that are programs of their own. Each is taken
-# over word for word from the workflow that holds it, so it is changed there alone. Run this after such a change;
-# tests/gates.rb holds the files to what this writes, and the tables of the roles to the flags of the workflows.
+# roles of get_sybers.pre_commit the pinned releases. Each is taken over word for word from the workflow that holds
+# it, so it is changed there alone. Run this after such a change; tests/gates.rb holds the files to what this
+# writes, and the tables of the roles to the flags of the workflows.
 require "yaml"
 require_relative "tiers"
 
@@ -125,22 +125,6 @@ ABOUT
 
 # ---- the lint gate: what its roles take over
 ROLES = "ansible_collections/get_sybers/pre_commit/roles"
-# A check is a command in the table of its role. These four are programs of their own, and no module does their work.
-SCRIPTS = {
-  "pre_commit_common/files/comment-budget.sh" => ["lint", "comments", "Hold every file and the repository to the budget"],
-  "pre_commit_common/files/documents.sh" => ["docs", "current", "The documents keep up with the files"],
-  "pre_commit_go/files/structure.sh" => ["go", "lint", "Structure of the module"],
-  "pre_commit_container/files/image-version.sh" => ["image-version", "version", "Hold every Dockerfile to its version"]
-}.freeze
-SCRIPTS.each do |file, (name, job, title)|
-  run = YAML.safe_load(Tiers.source(name)).dig("jobs", job, "steps").find { |step| step["name"] == title }&.fetch("run") or raise "reusable-#{name}.yml: #{job} has no step #{title}"
-  Tiers.put("#{ROLES}/#{file}", <<~HEAD + run)
-    # shellcheck shell=bash disable=SC2154
-    # The role hands it the variables that it reads and does not set.
-    # Written by .github/scripts/gates.rb from reusable-#{name}.yml; do not edit.
-  HEAD
-end
-
 PINS = Tiers.pins(%w[lint docs container]).to_h { |pin| pin.strip.delete('"').split(": ", 2) }.freeze
 hashes = HOOK_STEPS.fetch("Install prek")[/^ *prek==.*?(?=^ *EOF)/m].gsub(/^ {10}/, "").gsub("$PREK_VERSION", PINS.fetch("PREK_VERSION"))
 Tiers.put("#{ROLES}/pre_commit_common/files/prek.txt", "# Written by .github/scripts/gates.rb from reusable-lint.yml; do not edit.\n#{hashes}")

@@ -1,0 +1,25 @@
+---
+- name: Prepare the repository of the fixture
+  ansible.builtin.import_playbook: ../shared/prepare.yml
+
+- name: Answer in GitHub's place
+  hosts: all
+  gather_facts: false
+  tasks:
+    # No module serves files. It runs beside the scenario, and ends by itself.
+    - name: Start the stand-in
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - "{{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/../shared/api.py"
+          - "{{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/testdata/api"
+          - "{{ __merge_rules_port | string }}"
+      async: 120
+      poll: 0
+      changed_when: true
+
+    - name: Wait until it answers
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: "{{ __merge_rules_port }}"
+        timeout: 20

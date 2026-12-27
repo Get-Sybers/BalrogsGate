@@ -1,0 +1,8 @@
+---
+- name: Hold the checkout against the event
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  any_errors_fatal: true
+  roles:
+    - role: get_sybers.pull_request.pull_request_context

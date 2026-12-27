@@ -1,0 +1,2 @@
+{# The lines below a requirement such as `prek==$PREK_VERSION \`, one to each wheel, as the replacement of an expression. #}
+{% for hash in __pull_request_pins_latest['hashes'] %}\g<pad>  --hash=sha256:{{ hash }}{{ '' if loop.last else ' \\\\' }}\n{% endfor %}

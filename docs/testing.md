@@ -141,7 +141,7 @@ something of its own, so a change to one is run by the pull request that makes i
 | --- | --- | --- |
 | `gate-screen`, `gate-lint` | The gates of `templates/ci.yml`, in their order | The whole repository with its stand-ins |
 | `lint-tier`, `checks`, `docs` | The two fast tiers, apart and as the one job of a private repository | The whole repository |
-| `molecule` | `make molecule`: every scenario of every lint role | The fixture of each scenario |
+| `molecule` | `make molecule`: every scenario of every role | The fixture of each scenario |
 | `test` | The conform gate, `make test` | The scripts in `tests/` |
 | `ansible` | The Ansible gate with every part of it | The stand-in collection under `tests/collections/`; ansible-lint covers the whole repository |
 | `collection` | The Ansible gate | The collection `get_sybers.merge` |

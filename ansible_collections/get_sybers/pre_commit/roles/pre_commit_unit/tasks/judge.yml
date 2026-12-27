@@ -1,0 +1,23 @@
+---
+# In: pre_commit_unit_finding, what a role has found out by itself: `name`, `title`, `problems`, each with `file`, `line` and `text`,
+# and `notes`, which fail nothing. Out: a report of them, and the name in __pre_commit_unit_refused.
+- name: judge | Hold the repository to {{ pre_commit_unit_finding['name'] }}
+  block:
+    - name: judge | Require no problem with {{ pre_commit_unit_finding['name'] }}
+      ansible.builtin.assert:
+        that: pre_commit_unit_finding['problems'] | length == 0
+        fail_msg: "{{ pre_commit_unit_finding['problems'] | map(attribute='text') | join(' ') }}"
+        quiet: true
+  rescue:
+    # The other checks still report. tasks/verdict.yml fails the host once all have.
+    - name: judge | Note the failure of {{ pre_commit_unit_finding['name'] }}
+      ansible.builtin.set_fact:
+        __pre_commit_unit_refused: "{{ __pre_commit_unit_refused + [pre_commit_unit_finding['name']] }}"
+  always:
+    - name: judge | Keep what was found of {{ pre_commit_unit_finding['name'] }}
+      ansible.builtin.template:
+        src: finding.log.j2
+        dest: "{{ pre_commit_unit_reports }}/{{ (inventory_hostname ~ ' ' ~ pre_commit_unit_finding['name']) | ansible.builtin.regex_replace('/', '__') }}.log"
+        owner: "{{ pre_commit_unit_owner }}"
+        group: "{{ pre_commit_unit_group }}"
+        mode: "0644"

@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
-# Every scenario of every lint role, side by side.
-# With the name of a scenario, that one alone. Needs molecule beside the pinned Ansible
+# Every scenario of every collection, side by side.
+# With a collection and the name of a scenario, that one alone. Needs molecule beside the pinned Ansible
 # (requirements.txt, test-requirements.txt), Go, gh, and CI_GITHUB_TOKEN for pre_commit_go.
 set -euo pipefail
 
-collection=ansible_collections/get_sybers/pre_commit
 if (($# == 0)); then
-  find "$collection/extensions/molecule" -name molecule.yml -printf '%h\n' | sort | xargs -n 1 basename \
-    | xargs -n 1 -P "${JOBS:-4}" bash "$0"
+  find ansible_collections -path '*/extensions/molecule/*/molecule.yml' -printf '%h\n' | sort \
+    | sed -E 's|^ansible_collections/get_sybers/([^/]+)/extensions/molecule/|\1 |' | xargs -L 1 -P "${JOBS:-4}" bash "$0"
   exit
 fi
 
-scenario=$1
+collection=$1
+scenario=$2
 log="$(mktemp)"
 trap 'rm -f -- "$log"' EXIT
 export ANSIBLE_FORCE_COLOR=0 PY_COLORS=0
-if (cd "$collection" && molecule test --scenario-name "$scenario") >"$log" 2>&1; then
+if (cd "ansible_collections/get_sybers/$collection" && molecule test --scenario-name "$scenario") >"$log" 2>&1; then
   echo "passed $scenario ($SECONDS s)"
 else
   echo "FAILED $scenario ($SECONDS s)"

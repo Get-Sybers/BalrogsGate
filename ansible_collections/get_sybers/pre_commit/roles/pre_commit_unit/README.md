@@ -9,12 +9,13 @@ host and clones the checkout at its commit. The lint roles use its other task fi
 | --- | --- | --- |
 | `account.yml` | | Makes the account that lints, and its folder |
 | `check.yml` | `pre_commit_unit_check` | Runs one linter, writes a report, and goes on after a failure |
+| `judge.yml` | `pre_commit_unit_finding` | Reports what a role has found out by itself, and goes on after a problem |
 | `tool.yml` | `pre_commit_unit_tool` | Downloads a release, held to its checksum, and puts its program on the path |
 | `download.yml`, `program.yml` | `pre_commit_unit_tool` | The two halves of `tool.yml` |
 | `verdict.yml` | | Fails the host when a check has failed |
 
 A linter runs without the token of the run. No module runs one, so `check.yml` is the one place that runs a command
-for it.
+for it. What needs no linter is worked out by the role itself, in a template of its own, and no role starts a shell.
 
 ## Which account runs what
 
@@ -53,7 +54,10 @@ that begins with `pre_commit_unit_surroundings`.
 | `pre_commit_unit_reports` | str | Below `pre_commit_unit_work` | The folder of the reports, one to a check. |
 | `pre_commit_unit_owner` | str | The user of the run | Owner of the files that are written. |
 | `pre_commit_unit_group` | str | The group of that user | Group of the files that are written. |
-| `pre_commit_unit_command` | list of str | `env --unset=CI_GITHUB_TOKEN` | What stands in front of every check. |
+| `pre_commit_unit_command` | list of str | `[]` | What stands in front of every check, such as `nice`. |
+| `pre_commit_unit_check` | dict | Given by a loop | The linter that `check.yml` runs. |
+| `pre_commit_unit_finding` | dict | Given by a loop | What `judge.yml` reports. |
+| `pre_commit_unit_tool` | dict | Given by a loop | The release that `tool.yml` installs. |
 | `pre_commit_unit_passed_on` | list of str | Proxies, certificates, language and GitHub's name of the repository | Variables of the run's environment that the account is told, where they are set. |
 | `pre_commit_unit_environment` | dict | The clone, the temporary folder and the path | The environment of every check. |
 

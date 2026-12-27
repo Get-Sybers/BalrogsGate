@@ -1,0 +1,21 @@
+---
+- name: Converge
+  hosts: all
+  gather_facts: true
+  gather_subset:
+    - "!all"
+    - "!min"
+    - user
+  tasks:
+    - name: Run the role
+      ansible.builtin.import_role:
+        name: get_sybers.merge.merge_rules
+
+    # The role reads and writes nothing, so what follows it says that it has let the run go on.
+    - name: Go on
+      ansible.builtin.copy:
+        content: went on
+        dest: "{{ pull_request_source }}/../went-on"
+        owner: "{{ ansible_facts['user_id'] }}"
+        group: "{{ ansible_facts['user_gid'] }}"
+        mode: "0644"

@@ -1,0 +1,16 @@
+---
+- name: inventory | Add the candidate
+  ansible.builtin.add_host:
+    name: "{{ __pull_request_context_host }}"
+    groups: "{{ pull_request_context_group }}"
+    ansible_connection: local
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    pull_request_source: "{{ pull_request_context_source }}"
+    pull_request_event: "{{ pull_request_context_event }}"
+    pull_request_ref: "{{ pull_request_context_ref }}"
+    pull_request_sha: "{{ pull_request_context_sha }}"
+    pull_request_base: "{{ __pull_request_context_base }}"
+    pull_request_secrets: "{{ __pull_request_context_secrets }}"
+  # The host is in the memory of this run alone, so nothing on any machine changes.
+  changed_when: false
+  no_log: "{{ __pull_request_context_secrets | length > 0 }}"

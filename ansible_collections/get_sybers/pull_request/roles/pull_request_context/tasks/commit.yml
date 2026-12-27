@@ -1,0 +1,23 @@
+---
+# No module reads the commit of a checkout and its parents.
+- name: commit | Read the commit and its parents from git # noqa command-instead-of-module
+  ansible.builtin.command:
+    argv:
+      - git
+      - rev-list
+      - --max-count=1
+      - --parents
+      - HEAD
+    chdir: "{{ pull_request_context_source }}"
+  register: __pull_request_context_commit
+  check_mode: false
+  changed_when: false
+
+- name: commit | Require the commit of the event, and the parents of a pull request
+  ansible.builtin.assert:
+    that:
+      - __pull_request_context_commit['stdout'] | split | first == pull_request_context_sha
+      - >-
+        pull_request_context_event != 'pull_request' or
+        __pull_request_context_commit['stdout'] | split == [pull_request_context_sha, pull_request_context_pr_base, pull_request_context_pr_head]
+    fail_msg: Candidate checkout does not match the event commit and expected parents.

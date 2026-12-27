@@ -1,0 +1,9 @@
+---
+- name: compare | Require the rules in force to be the gate and the rule files
+  ansible.builtin.assert:
+    that: __merge_rules_differences | length == 0
+    fail_msg: >-
+      {{ __merge_rules_differences | length }} difference(s) between what GitHub enforces for {{ merge_rules_repository }}
+      and what it should: {{ __merge_rules_differences | join('; ') }}.
+      Applying a ruleset is the owner's step: this check changes nothing.
+    quiet: true

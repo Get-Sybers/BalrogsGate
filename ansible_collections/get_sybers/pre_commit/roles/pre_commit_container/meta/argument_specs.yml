@@ -3,6 +3,9 @@ argument_specs:
   main:
     short_description: Lint the Dockerfiles of a repository.
     options:
+      pre_commit_container_source:
+        type: str
+        description: Absolute path of the checkout.
       pre_commit_container_tracked:
         type: list
         elements: str

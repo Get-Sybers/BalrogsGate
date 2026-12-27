@@ -3,6 +3,9 @@ argument_specs:
   main:
     short_description: Lint what every repository has, whatever its languages.
     options:
+      pre_commit_common_source:
+        type: str
+        description: Absolute path of the checkout.
       pre_commit_common_tracked:
         type: list
         elements: str

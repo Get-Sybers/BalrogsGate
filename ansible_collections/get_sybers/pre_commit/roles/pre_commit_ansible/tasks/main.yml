@@ -1,7 +1,4 @@
 ---
-- name: Read what the collection is
-  ansible.builtin.import_tasks: inspect.yml
-
 - name: Validate the inputs and the collection
   ansible.builtin.import_tasks: validate.yml
 

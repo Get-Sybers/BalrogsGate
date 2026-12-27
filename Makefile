@@ -13,5 +13,5 @@ lint: ## actionlint over every workflow and template, shellcheck over the script
 test: ## the planner, layout, workflow and controller tests
 	bash .github/scripts/test.sh
 
-molecule: ## every scenario of every lint role
+molecule: ## every scenario of every role
 	bash .github/scripts/molecule.sh

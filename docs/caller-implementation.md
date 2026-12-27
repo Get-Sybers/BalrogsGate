@@ -370,8 +370,9 @@ planning does not decrypt the file. On other events it loads the file with
 cannot override validated inputs; a missing or incorrect password fails closed.
 The temporary directory is removed after the job, even after a failure.
 
-The controller also runs with a fixed runtime. It never loads an
-`ansible.cfg`, gathers no facts, uses only an in-memory fact cache, and writes
+The controller also runs with a fixed runtime. It takes its inputs from the inventory that
+each collection brings along, which reads them from the environment of the step. It never loads an
+`ansible.cfg`, gathers no fact but the user of the run, uses only an in-memory fact cache, and writes
 no retry files or syslog entries. Its log shows only changes and errors, and
 its sole output is the `run=true|false` decision.
 

@@ -23,11 +23,8 @@ provisioner:
 scenario:
   test_sequence:
     - cleanup
-    - destroy
     - syntax
-    - create
     - prepare
     - converge
     - verify
     - cleanup
-    - destroy

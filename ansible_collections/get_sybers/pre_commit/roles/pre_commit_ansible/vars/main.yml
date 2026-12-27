@@ -4,8 +4,6 @@ pre_commit_ansible_linter_version: '^v?[0-9]+\.[0-9]+\.[0-9]+\Z'
 # ansible-core imports DSA, which cryptography deprecates from this version on. No ansible-core leaves it out yet:
 # ansible/ansible issue 88014. tests/deprecations.rb of BalrogsGate says when this can go.
 pre_commit_ansible_cryptography_below: 51
-__pre_commit_ansible_pinned: >-
-  {{ lookup('ansible.builtin.file', pre_commit_ansible_source ~ '/' ~ __pre_commit_ansible_toolchain) if __pre_commit_ansible_toolchain else '' }}
 # A home of its own, where Ansible keeps its collections, and the programs of its own toolchain first.
 pre_commit_ansible_home: "{{ pre_commit_unit_place }}/home"
 pre_commit_ansible_venv: "{{ pre_commit_unit_place }}/venv"
@@ -20,7 +18,22 @@ pre_commit_ansible_environment:
 pre_commit_ansible_surroundings: "{{ pre_commit_unit_surroundings | combine(pre_commit_ansible_environment) }}"
 pre_commit_ansible_settings: "{{ ['.github/.ansible-lint'] | select('in', pre_commit_ansible_tracked) | list }}"
 
-# The files that Ansible is managed with. __pre_commit_ansible_* is what tasks/inspect.yml has read.
+# What follows from the inputs: where the collection is, and the nearest file that pins its toolchain.
+__pre_commit_ansible_prefix: "{{ '' if pre_commit_ansible_folder == '.' else pre_commit_ansible_folder ~ '/' }}"
+__pre_commit_ansible_version: "{{ pre_commit_ansible_linters.get(pre_commit_ansible_linter, '') }}"
+__pre_commit_ansible_toolchain: >-
+  {{ ([__pre_commit_ansible_prefix ~ 'test-requirements.txt', __pre_commit_ansible_prefix ~ 'requirements.txt', 'test-requirements.txt',
+       'requirements.txt'] | select('in', pre_commit_ansible_tracked) | list + ['']) | first }}
+__pre_commit_ansible_pinned: >-
+  {{ lookup('ansible.builtin.file', pre_commit_ansible_source ~ '/' ~ __pre_commit_ansible_toolchain) if __pre_commit_ansible_toolchain else '' }}
+# Two pins of ansible-core that differ cannot be installed: the collection's own counts.
+__pre_commit_ansible_core_pinned: "{{ __pre_commit_ansible_pinned is search('(?im)^ansible-core\\s*==') }}"
+__pre_commit_ansible_cryptography_pinned: "{{ __pre_commit_ansible_pinned is search('(?im)^cryptography([^a-z0-9._-]|$)') }}"
+# What requirements.yml asks for, as the name of a stamp.
+__pre_commit_ansible_stamp: >-
+  {{ lookup('ansible.builtin.file', pre_commit_ansible_source ~ '/' ~ __pre_commit_ansible_prefix ~ 'requirements.yml') | ansible.builtin.hash('sha256') }}
+
+# The files that Ansible is managed with.
 pre_commit_ansible_needs:
   - file: "{{ __pre_commit_ansible_prefix }}galaxy.yml"
     present: "{{ __pre_commit_ansible_prefix ~ 'galaxy.yml' in pre_commit_ansible_tracked }}"

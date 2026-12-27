@@ -27,13 +27,12 @@ pre_commit_unit_reports: "{{ pre_commit_unit_work }}/reports"
 # Who owns those: the user of the run.
 pre_commit_unit_owner: "{{ ansible_facts['user_id'] }}"
 pre_commit_unit_group: "{{ ansible_facts['user_gid'] }}"
-# What stands in front of every check. The token of the run is no business of a linter.
-pre_commit_unit_command:
-  - env
-  - --unset=CI_GITHUB_TOKEN
-# What check.yml runs, and what tool.yml, download.yml and program.yml install. There is no safe default: the lint role
-# passes each as the variable of a loop, and meta/argument_specs.yml describes both.
+# What stands in front of every check, such as `nice`.
+pre_commit_unit_command: []
+# What check.yml runs, what judge.yml reports, and what tool.yml, download.yml and program.yml install. There is no safe
+# default: the lint role passes each as the variable of a loop, and meta/argument_specs.yml describes them.
 # pre_commit_unit_check:
+# pre_commit_unit_finding:
 # pre_commit_unit_tool:
 # What the account is told of the environment of the run, where it is set. It also sees what the machine tells every account
 # in /etc/environment.

@@ -1,14 +1,18 @@
 ---
+# As the account at home, because this home is still to be made. Ansible keeps what it hands to a task in the second folder.
 - name: install | Make a home
   ansible.builtin.file:
-    path: "{{ pre_commit_ansible_home }}/.config/pip"
+    path: "{{ item }}"
     state: directory
     owner: "{{ pre_commit_unit_account }}"
     group: "{{ pre_commit_unit_account_group }}"
     mode: "0755"
   become: true
   become_user: "{{ pre_commit_unit_account }}"
-  environment: "{{ pre_commit_ansible_surroundings }}"
+  environment: "{{ pre_commit_unit_surroundings }}"
+  loop:
+    - "{{ pre_commit_ansible_home }}/.config/pip"
+    - "{{ pre_commit_ansible_home }}/.ansible/tmp"
 
 - name: install | Write what holds for every package, pinned or not
   ansible.builtin.template:

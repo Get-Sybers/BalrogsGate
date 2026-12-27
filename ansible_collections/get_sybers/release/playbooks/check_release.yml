@@ -1,0 +1,10 @@
+---
+- name: Check the event first
+  ansible.builtin.import_playbook: get_sybers.pull_request.check_event
+
+- name: Check what a staged release needs before any right is granted
+  hosts: ci_candidate
+  gather_facts: false
+  any_errors_fatal: true
+  roles:
+    - role: get_sybers.release.release_preflight

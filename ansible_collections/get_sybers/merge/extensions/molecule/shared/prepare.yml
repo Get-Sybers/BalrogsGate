@@ -1,0 +1,69 @@
+---
+# Shared by the scenarios of this collection, and the same in pull_request, merge and release: the committed fixture becomes
+# a repository. What lies in testdata/repository/ is its first commit, and testdata/change/ the second.
+- name: Prepare
+  hosts: all
+  gather_facts: true
+  gather_subset:
+    - "!all"
+    - "!min"
+    - user
+  tasks:
+    - name: Copy the repository of the fixture
+      ansible.builtin.copy:
+        src: "{{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/testdata/repository/"
+        dest: "{{ pull_request_source }}/"
+        owner: "{{ ansible_facts['user_id'] }}"
+        group: "{{ ansible_facts['user_gid'] }}"
+        mode: "0644"
+        directory_mode: "0755"
+
+    # No module makes a repository, a commit or a ref.
+    - name: Make a repository of it # noqa command-instead-of-module
+      ansible.builtin.command:
+        argv:
+          - git
+          - init
+          - --quiet
+          - --initial-branch=main
+        chdir: "{{ pull_request_source }}"
+        creates: "{{ pull_request_source }}/.git"
+
+    - name: Commit it
+      ansible.builtin.include_tasks: tasks/commit.yml
+
+    - name: Keep the first commit as the base # noqa command-instead-of-module
+      ansible.builtin.command:
+        argv:
+          - git
+          - update-ref
+          - refs/heads/base
+          - HEAD
+        chdir: "{{ pull_request_source }}"
+      changed_when: true
+
+    - name: Copy the change of the fixture
+      ansible.builtin.copy:
+        src: "{{ item }}/"
+        dest: "{{ pull_request_source }}/"
+        owner: "{{ ansible_facts['user_id'] }}"
+        group: "{{ ansible_facts['user_gid'] }}"
+        mode: "0644"
+        directory_mode: "0755"
+      loop: "{{ [lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') ~ '/testdata/change'] | select('directory') }}"
+
+    - name: Commit that as well
+      ansible.builtin.include_tasks: tasks/commit.yml
+
+    - name: Release it from the default branch # noqa command-instead-of-module
+      ansible.builtin.command:
+        argv:
+          - git
+          - update-ref
+          - "{{ item }}"
+          - HEAD
+        chdir: "{{ pull_request_source }}"
+      loop:
+        - refs/tags/v1.0.0
+        - refs/remotes/origin/main
+      changed_when: true

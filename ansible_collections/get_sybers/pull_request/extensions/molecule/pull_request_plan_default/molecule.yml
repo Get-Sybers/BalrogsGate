@@ -1,0 +1,33 @@
+---
+# Runs on the machine itself, below the ephemeral folder of the scenario.
+prerun: false
+driver:
+  name: default
+platforms:
+  - name: candidate
+provisioner:
+  name: ansible
+  env:
+    ANSIBLE_COLLECTIONS_PATH: ${MOLECULE_PROJECT_DIRECTORY}/../../..
+    ANSIBLE_INJECT_FACTS_AS_VARS: "false"
+  inventory:
+    group_vars:
+      all:
+        ansible_connection: local
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+        pull_request_source: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/run/source"
+        # Git keeps the commit of a ref in the file of its name.
+        pull_request_sha: "{{ lookup('ansible.builtin.file', pull_request_source ~ '/.git/refs/heads/main') }}"
+        pull_request_base: "{{ lookup('ansible.builtin.file', pull_request_source ~ '/.git/refs/heads/base') }}"
+        pull_request_event: pull_request
+        pull_request_plan_output: "{{ pull_request_source }}/../output"
+        pull_request_plan_not_run: "deploy/* it needs a live machine"
+# Without idempotence: a second run proves a deployment, and this role deploys nothing.
+scenario:
+  test_sequence:
+    - cleanup
+    - syntax
+    - prepare
+    - converge
+    - verify
+    - cleanup

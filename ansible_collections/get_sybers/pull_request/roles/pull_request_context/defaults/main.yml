@@ -1,10 +1,17 @@
 ---
-pull_request_context_source: "{{ lookup('ansible.builtin.env', 'CI_SOURCE') }}"
-pull_request_context_event: "{{ lookup('ansible.builtin.env', 'GITHUB_EVENT_NAME') }}"
-pull_request_context_ref: "{{ lookup('ansible.builtin.env', 'GITHUB_REF') }}"
-pull_request_context_sha: "{{ lookup('ansible.builtin.env', 'GITHUB_SHA') }}"
-pull_request_context_pr_number: "{{ lookup('ansible.builtin.env', 'CI_PR_NUMBER') }}"
-pull_request_context_pr_base: "{{ lookup('ansible.builtin.env', 'CI_PR_BASE') }}"
-pull_request_context_pr_head: "{{ lookup('ansible.builtin.env', 'CI_PR_HEAD') }}"
-pull_request_context_before: "{{ lookup('ansible.builtin.env', 'CI_BEFORE') }}"
-pull_request_context_vault_file: "{{ lookup('ansible.builtin.env', 'CI_VAULT_FILE') }}"
+# The checkout to hold against the event, as an absolute path, and what GitHub says of the event. Without a safe default for
+# any of them, the play has to give all four.
+# pull_request_context_source:
+# pull_request_context_event:
+# pull_request_context_ref:
+# pull_request_context_sha:
+# The number and both parents of a pull request.
+pull_request_context_pr_number: ""
+pull_request_context_pr_base: ""
+pull_request_context_pr_head: ""
+# The commit before a push.
+pull_request_context_before: ""
+# A file of sensitive inputs that ansible-vault has encrypted, as an absolute path. One that is not there is no fault.
+pull_request_context_vault_file: ""
+# The group of the inventory that the candidate is added to.
+pull_request_context_group: ci_candidate

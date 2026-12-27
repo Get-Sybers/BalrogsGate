@@ -1,0 +1,43 @@
+---
+# No module lists the files of a commit, or reads one as it was. Without the base of a pull request nothing can be compared,
+# and the task fails.
+- name: version | Read the files of this commit, and those of the base of a pull request # noqa command-instead-of-module
+  ansible.builtin.command:
+    argv:
+      - git
+      - ls-tree
+      - -r
+      - -z
+      - "{{ item }}"
+    chdir: "{{ pre_commit_unit_checkout }}"
+    strip_empty_ends: false
+  become: true
+  become_user: "{{ pre_commit_unit_account }}"
+  environment: "{{ pre_commit_unit_surroundings }}"
+  loop: "{{ ['HEAD', 'HEAD^1'] if pre_commit_container_event == 'pull_request' else ['HEAD'] }}"
+  register: __pre_commit_container_trees
+  changed_when: false
+
+- name: version | Read each changed Dockerfile as it was # noqa command-instead-of-module
+  ansible.builtin.command:
+    argv:
+      - git
+      - show
+      - HEAD^1:{{ item }}
+    chdir: "{{ pre_commit_unit_checkout }}"
+  become: true
+  become_user: "{{ pre_commit_unit_account }}"
+  environment: "{{ pre_commit_unit_surroundings }}"
+  loop: "{{ __pre_commit_container_changed }}"
+  register: __pre_commit_container_old
+  changed_when: false
+
+- name: version | Judge every Dockerfile that holds a version
+  ansible.builtin.include_role:
+    name: get_sybers.pre_commit.pre_commit_unit
+    tasks_from: judge
+  loop:
+    - "{{ pre_commit_container_version_finding }}"
+  loop_control:
+    loop_var: pre_commit_unit_finding
+    label: "{{ pre_commit_unit_finding['name'] }}"

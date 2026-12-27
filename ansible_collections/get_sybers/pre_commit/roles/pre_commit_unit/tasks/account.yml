@@ -58,13 +58,19 @@
         - __pre_commit_unit_folder['stat']['exists']
         - __pre_commit_unit_folder['stat']['uid'] != __pre_commit_unit_made['uid']
 
+    # Ansible keeps what it hands to a task in the last of them, and warns when it has to make that one itself.
     - name: account | Make the folder of the account
       ansible.builtin.file:
-        path: "{{ pre_commit_unit_account_folder }}"
+        path: "{{ item }}"
         state: directory
         owner: "{{ pre_commit_unit_account }}"
         group: "{{ pre_commit_unit_account_group }}"
         mode: "0755"
+      loop:
+        - "{{ pre_commit_unit_account_folder }}"
+        - "{{ pre_commit_unit_home }}"
+        - "{{ pre_commit_unit_home }}/.ansible"
+        - "{{ pre_commit_unit_home }}/.ansible/tmp"
 
 - name: account | Require an account without the rights of root
   ansible.builtin.assert:

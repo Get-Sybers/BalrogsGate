@@ -1,0 +1,18 @@
+{# The highest version that is old enough, was not taken back, and runs on the Python that the pin names. #}
+{% set best = namespace(version='') %}
+{% set releases = __pull_request_pins_answer['json']['releases'] %}
+{% for version, files in releases.items() if version is match('^' ~ pull_request_pins_number ~ '$') and files and not files[0]['yanked']
+      and files[0]['upload_time_iso_8601'] <= pull_request_pins_ripe_since %}
+{%   set fits = namespace(all=true) %}
+{%   for operator, bound in (files[0]['requires_python'] or '') | ansible.builtin.regex_findall('(>=|<=|<|>)\\s*([0-9.]+)') %}
+{%     if __pull_request_pins_pin['python'] and __pull_request_pins_pin['python'] | string is not ansible.builtin.version(bound, operator) %}
+{%       set fits.all = false %}
+{%     endif %}
+{%   endfor %}
+{%   if fits.all and (not best.version or version is ansible.builtin.version(best.version, '>')) %}
+{%     set best.version = version %}
+{%   endif %}
+{% endfor %}
+{% set wheels = releases[best.version] | selectattr('packagetype', 'equalto', 'bdist_wheel') | sort(attribute='filename') | list if best.version else [] %}
+{{ {'version': best.version, 'tag': '', 'published': releases[best.version][0]['upload_time_iso_8601'][:10] if best.version else '', 'asset': '', 'checksum': '',
+    'hashes': wheels | map(attribute='digests.sha256') | list} | ansible.builtin.to_json }}

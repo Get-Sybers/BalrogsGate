@@ -1,0 +1,42 @@
+---
+- name: adapters | Look at their folders
+  ansible.builtin.stat:
+    path: "{{ release_preflight_source }}/{{ item }}"
+    get_checksum: false
+    get_attributes: false
+    get_mime: false
+    follow: false
+  loop: "{{ release_preflight_folders }}"
+  register: __release_preflight_folders
+
+- name: adapters | Require real folders
+  ansible.builtin.assert:
+    that:
+      - item['stat']['exists']
+      - item['stat']['isdir']
+      - item['stat']['executable']
+    fail_msg: "Missing, symlinked or inaccessible staged release adapter directory: {{ item['item'] }}"
+  loop: "{{ __release_preflight_folders['results'] }}"
+  loop_control:
+    label: "{{ item['item'] }}"
+
+- name: adapters | Look at the scripts
+  ansible.builtin.stat:
+    path: "{{ release_preflight_source }}/.github/scripts/{{ item }}.sh"
+    get_checksum: false
+    get_attributes: false
+    get_mime: false
+    follow: false
+  loop: "{{ release_preflight_adapters }}"
+  register: __release_preflight_scripts
+
+- name: adapters | Require real files that can be read
+  ansible.builtin.assert:
+    that:
+      - item['stat']['exists']
+      - item['stat']['isreg']
+      - item['stat']['readable']
+    fail_msg: "Missing, symlinked or unreadable staged release adapter: .github/scripts/{{ item['item'] }}.sh"
+  loop: "{{ __release_preflight_scripts['results'] }}"
+  loop_control:
+    label: "{{ item['item'] }}"

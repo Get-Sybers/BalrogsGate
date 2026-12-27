@@ -1,0 +1,8 @@
+---
+- name: greet | Write the greeting
+  ansible.builtin.copy:
+    dest: "{{ standin_greeting_path }}"
+    content: "{{ standin_greeting_name | get_sybers.standin.greet }}\n"
+    owner: "{{ standin_greeting_owner }}"
+    group: "{{ standin_greeting_group }}"
+    mode: "0644"

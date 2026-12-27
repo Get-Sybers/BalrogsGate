@@ -1,11 +1,25 @@
 ---
 argument_specs:
   main:
-    short_description: Validate staged release prerequisites.
+    short_description: Refuse a staged release that is no protected tag of a commit on the default branch, or lacks a script.
     options:
+      release_preflight_source:
+        type: path
+        description: Absolute path of the checkout.
+      release_preflight_event:
+        type: str
+        description: The name of the event.
+      release_preflight_ref:
+        type: str
+        description: The full ref of the event.
+      release_preflight_sha:
+        type: str
+        description: The full commit of the event.
       release_preflight_protected:
         type: str
-        description: GitHub runner's GITHUB_REF_PROTECTED value.
+        required: true
+        description: Whether GitHub protects the ref, as it says so in GITHUB_REF_PROTECTED.
       release_preflight_artifact:
         type: str
-        description: Workspace-relative build artifact path.
+        required: true
+        description: What the build makes, as a path below the checkout.

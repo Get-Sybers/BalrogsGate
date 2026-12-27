@@ -41,7 +41,7 @@ fail!("the screen is one job, and may only read") unless SCREEN["jobs"].size == 
 STEPS = SCREEN_JOB["steps"]
 def step(name) = STEPS.find { |item| item["name"] == name } || fail!("the screen has no step #{name}")
 ROLES = File.join(ROOT, COLLECTION, "roles")
-scripts = Dir[File.join(ROLES, "pre_commit_*/files/*.sh")].to_h { |file| [file[%r{roles/(.*)}, 1], File.read(file, encoding: "UTF-8")] }
+fail!("a role holds a script") unless Dir[File.join(ROLES, "*/files/*")].map { |file| File.basename(file) } == ["prek.txt"]
 # The checks of the tables, each as the text of its row: a flag is held against it by name.
 ROWS = %w[common go ansible container].to_h do |language|
   text = File.read(File.join(ROLES, "pre_commit_#{language}/vars/main.yml"), encoding: "UTF-8")
@@ -78,13 +78,20 @@ AS_ROWS = {
   "Run tox-ansible sanity environment" => ["ansible", ["sanity"]],
   "Lint the Dockerfile of every image" => ["container", ["hadolint"]]
 }.freeze
+# A step that the role makes itself, with tasks: the file of them, and the name of the check. tests/native-checks.rb holds both to
+# the same faults.
+AS_TASKS = {
+  "Hold every file and the repository to the budget" => ["common", "comments", "comment budget"],
+  "The documents keep up with the files" => %w[common documents documents],
+  "Structure of the module" => %w[go structure structure],
+  "Hold every Dockerfile to its version" => ["container", "version", "image version"]
+}.freeze
 linting = %w[lint docs latest-release openssf].flat_map { |name| workflow(name)["jobs"].values.flat_map { |job| Array(job["steps"]) } }
 linting += [%w[go lint], %w[ansible collection], %w[ansible sanity], %w[container hadolint], %w[image-version version]].flat_map { |name, job| workflow(name).dig("jobs", job, "steps") }
-missed = AS_ROWS.keys - linting.map { |item| item["name"] }
+missed = AS_ROWS.keys + AS_TASKS.keys - linting.map { |item| item["name"] }
 fail!("no workflow has these steps any more: #{missed}") unless missed.empty?
 linting.reject { |item| checkout?(item) || OTHERWISE.include?(item["name"]) }.uniq { |item| [item["name"], item["run"]] }.each do |item|
   screened = STEPS.any? { |mine| mine["name"] == item["name"] && mine["run"] == item["run"] && mine["uses"] == item["uses"] }
-  copies = item["run"] ? scripts.select { |_, text| text.include?("#{item['run'].rstrip}\n") }.keys : []
   language, names = AS_ROWS[item["name"]]
   if names
     rows = names.map { |name| ROWS.fetch(language)[name] || fail!("pre_commit_#{language} has no check #{name}") }.join
@@ -93,11 +100,11 @@ linting.reject { |item| checkout?(item) || OTHERWISE.include?(item["name"]) }.un
     lost = told.reject { |flag| rows.include?("'#{flag}'") }
     fail!("#{item['name']} is told #{lost}, and pre_commit_#{language} does not") unless lost.empty?
   elsif screened || SETUP.include?(item["name"])
-    fail!("#{item['name']} is in the screen and in #{copies}") unless copies.empty?
+    fail!("#{item['name']} is in the screen and in a role") if AS_TASKS.key?(item["name"])
   else
-    # The step that counts comment lines also reads them: the count is a row, and the reading is the script.
-    fail!("#{item['name']} is in #{copies.size} scripts: #{copies}") unless copies.size == 1
-    fail!("no row runs #{copies}") unless ROWS.values.flat_map(&:values).join.include?("pre_commit_unit_given ~ '/#{File.basename(copies.first)}'")
+    role, file, name = AS_TASKS[item["name"]] || fail!("#{item['name']} is in no gate")
+    template = File.read(File.join(ROLES, "pre_commit_#{role}/templates/#{file}.yml.j2"), encoding: "UTF-8")
+    fail!("pre_commit_#{role} does not make the check #{name}") unless template.include?("\nname: #{name}\n") && File.file?(File.join(ROLES, "pre_commit_#{role}/tasks/#{file}.yml"))
   end
 end
 
@@ -179,6 +186,7 @@ lints, runner = others.partition { |task| task["become"] }
 lints.each { |task| fail!("#{task['name']}: the account, or its surroundings") unless task["become_user"] == "{{ pre_commit_unit_account }}" && task["environment"].to_s.match?(/\A{{ pre_commit_(unit|ansible)_surroundings( \||\s*}})/) }
 into = lints.find { |task| task["name"] == "environments | Install the pinned collections into each" }
 fail!("a collection beside this one counts as installed in an environment that has none") unless into["environment"].include?("{'ANSIBLE_COLLECTIONS_PATH': item['path']}")
+fail!("a task starts a shell") if tasks.any? { |task| task["ansible.builtin.shell"] || task["ansible.builtin.script"] || task.dig("ansible.builtin.command", "argv").to_s.match?(/\b(?:ba|z|da)?sh\b/) }
 runs = runner.select { |task| task.keys.intersect?(%w[command shell script raw pip git].map { |name| "ansible.builtin.#{name}" }) }.map { |task| task["name"] }
 fail!("as the user of the run: #{runs}") unless runs.sort == ["install | Ask who built the release", "install | Install prek, held to its checksums", "list | Read the commit from git",
                                                                "list | Read the tracked files from git", "place | Copy the repository of the checkout"]
@@ -192,7 +200,7 @@ fail!("the cache is the account's: #{cached}") unless cached.any? && cached.all?
 # Runs the play, with a stand-in in place of every linter and without what installs them: the scenarios of the roles do that.
 # They also run as the accounts of the machine; here nothing changes its account, and no account is made.
 # Returns [passed, { unit => { check => how it ended, its arguments, folder and environment } }, the files that are missing, output].
-KEPT = %w[SKIP PATH HOME EVENT VERSION_ARG GET_ACCESSORS MODULE FILE_BUDGET GITHUB_WORKSPACE].freeze
+KEPT = %w[SKIP PATH HOME GITHUB_WORKSPACE].freeze
 NOTE = <<~'SH'.sub("KEPT", KEPT.join(" ")).freeze
   #!/usr/bin/env bash
   # Notes what it was run with on its second output: the first one is what a linter says.
@@ -201,11 +209,13 @@ NOTE = <<~'SH'.sub("KEPT", KEPT.join(" ")).freeze
   secrets="$(env | grep -c 'a-secret' || true)"
   jq -cn --arg at "$PWD" --argjson env "$here" --arg secrets "$secrets" '{argv: $ARGS.positional, at: $at, secrets: $secrets, env: $env}' --args -- "$@" >&2
   if [[ " $* " == *" --gh-matrix "* ]]; then echo "envlist=${ENVIRONMENTS:-[{\"name\": \"sanity-py3.13-2.21\"\}, {\"name\": \"sanity-py3.12-2.19\"\}]}" > "$GITHUB_OUTPUT"; fi
+  if [[ " $* " == *" --output "*"/scc.json "* ]]; then echo '[]' > "$RUNNER_TEMP/scc.json"; fi
   if [[ " ${TALKING:-} " == *" ${1##*/} "* ]]; then echo "it says something"; fi
   [[ " ${FAILING:-} " != *" ${1##*/} "* ]]
 SH
 ME = { "ansible_become" => false, "pre_commit_unit_account" => Etc.getpwuid.name, "pre_commit_unit_account_group" => Etc.getgrgid(Process.gid).name }.freeze
-COMMAND = load("#{COLLECTION}/roles/pre_commit_unit/defaults/main.yml")["pre_commit_unit_command"].freeze
+# What a role finds out by itself is run by nothing that could note it.
+NATIVE = AS_TASKS.values.map(&:last).freeze
 def lint(files, env = {}, *flags)
   Dir.mktmpdir("lint-") do |dir|
     source, work, runner = %w[source work note.sh].map { |name| File.join(dir, name) }
@@ -213,20 +223,22 @@ def lint(files, env = {}, *flags)
     File.write(runner, NOTE, perm: 0o755)
     files.each do |path, text|
       FileUtils.mkdir_p(File.join(source, File.dirname(path)))
-      File.write(File.join(source, path), text)
+      # No two files are equal, or the structure of a module would object.
+      File.write(File.join(source, path), text == "x\n" ? "# #{path}\n" : text)
     end
     git = ["git", "-C", source, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
     system("git", "init", "-q", source, exception: true)
     system(*git, "add", "-A", exception: true)
     system(*git, "commit", "-q", "-m", "x", exception: true)
     defaults = inputs(LINT).to_h { |name, input| ["LINT_#{name.upcase.tr('-', '_')}", input["default"].to_s] }
-    out, status = Open3.capture2e({ "LANG" => "C.UTF-8", "ANSIBLE_HOME" => File.join(dir, "home"), "GOTOOLCHAIN" => "local" }.merge(defaults, { "CI_SOURCE" => source, "CI_WORK" => work, "CI_GITHUB_TOKEN" => "a-secret", "GH_TOKEN" => nil, "GITHUB_EVENT_NAME" => "push", "LINT_ANSIBLE_PYTHON" => "3" }, env),
-                                  "ansible-playbook", "get_sybers.pre_commit.lint_repository", "--skip-tags", "install,account", "-e", JSON.dump(ME.merge("pre_commit_unit_command" => COMMAND + [runner])), *flags, chdir: File.join(ROOT, PROJECT))
+    out, status = Open3.capture2e({ "LANG" => "C.UTF-8", "ANSIBLE_HOME" => File.join(dir, "home"), "GOTOOLCHAIN" => "local" }.merge(defaults, { "CI_SOURCE" => source, "CI_WORK" => work, "CI_GITHUB_TOKEN" => "a-secret", "GH_TOKEN" => nil, "GITHUB_EVENT_NAME" => "push", "GITHUB_REPOSITORY" => "Owner/Repo", "LINT_ANSIBLE_PYTHON" => "3" }, env),
+                                  "ansible-playbook", "get_sybers.pre_commit.lint_repository", "--skip-tags", "install,account", "-e", JSON.dump(ME.merge("pre_commit_unit_command" => [runner])), *flags, chdir: File.join(ROOT, PROJECT))
     fail!("a dry run writes #{Dir.glob('**/*', base: work)}") if flags.include?("--check") && File.exist?(work)
     ran = Hash.new { |all, unit| all[unit] = {} }
     Dir[File.join(work, "reports/*.log")].each do |file|
       unit, check = File.basename(file, ".log").split(" ", 2)
       ending, *said = File.readlines(file, chomp: true)
+      next ran[unit.gsub("__", "/").delete_prefix("pre_commit_")][check] = { "ending" => ending, "said" => said, "secrets" => "0", "at" => "", "env" => {}, "argv" => [] } if NATIVE.include?(check)
       note = JSON.parse(said.last).merge("ending" => ending)
       note["at"] = note["at"].sub(%r{\A#{Regexp.escape(File.realpath(work))}/account/units/[^/]+/}, "")
       note["env"].transform_values! { |value| value.gsub(File.realpath(work), "WORK").gsub(work, "WORK") }
@@ -241,19 +253,19 @@ end
 PINS = { "https://github.com/golangci/golangci-lint" => "v2.16.0", "https://github.com/ansible/ansible-lint" => "v26.11.1" }.freeze
 hooks_file = ->(pins = PINS) { YAML.dump("repos" => [{ "repo" => "local", "hooks" => OWN.map { |id| { "id" => id } } }] + pins.map { |repo, rev| { "repo" => repo, "rev" => rev, "hooks" => [] } }) }
 BARE = { "README.md" => "x\n", ".github/.pre-commit-config.yaml" => hooks_file.call }.freeze
-GO = { "main.go" => "package main\n", "go.mod" => "module m\n\nrequire example.com/x v1.0.0\n", "go.sum" => "x\n", ".golangci.yml" => "x\n" }.freeze
+GO = { "main.go" => "package main\n", "go.mod" => "module github.com/Owner/Repo\n\nrequire example.com/x v1.0.0\n", "go.sum" => "x\n", ".golangci.yml" => "x\n" }.freeze
 ANSIBLE = %w[ansible.cfg galaxy.yml requirements.yml test-requirements.txt tox-ansible.ini changelogs/config.yaml scripts/check_pins.py].to_h { |file| [file, "x\n"] }.freeze
 under = ->(folder, files) { files.to_h { |path, text| ["#{folder}/#{path}", text] } }
-elsewhere = %w[testdata vendor third_party a/node_modules].map { |folder| under.call("#{folder}/x", GO.merge(ANSIBLE, "Dockerfile" => "FROM scratch\n")) }.reduce(:merge)
+elsewhere = %w[testdata vendor third_party a/node_modules].map { |folder| under.call("#{folder}/x", GO.merge(ANSIBLE, "Dockerfile" => "FROM scratch\n").transform_values { |text| text == "x\n" ? text : "#{text}// #{folder}\n" }) }.reduce(:merge)
 
 COMMON = ["hooks", "links", "spelling", "documents", "comment lines", "comment budget"].freeze
 GO_CHECKS = ["structure", "gofmt", "go vet", "go mod tidy", "golangci-lint settings", "golangci-lint"].freeze
 COLLECTION_CHECKS = %w[ansible-lint build].freeze
 WHOLE = (COLLECTION_CHECKS + %w[pins changelog sanity]).freeze
 units = ->(ran) { ran.transform_values { |checks| checks.keys.sort } }
-MIXED = BARE.merge(elsewhere, GO, under.call("tools/x", GO.except(".golangci.yml", "go.sum").merge("go.mod" => "module x\n")), under.call("a", ANSIBLE.except("ansible.cfg")),
+MIXED = BARE.merge(elsewhere, GO, under.call("tools/x", GO.except(".golangci.yml", "go.sum").merge("go.mod" => "module github.com/Owner/Repo/tools/x\n", "main.go" => "package main // x\n")), under.call("a", ANSIBLE.except("ansible.cfg")),
                    under.call("b", { "galaxy.yml" => "x\n", "requirements.yml" => "x\n", "requirements.txt" => "ansible-core==2.21.7\n" }), "ansible.cfg" => "x\n",
-                   "Dockerfile" => "FROM scratch\n", "c/x.Dockerfile" => "x\n", "c/Dockerfile.j2" => "x\n", "Dockerfile.dockerignore" => "x\n").freeze
+                   "Dockerfile" => "ARG V=v1.0.0\nFROM scratch\n", "c/x.Dockerfile" => "x\n", "c/Dockerfile.j2" => "x\n", "Dockerfile.dockerignore" => "x\n").freeze
 
 # Each case is a run of the play, and they are run side by side.
 CASES = {
@@ -262,8 +274,8 @@ CASES = {
   switched_off: [BARE, { "LINT_LINKS" => "false", "LINT_SPELLING" => "false", "LINT_CURRENT" => "false", "LINT_COMMENT_BUDGET" => "0", "LINT_MARKDOWN" => "false", "LINT_SKIP_HOOKS" => "yamllint,mine" }],
   half: [BARE.merge("x/go.mod" => "module x\n\nrequire (\n\ty v1\n)\n", "c/galaxy.yml" => "x\n")],
   only_settings: [BARE.merge("ansible.cfg" => "x\n", "go.sum" => "x\n", ".golangci.yml" => "x\n")],
-  settings_above: [BARE.merge("a/.golangci.toml" => "x\n", "a/b/go.mod" => "module b\n", "ab/go.mod" => "module ab\n")],
-  settings_of_github: [BARE.merge(".github/.golangci.yml" => "x\n", "a/b/go.mod" => "module b\n")],
+  settings_above: [BARE.merge("a/.golangci.toml" => "x\n", "a/b/go.mod" => "module github.com/Owner/Repo/a/b\n", "ab/go.mod" => "module github.com/Owner/Repo/ab\n")],
+  settings_of_github: [BARE.merge(".github/.golangci.yml" => "x\n", "a/b/go.mod" => "module github.com/Owner/Repo/a/b\n")],
   check_fails: [BARE.merge(GO, "Dockerfile" => "x\n"), { "TALKING" => "gofmt golangci-lint", "FAILING" => "lychee" }],
   dry: [MIXED, {}, "--check", "--diff"],
   dry_half: [BARE.merge("x/go.mod" => "module x\n\nrequire (\n\ty v1\n)\n"), {}, "--check"],
@@ -292,7 +304,7 @@ fail!("a hook runs in one gate, and the screen has run its own: #{skipped.call(r
 ran = check.call(:mixed, true, everywhere.merge("go/." => GO_CHECKS + ["golangci-lint with slow"], "go/tools/x" => GO_CHECKS + ["golangci-lint with slow"], "ansible/a" => WHOLE, "ansible/b" => COLLECTION_CHECKS, "container/." => ["hadolint", "image version"]))
 fail!("a language that is here runs its linter itself: #{skipped.call(ran)}") unless skipped.call(ran) == (EARLY + %w[gitleaks no-commit-to-branch ansible-lint golangci-lint-config-verify]).sort
 go = ran["go/tools/x"]
-fail!("Go is linted in the module's folder: #{go}") unless go.values.all? { |note| note["at"] == "checkout/tools/x" && note["env"].slice("MODULE", "GET_ACCESSORS") == { "MODULE" => "tools/x", "GET_ACCESSORS" => "false" } }
+fail!("Go is linted in the module's folder: #{go}") unless go.except("structure").values.all? { |note| note["at"] == "checkout/tools/x" }
 fail!("a set of build tags is a run of its own: #{go['golangci-lint with slow']}") unless go["golangci-lint with slow"]["argv"] == %w[golangci-lint run --build-tags slow ./...]
 fail!("gofmt comes from the module's toolchain, and reads the module's files: #{go['gofmt']}") unless go["gofmt"]["argv"].first.match?(%r{\A/.*/bin/gofmt\z}) && go["gofmt"]["argv"].drop(1) == %w[-l main.go]
 fail!("a linter is given the token") if ran.values.flat_map(&:values).any? { |note| note["secrets"] != "0" }
@@ -300,12 +312,12 @@ holders = Dir[File.join(ROOT, COLLECTION, "{roles/pre_commit_*/{tasks,vars,templ
 asks = load("#{COLLECTION}/roles/pre_commit_go/tasks/install.yml").flat_map { |task| [task, *task["block"]] }.find { |task| task["environment"].to_s.include?("pre_commit_go_token") }
 fail!("the token is for one task, which is silent: #{holders}") unless holders == ["pre_commit_go/tasks/install.yml"] && asks["no_log"] == true && !asks["ansible.builtin.command"].to_s.include?("pre_commit_go_token")
 play = load("#{COLLECTION}/playbooks/lint_repository.yml").last
-fail!("what the play installs is given the token") unless play["environment"] == { "CI_GITHUB_TOKEN" => "" } && COMMAND == %w[env --unset=CI_GITHUB_TOKEN]
+fail!("what the play installs is given the token") unless play["environment"] == { "CI_GITHUB_TOKEN" => "" }
 homes = %w[ansible/a ansible/b].map { |unit| ran[unit]["build"]["env"] }
 fail!("each collection has a home and a toolchain of its own: #{homes}") unless homes.map { |env| env["HOME"] }.uniq.size == 2 && homes.all? { |env| env["HOME"].start_with?("WORK/account/units/") && env["PATH"].match?(%r{\AWORK/account/units/[^:]+/venv/bin:}) }
 fail!("ansible-lint reads the whole repository, and sanity the collection") unless ran["ansible/a"]["ansible-lint"]["at"] == "checkout" && ran["ansible/a"]["sanity"].then { |note| note["at"] == "checkout/a" && note["argv"].last == "sanity-py3.12-2.19,sanity-py3.13-2.21" }
 fail!("the Dockerfiles: #{ran['container/.']['hadolint']['argv']}") unless ran["container/."]["hadolint"]["argv"].drop(1).sort == %w[Dockerfile c/x.Dockerfile]
-fail!("every unit has a clone of its own") unless ran.values.map { |checks| checks.values.map { |note| note["env"]["GITHUB_WORKSPACE"] }.uniq }.flatten.uniq.size == 6
+fail!("every unit has a clone of its own") unless ran.values.map { |checks| checks.values.filter_map { |note| note["env"]["GITHUB_WORKSPACE"] }.uniq }.flatten.uniq.size == 6
 
 ran = check.call(:switched_off, true, { "common/." => %w[hooks] })
 fail!("what the caller leaves out: #{skipped.call(ran)}") unless skipped.call(ran) == (EARLY + %w[gitleaks yamllint markdownlint-cli2]).sort

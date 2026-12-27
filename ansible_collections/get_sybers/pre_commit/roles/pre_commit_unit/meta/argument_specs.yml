@@ -199,6 +199,45 @@ argument_specs:
             type: str
             required: true
             description: Path of the program in the archive.
+  judge:
+    short_description: Report what a role has found out by itself, and go on after a problem.
+    options:
+      pre_commit_unit_finding:
+        type: dict
+        required: true
+        description: What was found.
+        options:
+          name:
+            type: str
+            required: true
+            description: Name of the check, and of its report.
+          title:
+            type: str
+            required: true
+            description: Title of each problem, as GitHub shows it.
+          problems:
+            type: list
+            elements: dict
+            required: true
+            description: What fails the check.
+            options:
+              file:
+                type: str
+                required: true
+                description: The file, or nothing for the repository.
+              line:
+                type: int
+                required: true
+                description: The line, or 0 for the whole file.
+              text:
+                type: str
+                required: true
+                description: What is wrong, and what has to be there.
+          notes:
+            type: list
+            elements: str
+            required: true
+            description: What fails nothing.
   verdict:
     short_description: Fail the host when a check has failed.
     options: {}

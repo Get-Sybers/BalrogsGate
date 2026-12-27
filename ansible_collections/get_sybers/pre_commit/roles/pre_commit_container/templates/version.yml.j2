@@ -1,0 +1,33 @@
+{# The version of an image stands in its Dockerfile, as the default of a build argument. An empty one is none: whoever builds that
+    image hands its version in, as a test does with a stand-in. #}
+{% set argument = pre_commit_container_version_argument %}
+{% macro version(text) %}{% set found = text | ansible.builtin.regex_findall('(?m)^ARG ' ~ argument ~ '=(.*)$') %}{{ '' if not found or found[0] in ['""', "''"] else found[0] }}{% endmacro %}
+{% set was = namespace(held=0) %}
+{% set before = dict(__pre_commit_container_old['results'] | map(attribute='item') | zip(__pre_commit_container_old['results'] | map(attribute='stdout'))) %}
+name: image version
+title: Image version
+problems: [
+{% for file in pre_commit_container_files | sort %}
+{%   set new = version(lookup('ansible.builtin.file', pre_commit_container_source ~ '/' ~ file)) %}
+{%   set old = version(before[file]) if file in before else '' %}
+{%   set was.held = was.held + (1 if new else 0) %}
+{%   set what = '' %}
+{%   if not new and old %}
+{%     set what = "This Dockerfile held its version as 'ARG " ~ argument ~ '=' ~ old ~ "' and no longer does." %}
+{%   elif new and new is not match('^v[0-9]+\\.[0-9]+\\.[0-9]+\\Z') %}
+{%     set what = argument ~ ' has to read vX.Y.Z.' %}
+{%   elif new and new == old %}
+{%     set what = 'This Dockerfile changed and ' ~ argument ~ ' stayed ' ~ old ~ '. Raise it: a changed image is a new version.' %}
+{%   elif new and old and new[1:] is ansible.builtin.version(old | ansible.builtin.regex_replace('^v', ''), '<') %}
+{%     set what = argument ~ ' went backwards, from ' ~ old ~ ' to ' ~ new ~ '.' %}
+{%   endif %}
+{%   if what %}
+{{ {'file': file, 'line': 0, 'text': what} | ansible.builtin.to_json }},
+{%   endif %}
+{% endfor %}
+{% if was.held == 0 %}
+{{ {'file': '', 'line': 0, 'text': "No Dockerfile of this repository holds 'ARG " ~ argument ~ "=vX.Y.Z', so there is nothing this check could hold to its version."} | ansible.builtin.to_json }},
+{% endif %}
+]
+notes:
+  - {{ (was.held ~ ' Dockerfile(s) hold a version.') | ansible.builtin.to_json }}

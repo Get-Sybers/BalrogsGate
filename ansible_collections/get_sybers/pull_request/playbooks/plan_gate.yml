@@ -1,0 +1,14 @@
+---
+- name: Check the event first
+  ansible.builtin.import_playbook: get_sybers.pull_request.check_event
+
+- name: Plan the technology gate
+  hosts: ci_candidate
+  gather_facts: true
+  gather_subset:
+    - "!all"
+    - "!min"
+    - user
+  any_errors_fatal: true
+  roles:
+    - role: get_sybers.pull_request.pull_request_plan

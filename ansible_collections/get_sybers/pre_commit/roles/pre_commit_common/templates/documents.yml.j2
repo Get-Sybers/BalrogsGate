@@ -1,0 +1,64 @@
+{# What no document names, and what a pull request takes away and a document names all the same. #}
+{% set here = pre_commit_common_tracked %}
+{% set word = '(?:^|[^A-Za-z0-9_-])' %}
+{% set end = '(?:$|[^A-Za-z0-9_-])' %}
+{% set folder = '^(?:.*/)?%s/[^/]+(?=/)' %}
+{% set called = '(?m)^ {1,4}(- )?workflow_call(:|$)|^"?on"?:.*workflow_call' %}
+{% set things = namespace(told=[], gone=[]) %}
+{# ---- what a reader has to be told of, by the files it is managed with #}
+{% for path, text in __pre_commit_common_workflows.items() if text is search(called) %}
+{%   set things.told = things.told + [['reusable workflow', path]] %}
+{% endfor %}
+{% for kind, where, beside in [['role', 'roles', 'galaxy.yml'], ['command', 'cmd', 'go.mod']] %}
+{%   for path in here | map('ansible.builtin.regex_search', folder | format(where)) | select('string') | unique | sort %}
+{%     if path | dirname | dirname ~ ('/' if path | dirname | dirname else '') ~ beside in here %}
+{%       set things.told = things.told + [[kind, path]] %}
+{%     endif %}
+{%   endfor %}
+{% endfor %}
+{% for path in here | select('match', 'docs/[^/]+\\.(md|rst|adoc)$') | reject('match', 'docs/(README|index)\\.') | sort %}
+{%   set things.told = things.told + [['page', path]] %}
+{% endfor %}
+{# ---- what is gone: a role or a command is one thing, and not each of its files #}
+{% for path in __pre_commit_common_before | difference(here) %}
+{%   set part = path | ansible.builtin.regex_search('^(?:.*/)?(?:roles|cmd)/[^/]+(?=/)') %}
+{%   set root = (part | dirname | dirname ~ '/') | ansible.builtin.regex_replace('^/', '') if part is string else '' %}
+{%   if part is string and root ~ ('galaxy.yml' if part | dirname | basename == 'roles' else 'go.mod') in __pre_commit_common_before
+        and here | select('match', (part ~ '/') | ansible.builtin.regex_escape) | length == 0 %}
+{%     set path = part %}
+{%   endif %}
+{%   set things.gone = things.gone + ([] if path in things.gone else [path]) %}
+{% endfor %}
+{% set names = (here + here | map('dirname')) | map('basename') | unique | list %}
+{% set stems = names | map('ansible.builtin.regex_replace', '\\..*$', '') | list %}
+name: documents
+title: Documents
+problems: [
+{% for kind, path in things.told %}
+{%   set found = namespace(named=false) %}
+{%   for document, text in __pre_commit_common_texts.items() if document != path and not document.startswith(path ~ '/') %}
+{%     if text is search(word ~ (path | basename | ansible.builtin.regex_escape) ~ end) %}
+{%       set found.named = true %}
+{%     endif %}
+{%   endfor %}
+{%   if not found.named %}
+{{ {'file': path, 'line': 1, 'text': 'No document names the ' ~ kind ~ ' ' ~ (path | basename) ~ '.'} | ansible.builtin.to_json }},
+{%   endif %}
+{% endfor %}
+{% for path in things.gone | sort %}
+{%   set whole = '(?:^|[^A-Za-z0-9_./-]|\\.\\.?/)' ~ (path | ansible.builtin.regex_escape) ~ end %}
+{%   set name = path | basename %}
+{#   A name alone says enough when nothing else here has it and it is no plain word. #}
+{%   set alone = '/' in path and name not in names and name not in stems and name is match('.+[._-].') %}
+{%   set pattern = whole ~ ('|' ~ word ~ (name | ansible.builtin.regex_escape) ~ end if alone else '') %}
+{%   for document, text in __pre_commit_common_texts.items() if text is search(pattern, multiline=true) %}
+{%     for line in text.splitlines() %}
+{%       if line is search(pattern) %}
+{{ {'file': document, 'line': loop.index, 'text': 'This names ' ~ path ~ ', which the pull request takes away.'} | ansible.builtin.to_json }},
+{%       endif %}
+{%     endfor %}
+{%   endfor %}
+{% endfor %}
+]
+notes:
+  - {{ (__pre_commit_common_texts | length ~ ' documents were held to ' ~ things.told | length ~ ' things that they have to name.') | ansible.builtin.to_json }}

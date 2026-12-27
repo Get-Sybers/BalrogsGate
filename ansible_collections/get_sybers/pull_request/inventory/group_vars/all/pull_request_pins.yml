@@ -1,0 +1,5 @@
+---
+pull_request_pins_root: "{{ lookup('ansible.builtin.env', 'GITHUB_WORKSPACE') }}"
+pull_request_pins_token: "{{ lookup('ansible.builtin.env', 'CI_GITHUB_TOKEN') }}"
+pull_request_pins_github_api: "{{ lookup('ansible.builtin.env', 'GITHUB_API_URL', default='https://api.github.com') }}"
+pull_request_pins_github: "{{ lookup('ansible.builtin.env', 'GITHUB_SERVER_URL', default='https://github.com') }}"

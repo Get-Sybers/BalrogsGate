@@ -1,4 +1,4 @@
-# The rules check (get_sybers.merge.rules): the play reads the rules a
+# The rules check (get_sybers.merge.compare_rules): the play reads the rules a
 # stand-in for GitHub's API says are in force and has to tell a repository whose
 # default branch requires the gate, and whose rule files are in force, from
 # every way in which one is not.
@@ -30,7 +30,7 @@ fail!("reusable-rules.yml: the job may read contents and nothing more") unless
   reusable["permissions"] == { "contents" => "none" } && job["permissions"] == { "contents" => "read" }
 compare = job["steps"].find { |step| step["name"] == "Compare with Ansible" }
 fail!("reusable-rules.yml: the play must run from the installed controller, away from any checkout") unless
-  compare["working-directory"] == "${{ runner.temp }}/ansible" && compare["run"] == "ansible-playbook -i localhost, get_sybers.merge.rules"
+  compare["working-directory"] == "${{ runner.temp }}/ansible" && compare["run"].gsub(/[\\\s]+/, " ").strip == %(ansible-playbook -i "$ANSIBLE_HOME/collections/ansible_collections/get_sybers/pull_request/inventory" -i "$ANSIBLE_HOME/collections/ansible_collections/get_sybers/merge/inventory" get_sybers.merge.compare_rules)
 { "ANSIBLE_GATHERING" => "explicit", "ANSIBLE_CACHE_PLUGIN" => "memory", "ANSIBLE_RETRY_FILES_ENABLED" => "false",
   "CI_DEFAULT_BRANCH" => "${{ github.event.repository.default_branch }}", "CI_GITHUB_TOKEN" => "${{ github.token }}" }.each do |key, value|
   fail!("reusable-rules.yml: #{key} must be #{value}") unless compare.dig("env", key) == value
@@ -109,6 +109,7 @@ def routes(rulesets, visible_bypass: true)
   table
 end
 
+INVENTORIES = %w[pull_request merge].flat_map { |name| ["-i", File.join(ROOT, "ansible_collections/get_sybers", name, "inventory")] }.freeze
 # Runs the play against a checkout that holds `files` as its rule files; returns [passed, what it said, what it asked].
 def check(files, in_force, token: TOKEN, visible_bypass: true, table: nil)
   Dir.mktmpdir("rules-check-") do |dir|
@@ -132,7 +133,7 @@ def check(files, in_force, token: TOKEN, visible_bypass: true, table: nil)
               "GITHUB_SHA" => `git -C #{source} rev-parse HEAD`.strip, "GITHUB_REPOSITORY" => REPO, "GITHUB_API_URL" => url,
               "CI_DEFAULT_BRANCH" => "main", "CI_GITHUB_TOKEN" => token, "CI_VAULT_FILE" => "", "CI_BEFORE" => "", "CI_PR_NUMBER" => "",
               "http_proxy" => "", "https_proxy" => "", "no_proxy" => "127.0.0.1" }
-      out, err, status = Open3.capture3(env, "ansible-playbook", "-vvv", "-i", "localhost,", "get_sybers.merge.rules", chdir: dir)
+      out, err, status = Open3.capture3(env, "ansible-playbook", "-vvv", *INVENTORIES, "get_sybers.merge.compare_rules", chdir: dir)
       said = (out + err)[/Action failed: (\d+ difference\(s\).*?this check changes nothing\.)/m, 1].to_s
       [status.success?, said, asked, out + err]
     end

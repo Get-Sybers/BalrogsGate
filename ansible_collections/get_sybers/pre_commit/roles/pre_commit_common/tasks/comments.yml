@@ -1,0 +1,21 @@
+---
+- name: comments | Read what scc has counted
+  ansible.builtin.slurp:
+    src: "{{ pre_commit_unit_temp }}/scc.json"
+  become: true
+  become_user: "{{ pre_commit_unit_account }}"
+  environment: "{{ pre_commit_unit_surroundings }}"
+  register: __pre_commit_common_counted
+  # Where it has failed there is no count, and its own report says so.
+  when: "'comment lines' not in __pre_commit_unit_refused"
+
+- name: comments | Judge every file and the repository
+  ansible.builtin.include_role:
+    name: get_sybers.pre_commit.pre_commit_unit
+    tasks_from: judge
+  loop:
+    - "{{ pre_commit_common_comments_finding }}"
+  loop_control:
+    loop_var: pre_commit_unit_finding
+    label: "{{ pre_commit_unit_finding['name'] }}"
+  when: "'comment lines' not in __pre_commit_unit_refused"

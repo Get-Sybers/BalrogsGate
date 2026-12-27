@@ -1,0 +1,12 @@
+---
+release_preflight_tag: '^refs/tags/v'
+# The remote branch that a release has to be on.
+release_preflight_main: refs/remotes/origin/main
+release_preflight_folders:
+  - .github
+  - .github/scripts
+release_preflight_adapters:
+  - lint
+  - test
+  - build
+  - deploy

@@ -1,5 +1,15 @@
 ---
-pull_request_plan_paths: "{{ lookup('ansible.builtin.env', 'CI_PLAN_PATHS') }}"
-pull_request_plan_not_needed: "{{ lookup('ansible.builtin.env', 'CI_PLAN_NOT_NEEDED') }}"
-pull_request_plan_not_run: "{{ lookup('ansible.builtin.env', 'CI_PLAN_NOT_RUN') }}"
-pull_request_plan_output: "{{ lookup('ansible.builtin.env', 'GITHUB_OUTPUT') }}"
+# The candidate, as pull_request_context has added it to the inventory.
+pull_request_plan_source: "{{ pull_request_source }}"
+pull_request_plan_event: "{{ pull_request_event }}"
+pull_request_plan_sha: "{{ pull_request_sha }}"
+pull_request_plan_base: "{{ pull_request_base }}"
+# What the technology gate depends on, what it does not, and what no job of CI can run, one pattern to a line.
+pull_request_plan_paths: ""
+pull_request_plan_not_needed: ""
+pull_request_plan_not_run: ""
+# The file that the decision is written to, as an absolute path. Without a safe default for it, the play has to give one.
+# pull_request_plan_output:
+# Who owns that file: the user of the run.
+pull_request_plan_owner: "{{ ansible_facts['user_id'] }}"
+pull_request_plan_group: "{{ ansible_facts['user_gid'] }}"

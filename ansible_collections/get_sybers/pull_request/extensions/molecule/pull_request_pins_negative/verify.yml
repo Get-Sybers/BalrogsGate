@@ -1,0 +1,16 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Require a clean error that names the fault
+      ansible.builtin.assert:
+        that: >-
+          '1 of 1 pins behind the latest release: TOOL_VERSION 1.0.0 -> 1.2.0 of 2025-02-01'
+          in lookup('ansible.builtin.file', pull_request_source ~ '/../refused.json')
+        fail_msg: "The role has to refuse it by name, and said {{ lookup('ansible.builtin.file', pull_request_source ~ '/../refused.json') }}."
+
+    - name: Require that nothing was written
+      ansible.builtin.assert:
+        that: (lookup('ansible.builtin.file', pull_request_source ~ '/tools.yml') | ansible.builtin.from_yaml)['env']['TOOL_VERSION'] == '1.0.0'
+        fail_msg: The role has raised a pin that it was not told to raise.

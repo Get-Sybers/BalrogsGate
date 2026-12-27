@@ -1,35 +1,39 @@
 ---
 argument_specs:
   main:
-    short_description: Build a local candidate inventory after validating CI metadata.
+    short_description: Hold a checkout against the event of GitHub, and add it to the inventory.
     options:
       pull_request_context_source:
         type: path
-        description: Absolute path to the candidate Git checkout, defaulting to CI_SOURCE.
+        required: true
+        description: Absolute path of the checkout.
       pull_request_context_event:
         type: str
-        description: GitHub event name, defaulting to GITHUB_EVENT_NAME.
+        required: true
+        description: The name of the event.
       pull_request_context_ref:
         type: str
-        description: GitHub event ref, defaulting to GITHUB_REF.
+        required: true
+        description: The full ref of the event.
       pull_request_context_sha:
         type: str
-        description: GitHub event commit ID, defaulting to GITHUB_SHA.
+        required: true
+        description: The full commit of the event.
       pull_request_context_pr_number:
         type: str
-        description: Pull request number, defaulting to CI_PR_NUMBER.
+        description: The number of the pull request.
       pull_request_context_pr_base:
         type: str
-        description: Pull request base commit ID, defaulting to CI_PR_BASE.
+        description: The full commit of its base.
       pull_request_context_pr_head:
         type: str
-        description: Pull request head commit ID, defaulting to CI_PR_HEAD.
+        description: The full commit of its head.
       pull_request_context_before:
         type: str
-        description: Push range start commit ID if available, defaulting to CI_BEFORE.
+        description: The full commit before a push.
       pull_request_context_vault_file:
         type: str
-        description: >-
-          Optional absolute path to an ansible-vault encrypted variables file, defaulting
-          to CI_VAULT_FILE. A missing file is skipped; a plaintext file fails. Its keys are
-          exposed only as the no_log host variable pull_request_secrets.
+        description: Absolute path of a file of variables that ansible-vault has encrypted. It is passed on as pull_request_secrets alone.
+      pull_request_context_group:
+        type: str
+        description: The group of the inventory that the candidate is added to.

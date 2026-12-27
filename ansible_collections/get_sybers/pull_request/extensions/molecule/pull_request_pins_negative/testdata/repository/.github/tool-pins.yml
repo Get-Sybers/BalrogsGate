@@ -1,0 +1,8 @@
+---
+files:
+  - tools.yml
+pins:
+  - version: TOOL_VERSION
+    checksum: TOOL_SHA256
+    github: example/tool
+    asset: tool-{version}.tar.gz

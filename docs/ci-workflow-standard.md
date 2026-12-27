@@ -121,6 +121,10 @@ stage has one of its own. The play has two steps:
 | `pre_commit_ansible` | `galaxy.yml` | `ansible.cfg` and a `test-requirements.txt` or `requirements.txt`, beside it or at the root; `requirements.yml` beside it; ansible-lint's version among the hooks | ansible-lint, build, and where their files are there the pins, the changelog and sanity |
 | `pre_commit_container` | `Dockerfile` and `Containerfile`, also with a name before or behind | Nothing | hadolint, the version of a changed image |
 
+- **The roles follow the Ansible standards**, in every collection. `tests/ansible-standards.rb`
+  holds each role, play and scenario to them where ansible-lint cannot. Three things differ:
+  nothing comes from Ansible Galaxy, a scenario does not run its role twice, because nothing here
+  deploys, and the scenarios stand in `extensions/molecule/`, as a collection keeps them.
 - **Nothing runs with more rights than it needs.** Hooks, packages, toolchains and
   linters are code that the repository chooses, so they run as an account of their own,
   `balrogsgate-lint`. It cannot become root, reads neither the checkout nor the
@@ -138,10 +142,11 @@ stage has one of its own. The play has two steps:
   one said, the failed ones last.
 - **A new language is a role and a row.** The role is named `pre_commit_<language>`,
   and the row stands in the table of `pre_commit_find`. No workflow and no other role changes.
-- **Each check has one home.** A role runs a linter as a row of its table, and a test
-  holds the row to the flags of the step in the workflows above. The four checks that
-  are programs of their own are copies, and `.github/scripts/gates.rb` writes them and
-  every pinned version.
+- **No role starts a shell.** A role runs a linter as a row of its table, and a test
+  holds the row to the flags of the step in the workflows above. Four checks need no
+  linter: the comment budget, the documents, the version of an image and the structure of a
+  Go module. Their roles work them out with tasks and templates. The older workflows make the
+  same four in Bash, and both are held to the same faults.
 - **What lies below** `testdata/`, `vendor/`, `third_party/` or `node_modules/` is not
   the repository's own and is not looked at.
 
@@ -438,7 +443,7 @@ code, moving design notes into `docs/`, or splitting the file.
 - The tools that a runner installs are pinned in BalrogsGate's workflows by
   version and checksum. `.github/tool-pins.yml` lists where their releases are,
   and `tools.yml` fails every week that one is behind. The role
-  `get_sybers.pull_request.tool_pins` does both the comparison and, in a clone,
+  `get_sybers.pull_request.compare_pins` does both the comparison and, in a clone,
   the raise. Dependabot raises the actions.
 - A deprecation warning is not hidden: it says what will stop working. What BalrogsGate
   installs warns of none, and `tests/deprecations.rb` holds it to that. Where no release
