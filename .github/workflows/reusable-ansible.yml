@@ -14,8 +14,7 @@
 # not checked is written in the caller.
 #
 # With `stage: lint` the jobs `collection` and `sanity` run and nothing after
-# them: reusable-gate.yml puts the linting of every language before the first
-# test of any.
+# them, as reusable-lint-ansible.yml calls this.
 name: Reusable | Ansible
 
 on:

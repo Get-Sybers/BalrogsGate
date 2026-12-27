@@ -12,8 +12,8 @@
 # .pre-commit-config.yaml; the two configuration files sit under .github/ or at
 # the root (.github/ wins).
 #
-# With `stage: lint` the job `lint` runs and nothing after it: reusable-gate.yml
-# puts the linting of every language before the first test of any.
+# With `stage: lint` the job `lint` runs and nothing after it, as
+# reusable-lint-go.yml calls this.
 #
 # This file takes no permission away at the top: `fuzz-issues` holds what the
 # caller grants, `issues: write` or nothing. Every other job names its own.
@@ -23,9 +23,7 @@ on:
   workflow_call:
     inputs:
       stage:
-        description: >-
-          `lint` runs the linting alone, without gofmt, which the staged gate has
-          run before it; `all`, the default, runs the whole gate
+        description: "`lint` runs the linting alone; `all`, the default, runs the whole gate"
         type: string
         default: all
       platforms:
@@ -300,7 +298,6 @@ jobs:
           [[ -z "$untested" ]] || backlog "packages without tests: $untested"
           exit "$status"
       - name: gofmt
-        if: inputs.stage != 'lint'
         run: |
           unformatted="$(git ls-files -z -- '*.go' ':(exclude,glob)**/testdata/**' ':(exclude,glob)**/vendor/**' | xargs -0 -r gofmt -l)"
           if [[ -n "$unformatted" ]]; then

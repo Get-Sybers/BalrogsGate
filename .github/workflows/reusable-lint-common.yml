@@ -1,0 +1,230 @@
+---
+# Written by .github/scripts/gates.rb; do not edit.
+# The lint that every repository has, whatever its languages: every hook that the screen has not run, Markdown,
+# links, spelling and the comment budget. The checks are those of reusable-lint.yml and reusable-docs.yml, in one
+# job, because most of so short a job is its setup. All of them report. The hooks ansible-lint and golangci-lint
+# belong to the gates of their languages, which run them over what they find.
+name: Reusable | Lint
+
+on:
+  workflow_call:
+    inputs:
+      skip-hooks:
+        description: Comma-separated prek hook ids to skip (for hooks a later tier runs; reusable-docs.yml runs markdownlint-cli2)
+        type: string
+        default: no-commit-to-branch,markdownlint-cli2
+      comment-budget:
+        description: Most comment lines a file may hold, as a percentage of its comment and code lines; 0 turns the check off
+        type: number
+        default: 40
+      comment-budget-total:
+        description: Most comment lines the repository may hold, as a percentage of its comment and code lines
+        type: number
+        default: 25
+      comment-budget-min-lines:
+        description: Comment and code lines a file needs before its own share is judged (it always counts towards the total)
+        type: number
+        default: 50
+      markdown:
+        description: Lint Markdown with the markdownlint-cli2 hook pinned in .pre-commit-config.yaml
+        type: boolean
+        default: true
+      links:
+        description: Check repository-internal links and anchors offline with lychee
+        type: boolean
+        default: true
+      spelling:
+        description: Spell-check documentation with typos (reads _typos.toml, .typos.toml or typos.toml)
+        type: boolean
+        default: true
+
+permissions: {}
+
+env:
+  PREK_VERSION: "0.6.1"
+  SCC_VERSION: "4.1.0"
+  SCC_SHA256: "c7328436d3027f4357d3d7853f7dc3ac2bbcb4ca08f1adad91a27c593884079b"
+  LYCHEE_VERSION: "0.24.2"
+  LYCHEE_SHA256: "1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a"
+  TYPOS_VERSION: "1.53.0"
+  TYPOS_SHA256: "e9f7ad767336661a22b4977e929bdb8fef3d3d1ddb630e0cace651058e762681"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  gate:
+    name: Lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Which hooks run here
+        if: ${{ !cancelled() }}
+        id: hooks
+        env:
+          EARLY: >-
+            actionlint check-added-large-files check-case-conflict check-dependabot
+            check-github-workflows check-illegal-windows-names check-merge-conflict check-symlinks
+            destroyed-symlinks detect-private-key forbid-submodules pinact
+            zizmor
+          LEFT_OUT: ${{ inputs.skip-hooks }}
+        run: |
+          set -euo pipefail
+          config=.pre-commit-config.yaml
+          [[ -f .github/.pre-commit-config.yaml ]] && config=.github/.pre-commit-config.yaml
+          hooks="$(yq -r '.repos[].hooks[].id' "$config" | sort -u)"
+          # The gitleaks hook reads staged files, and here none is: the screen searches the whole history.
+          skip="gitleaks,$LEFT_OUT"
+          while IFS= read -r hook; do
+            case " $EARLY ansible-lint golangci-lint golangci-lint-full golangci-lint-fmt golangci-lint-config-verify " in
+              *" $hook "*) skip+=",$hook" ;;
+              *) ;;
+            esac
+          done <<< "$hooks"
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+      - name: Cache hook environments
+        if: ${{ !cancelled() }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/prek
+          key: prek-common-${{ runner.os }}-${{ hashFiles('.github/.pre-commit-config.yaml', '.pre-commit-config.yaml') }}
+          restore-keys: |
+            prek-common-${{ runner.os }}-
+      - name: Install prek
+        if: ${{ !cancelled() }}
+        run: |
+          cat > "$RUNNER_TEMP/prek-requirements.txt" <<EOF
+          prek==$PREK_VERSION \
+            --hash=sha256:489bed0066de395236e1282575572c192807e94753518f0c71adb286792eccf7 \
+            --hash=sha256:4b5b1704fb84e0ad9a0956dd684b91339ed0961f363fe2174868e2e3e35ea80a \
+            --hash=sha256:e03b84d5cff7dfe41a407fe6cdd5be35babc0198e8acc33864a1cc79d4021ff1 \
+            --hash=sha256:b1157f942ed1c4c9625524782797c6b2237746c0bd065b5d29c3cccd26386d7d \
+            --hash=sha256:616db4fe4ba0f2d9e84a8993dde35ea772210e878bf037ee4c7bc4fc447d32bd \
+            --hash=sha256:5d2d51a07ad520594d72c7d18fb1e9fc1edc231a419e6b7935689dbedda42ac6 \
+            --hash=sha256:541135c56c7a8ecae029ac9c77dd8b7f5a547edbe312fc2a68392e05e5fa9086 \
+            --hash=sha256:f181c1edc781684d8cb9a3ca68ff1dcec0792fc17eeefb0aa75d18f8d99ac8ae \
+            --hash=sha256:cd114886ab9324a6b11bf3b8e30404936672aee0667b98cde5b4c6a2bbff9955 \
+            --hash=sha256:0eb3d99b768358cd6deb23103817ba7d5131cea1d81ec3e1c2ff7300014cd681
+          EOF
+          python3 -m pip install --user --require-hashes \
+            -r "$RUNNER_TEMP/prek-requirements.txt"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Every other hook over every file
+        if: ${{ !cancelled() }}
+        env:
+          SKIP: ${{ steps.hooks.outputs.skip }}
+        run: |
+          config=.pre-commit-config.yaml
+          [[ -f .github/.pre-commit-config.yaml ]] && config=.github/.pre-commit-config.yaml
+          prek run --config "$config" --all-files --show-diff-on-failure
+      - name: Require the markdownlint-cli2 hook in .pre-commit-config.yaml
+        if: ${{ !cancelled() && inputs.markdown }}
+        run: |
+          config=.pre-commit-config.yaml
+          [[ -f .github/.pre-commit-config.yaml ]] && config=.github/.pre-commit-config.yaml
+          echo "PRE_COMMIT_CONFIG=$config" >> "$GITHUB_ENV"
+          rev="$(yq -r '.repos[] | select(.repo == "https://github.com/DavidAnson/markdownlint-cli2") | .rev' "$config")"
+          if [[ ! "$rev" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::.pre-commit-config.yaml must pin markdownlint-cli2 to a vX.Y.Z rev (got '$rev')"
+            exit 1
+          fi
+      - name: Markdown style
+        if: ${{ !cancelled() && inputs.markdown }}
+        run: prek run --config "$PRE_COMMIT_CONFIG" --all-files --show-diff-on-failure markdownlint-cli2
+      - name: Install lychee (checksum pinned)
+        if: ${{ !cancelled() && inputs.links }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          tarball="lychee-x86_64-unknown-linux-gnu.tar.gz"
+          curl -fsSLO --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/lycheeverse/lychee/releases/download/lychee-v$LYCHEE_VERSION/$tarball"
+          echo "$LYCHEE_SHA256  $tarball" | sha256sum -c -
+          tar xzf "$tarball" "${tarball%.tar.gz}/lychee"
+          sudo install "${tarball%.tar.gz}/lychee" /usr/local/bin/lychee
+      - name: Relative links and anchors
+        if: ${{ !cancelled() && inputs.links }}
+        run: |
+          config=()
+          [[ -f .github/lychee.toml ]] && config=(--config .github/lychee.toml)
+          lychee --offline --include-fragments --no-progress "${config[@]}" .
+      - name: Install typos (checksum pinned)
+        if: ${{ !cancelled() && inputs.spelling }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          tarball="typos-v$TYPOS_VERSION-x86_64-unknown-linux-musl.tar.gz"
+          curl -fsSLO --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/crate-ci/typos/releases/download/v$TYPOS_VERSION/$tarball"
+          echo "$TYPOS_SHA256  $tarball" | sha256sum -c -
+          tar xzf "$tarball" ./typos
+          sudo install typos /usr/local/bin/typos
+      - name: Spelling in documentation
+        if: ${{ !cancelled() && inputs.spelling }}
+        # typos finds _typos.toml, .typos.toml or typos.toml at the root itself;
+        # --force-exclude applies the caller's [files] extend-exclude to these paths.
+        run: |
+          config=()
+          for file in .github/_typos.toml .github/.typos.toml .github/typos.toml; do
+            if [[ -f "$file" ]]; then config=(--config "$file"); break; fi
+          done
+          git ls-files -z -- '*.md' '*.markdown' '*.rst' '*.adoc' \
+            | xargs -0 -r typos --format brief --force-exclude "${config[@]}" --
+      - name: Install scc (checksum pinned)
+        if: ${{ !cancelled() && (inputs.comment-budget > 0) }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          tarball="scc_Linux_x86_64.tar.gz"
+          curl -fsSLO --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/boyter/scc/releases/download/v$SCC_VERSION/$tarball"
+          echo "$SCC_SHA256  $tarball" | sha256sum -c -
+          tar xzf "$tarball" scc
+          sudo install scc /usr/local/bin/scc
+      - name: Count comment and code lines
+        if: ${{ !cancelled() && (inputs.comment-budget > 0) }}
+        # scc honours .gitignore, .ignore and .sccignore; --no-min-gen skips
+        # generated ("do not edit") and minified files.
+        run: scc --by-file --format json --no-cocomo --no-min-gen . > "$RUNNER_TEMP/scc.json"
+      - name: Hold every file and the repository to the budget
+        if: ${{ !cancelled() && (inputs.comment-budget > 0) }}
+        env:
+          FILE_BUDGET: ${{ inputs.comment-budget }}
+          TOTAL_BUDGET: ${{ inputs.comment-budget-total }}
+          MIN_LINES: ${{ inputs.comment-budget-min-lines }}
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/comment-budget.json"
+          # Prose and data formats have no comments to budget; counting them would dilute the total.
+          jq --argjson file_max "$FILE_BUDGET" --argjson min_lines "$MIN_LINES" '
+            def share: if .code + .comment == 0 then 0 else (1000 * .comment / (.code + .comment) | floor) / 10 end;
+            def over($max): 100 * .comment > $max * (.code + .comment);
+            [.[] | .Name as $language
+             | select($language | IN("Markdown", "AsciiDoc", "ReStructuredText", "Org", "Textile", "TeX",
+                                     "Plain Text", "License", "CSV", "JSON", "JSONL", "SVG") | not)
+             | .Files[] | {path: .Location, language: $language, code: .Code, comment: .Comment}
+             | . + {share: share}] as $files
+            | {files: ($files | length),
+               code: ($files | map(.code) | add // 0),
+               comment: ($files | map(.comment) | add // 0),
+               over: ($files | map(select(.code + .comment >= $min_lines and over($file_max))) | sort_by(-.share, .path))}
+            | . + {share: share}' "$RUNNER_TEMP/scc.json" > "$report"
+          # File names come from the change under test: escape them before they reach a workflow command.
+          jq -r --argjson file_max "$FILE_BUDGET" '
+            def property: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A") | gsub(":"; "%3A") | gsub(","; "%2C");
+            def data: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
+            .over[] | "::error file=\(.path | property)::\(.path | data) is \(.share)% comments (\(.comment) comment and \(.code) code lines); the budget is \($file_max)%"
+          ' "$report"
+          over="$(jq '.over | length' "$report")"
+          printf 'Comment budget: %s%% of %s files is comments (budget %s%%); %s file(s) over %s%%\n' \
+            "$(jq -r .share "$report")" "$(jq -r .files "$report")" "$TOTAL_BUDGET" "$over" "$FILE_BUDGET" \
+            | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          status=0
+          (( over == 0 )) || status=1
+          if jq -e --argjson total_max "$TOTAL_BUDGET" '100 * .comment > $total_max * (.code + .comment)' "$report" > /dev/null; then
+            echo "::error::the repository is $(jq -r .share "$report")% comments; the budget is ${TOTAL_BUDGET}%"
+            status=1
+          fi
+          exit "$status"

@@ -1,0 +1,99 @@
+---
+# CI in gates. Each job calls one workflow, and that workflow is the gate for the
+# next: a job starts only when every job it needs has passed, so nothing
+# expensive runs on a change that something cheap refuses.
+#
+#   screen ─> lint ─┬─> lint-go ────────┬─> all_green
+#                   ├─> lint-ansible ───┤
+#                   └─> lint-container ─┘
+#
+# The order stands here and nowhere else. Every gate stands for itself: it finds
+# the files it is for, such as go.mod or galaxy.yml, and passes where there are
+# none. So this file is the same in every repository, a gate that is not wanted
+# is a job that is taken out, and one of the repository's own is a job that is
+# put in, with its name under `needs` of what has to wait for it.
+#
+# It holds the linting. The gates of the tests are to follow: until they do, a
+# repository with tests keeps the ci-*.yml of its stack.
+# Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - edited
+  push:
+    branches:
+      - main
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: none
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  screen:
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-screen.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      contents: read
+
+  lint:
+    needs:
+      - screen
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-lint-common.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      contents: read
+
+  lint-go:
+    needs:
+      - lint
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-lint-go.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      contents: read
+
+  lint-ansible:
+    needs:
+      - lint
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-lint-ansible.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      contents: read
+
+  lint-container:
+    needs:
+      - lint
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-lint-container.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      contents: read
+
+  # The one status check that the ruleset requires. It waits for every job above.
+  all_green:
+    name: all_green
+    if: ${{ always() }}
+    needs:
+      - screen
+      - lint
+      - lint-go
+      - lint-ansible
+      - lint-container
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: none
+    timeout-minutes: 2
+    steps:
+      - name: Every gate passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do
+            if [[ "$result" != success ]]; then exit 1; fi
+          done

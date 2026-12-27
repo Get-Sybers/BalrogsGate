@@ -36,7 +36,7 @@ end
 
 raise "unit: must wait for collection and sanity" unless jobs.fetch("unit").fetch("needs").sort == %w[collection sanity]
 raise "integration: must wait for collection and unit" unless jobs.fetch("integration").fetch("needs").sort == %w[collection unit]
-# The stage `lint` ends before the tests. tests/stages.rb holds what runs in it.
+# The stage `lint` ends before the tests. tests/gates.rb holds what runs in it.
 TESTS = " && inputs.stage != 'lint'"
 # Integration is skipped only when the caller switched it off: an empty matrix fails in `collection`.
 raise "integration: only the caller's input may skip it" unless jobs.dig("integration", "if") == "inputs.integration#{TESTS}"

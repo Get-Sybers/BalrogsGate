@@ -27,6 +27,6 @@ module Tiers
 
   # `--print` shows the file, and without it the file is written.
   def write(name, text)
-    if ARGV == ["--print"] then puts text else File.write(path(name), text) end
+    if ARGV == ["--print"] then print text else File.write(path(name), text) end
   end
 end

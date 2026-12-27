@@ -3,8 +3,8 @@
 # changes, docs -> lint -> every gate that can be run on something here -> verdict
 # -> all_green. Documentation runs only the docs tier; any workflow change runs
 # everything. `lint-tier` runs the lint tier on this repository and `checks` both
-# tiers in one job, `gate` runs the staged gate on this repository and `one-job`
-# its first two stages as a private repository has them, `test` runs the tests
+# tiers in one job, `screen`, `lint-common`, `lint-go`, `lint-ansible` and
+# `lint-container` are the gates of templates/ci.yml in their order, `test` runs the tests
 # through the conform gate, `ansible` the Ansible gate on the stand-in collection
 # under tests/collections/, `go`, `version` and `release-go` the Go gate and the
 # two release workflows on the stand-in module under tests/gomodule/, `image` and
@@ -133,23 +133,9 @@ jobs:
     with:
       structure: false
 
-  # The staged gate. It finds the stand-in module and both collections by itself.
-  gate:
-    needs:
-      - changes
-      - lint
-      - docs
-    if: needs.changes.outputs.run != 'false'
-    uses: ./.github/workflows/reusable-gate.yml
-    permissions:
-      contents: read
-    with:
-      structure: false
-      version-arg: IMAGE_VERSION
-      go-tags: slow
-
-  # Its first two stages in one job, as it calls them for a private repository.
-  one-job:
+  # The gates of templates/ci.yml, each the gate for the next. The ones of the
+  # languages find the stand-ins and the collection of the controller themselves.
+  screen:
     needs:
       - changes
       - lint
@@ -159,8 +145,46 @@ jobs:
     permissions:
       contents: read
     with:
-      stage: both
       structure: false
+
+  lint-common:
+    needs:
+      - changes
+      - screen
+    if: needs.changes.outputs.run != 'false'
+    uses: ./.github/workflows/reusable-lint-common.yml
+    permissions:
+      contents: read
+
+  lint-go:
+    needs:
+      - changes
+      - lint-common
+    if: needs.changes.outputs.run != 'false'
+    uses: ./.github/workflows/reusable-lint-go.yml
+    permissions:
+      contents: read
+    with:
+      tags: slow
+
+  lint-ansible:
+    needs:
+      - changes
+      - lint-common
+    if: needs.changes.outputs.run != 'false'
+    uses: ./.github/workflows/reusable-lint-ansible.yml
+    permissions:
+      contents: read
+
+  lint-container:
+    needs:
+      - changes
+      - lint-common
+    if: needs.changes.outputs.run != 'false'
+    uses: ./.github/workflows/reusable-lint-container.yml
+    permissions:
+      contents: read
+    with:
       version-arg: IMAGE_VERSION
 
   # The tests, run through the conform gate with every input it takes.
@@ -321,8 +345,11 @@ jobs:
       - lint
       - lint-tier
       - checks
-      - gate
-      - one-job
+      - screen
+      - lint-common
+      - lint-go
+      - lint-ansible
+      - lint-container
       - test
       - ansible
       - go
@@ -338,7 +365,7 @@ jobs:
     with:
       results: ${{ toJSON(needs) }}
       # Only a plan that said `false` lets the planned jobs off.
-      not-needed: ${{ needs.changes.outputs.run == 'false' && 'lint lint-tier checks gate one-job test ansible go version release-go image image-version shell links' || '' }}
+      not-needed: ${{ needs.changes.outputs.run == 'false' && 'lint lint-tier checks screen lint-common lint-go lint-ansible lint-container test ansible go version release-go image image-version shell links' || '' }}
 
   all_green:
     name: all_green

@@ -15,8 +15,11 @@ template is named after the workflow file it becomes.
 | Tier | Reusable workflow | Jobs, in order | Caller template |
 | --- | --- | --- | --- |
 | Plan | `reusable-changes.yml` | Plan whether the technology gate is needed | All `ci-*.yml` |
-| Staged | `reusable-gate.yml` | Screen -> lint -> the linting of each language that is here -> verdict; [in the making](#the-staged-gate), its tests are to come | None yet |
-| Staged | `reusable-screen.yml` | The first two stages of the staged gate: which languages are here, the policy of the repository, secrets and workflows, then every lint that needs no toolchain of a language | `reusable-gate.yml` calls it |
+| Gate 1 | `reusable-screen.yml` | What refuses a change by itself: the policy of the repository, secrets, workflows. [One gate opens the next](#one-gate-opens-the-next) | `ci.yml` |
+| Gate 2 | `reusable-lint-common.yml` | The lint that every repository has: every other hook, Markdown, links, spelling, comment budget | `ci.yml` |
+| Gate 3 | `reusable-lint-go.yml` | Find the modules -> structure, gofmt, `go vet`, `go mod tidy`, golangci-lint | `ci.yml` |
+| Gate 3 | `reusable-lint-ansible.yml` | Find the collections -> ansible-lint, pins, changelog, build -> sanity, for each | `ci.yml` |
+| Gate 3 | `reusable-lint-container.yml` | Find the Dockerfiles -> hadolint, the version of a changed image | `ci.yml` |
 | 1 Lint | `reusable-lint.yml` | Structure, hooks (prek) and that [the common ones](#the-hooks-that-every-repository-runs) are there, [Ansible from GitHub alone](#ansible-comes-from-github), secrets (gitleaks history), comment budget (scc), PR title; run in parallel | All `ci-*.yml` |
 | 1 Lint | `reusable-latest-release.yml` | Every pin of BalrogsGate names its latest release, and Dependabot looks for the next one | The lint tier calls it. A job in the CI of a repository [without that tier](caller-implementation.md#a-repository-with-a-ci-of-its-own) |
 | 1 Lint | `reusable-openssf.yml` | A security policy by which a vulnerability can be reported, private reports switched on, the OpenSSF scan in place | The lint tier calls it. A job in the CI of a repository [without that tier](caller-implementation.md#a-repository-with-a-ci-of-its-own) |
@@ -80,67 +83,52 @@ docs ────┘
 - Releases repeat the order: lint, test and build, then promotion through
   `staging` and `production`.
 
-## The staged gate
+## One gate opens the next
 
-In the hierarchy above every gate starts at once, with its own linting and tests
-inside, so the tests of one language run on although the linting of another has
-failed. `reusable-gate.yml` puts every check in one order instead, cheapest first:
+In the hierarchy above every technology gate starts at once, with its own linting
+and tests inside, so the tests of one language run on although the linting of
+another has failed. `templates/ci.yml` calls smaller workflows, one after the
+other, and each is the gate for the next:
 
 ```text
-screen ─> lint ─┬─> lint-go ──────┬─> verdict
-                └─> lint-ansible ─┘
+screen ─> lint ─┬─> lint-go ────────┬─> all_green
+                ├─> lint-ansible ───┤
+                └─> lint-container ─┘
 ```
 
-| Stage | Holds |
-| --- | --- |
-| 1 `screen` | Which languages are here, required files and hooks, the pull request's title, BalrogsGate's latest release, the OpenSSF practices, secrets in the whole history, and the hooks for workflows, private keys, merge conflicts, large files, symlinks and file names |
-| 2 `lint` | Every other hook, Markdown, links, spelling, gofmt, hadolint, the version of a changed image, the comment budget |
-| 3 `lint-go`, `lint-ansible` | The module's structure, `go vet`, `go mod tidy`, golangci-lint; ansible-lint, pins, changelog, build, sanity |
+- **A gate is a workflow.** The next job starts only when every gate that it
+  `needs` has passed. Gates beside each other all report.
+- **The order stands in the caller** and nowhere else. No gate knows of another. A
+  new language is a new workflow and a new job, and changes none of the others. A
+  gate that is not wanted is a job that is taken out, and a repository puts in one
+  of its own by naming it under `needs` of what has to wait for it.
+- **A gate finds what it is for** by the files a language is managed with. No
+  caller names a language, and there is no plan: what is here is checked on every
+  run, whatever changed. Where nothing is here the gate says so and passes, so
+  `ci.yml` is the same in every repository.
+- **A gate of short checks is one job.** Most of such a job is its setup, so a job
+  to a linter would cost more than it saves. All checks of it report.
+- **Each check has one home.** `.github/scripts/gates.rb` writes the first two gates
+  and the one of containers from the tiers above, word for word, and a test holds
+  them to those. The gates of Go and Ansible run the first jobs of `reusable-go.yml`
+  and `reusable-ansible.yml` with `stage: lint`.
 
-- **A stage starts only when the one before it has passed.** The jobs of one stage
-  run side by side, and all checks of a stage report, whichever failed first.
-- **It finds the languages by their own files**, and no caller names them. There is
-  no plan: a language that is here is checked on every run, whatever changed.
-- **A stage of short checks is one job.** Most of such a job is its setup, so a
-  job to a linter would cost more than it saves. A private repository runs the
-  first two stages in one job, because GitHub bills each as a full minute.
-- **Each check has one home.** `.github/scripts/stages.rb` writes
-  `reusable-screen.yml` from the lint and docs tiers and the gates, word for word,
-  and a test holds it to them. The two gates run their linting alone with
-  `stage: lint`. ansible-lint and golangci-lint run in stage 3 and no more as
-  hooks, and the gitleaks hook, which reads staged files alone, leaves the search
-  to the history scan.
-
-### How a language is found
-
-A repository says which languages it holds by the files it manages them with. The
-first stage searches for those before anything else and runs the gate of each
-language it finds. One that is only half there fails, and every file that is
-missing is named.
-
-| Language | Found by | Has to be there as well |
+| Gate | Finds | Has to be there as well |
 | --- | --- | --- |
-| Go | `go.mod` or `go.sum`, in any folder | The other of the two, unless the module requires nothing; `.golangci.yml` in the module's folder, in one above it or under `.github/`; golangci-lint's version among the hooks |
-| Ansible | `galaxy.yml` or `ansible.cfg`, in any folder | The other of the two, with `ansible.cfg` at the root or beside `galaxy.yml`; `requirements.yml` beside it; `test-requirements.txt` or `requirements.txt` beside it or at the root; ansible-lint's version among the hooks |
+| `lint-go` | `go.mod` or `go.sum`, in any folder | The other of the two, unless the module requires nothing; `.golangci.yml` in the module's folder, in one above it or under `.github/`; golangci-lint's version among the hooks |
+| `lint-ansible` | `galaxy.yml` or `ansible.cfg`, in any folder | The other of the two, with `ansible.cfg` at the root or beside `galaxy.yml`; `requirements.yml` beside it; `test-requirements.txt` or `requirements.txt` beside it or at the root; ansible-lint's version among the hooks |
+| `lint-container` | `Dockerfile` and `Containerfile`, also with a name before or behind | Nothing |
 
-- **Each collection is linted by itself**, with what it has: the sanity tests where
-  there is a `tox-ansible.ini`, the changelog where there is a
-  `changelogs/config.yaml`, the pins where there is a `scripts/check_pins.py`. The
-  summary of the run says which of them are not there.
-- **What lies below `testdata/`, `vendor/`, `third_party/` or `node_modules/`** is
-  not the repository's own and finds nothing.
-- **An input is what no file says**, such as Go's build tags.
+A language that is only half there fails in the first job of its gate, and every
+file that is missing is named. Each collection is linted by itself, with what it
+has: sanity where there is a `tox-ansible.ini`, the changelog where there is a
+`changelogs/config.yaml`, the pins where there is a `scripts/check_pins.py`. What
+lies below `testdata/`, `vendor/`, `third_party/` or `node_modules/` is not the
+repository's own and is not looked at.
 
-```yaml
-  gate:
-    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-gate.yml@vX.Y.Z
-    permissions:
-      contents: read
-```
-
-**It holds the linting and not yet the tests**, which come behind stage 3 next
-([issue 68](https://github.com/Get-Sybers/BalrogsGate/issues/68)). Until then the
-templates stay as they are, and a caller that adds it beside its gates lints twice.
+**These gates hold the linting and not yet the tests**, which get gates of their own
+behind them ([issue 68](https://github.com/Get-Sybers/BalrogsGate/issues/68)). Until
+then a repository with tests keeps the `ci-*.yml` of its stack.
 
 ## Running only when needed
 
@@ -482,7 +470,7 @@ the pull request that makes it:
 
 | Job | Runs | On |
 | --- | --- | --- |
-| `gate`, `one-job` | the staged gate; its first two stages as a private repository has them | the whole repository with its stand-ins |
+| `screen`, `lint-common`, `lint-go`, `lint-ansible`, `lint-container` | the gates of `templates/ci.yml`, in their order | the whole repository with its stand-ins |
 | `test` | the conform gate, `make test` | the tests |
 | `ansible` | the Ansible gate with every part of it | the stand-in collection under `tests/collections/`; ansible-lint covers the whole repository |
 | `go`, `version`, `release-go` | the Go gate; the version release and the GoReleaser release, both without publishing | the stand-in module under `tests/gomodule/` |

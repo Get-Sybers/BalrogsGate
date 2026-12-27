@@ -1,0 +1,150 @@
+---
+# Written by .github/scripts/gates.rb; do not edit.
+# The gate of container images before one is built. It finds every Dockerfile by its name and runs hadolint over
+# it, and a changed image has to raise its version. Without a Dockerfile there is nothing to do, and it passes.
+# The checks are those of reusable-container.yml and reusable-image-version.yml.
+name: Reusable | Container lint
+
+on:
+  workflow_call:
+    inputs:
+      version-arg:
+        description: >-
+          Build argument that holds an image's version in its Dockerfile, as in `ARG NAME=v1.2.3`. Set, a pull
+          request that changes such a Dockerfile has to raise it.
+        type: string
+        default: ""
+
+permissions: {}
+
+env:
+  HADOLINT_VERSION: "2.17.0"
+  HADOLINT_SHA256: "f6b18723466c74b16396a3d9a7018a7822592978a7246ddb6f4e2de1357706b3"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  gate:
+    name: Container lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # a change and its base
+      - name: Find the Dockerfiles
+        if: ${{ !cancelled() }}
+        id: dockerfiles
+        run: |
+          found="$(git ls-files -z | jq -Rsc '
+            split("\u0000") | map(select(length > 0) | select(
+              (split("/")[-1] | test("^(Dockerfile|Containerfile)(\\.|$)|\\.(Dockerfile|Containerfile)$"))
+              and (test("\\.(j2|dockerignore)$|(^|/)(testdata|vendor|third_party|node_modules)/") | not)))')"
+          echo "dockerfiles=$found" >> "$GITHUB_OUTPUT"
+          jq -r 'if . == [] then "There is no Dockerfile here, and nothing to lint." else "Dockerfiles: " + (map(tojson) | join(", ")) end' \
+            <<< "$found" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+      - name: Install hadolint (checksum pinned)
+        if: ${{ !cancelled() && (steps.dockerfiles.outputs.dockerfiles != '[]') }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o hadolint "https://github.com/hadolint/hadolint/releases/download/v$HADOLINT_VERSION/hadolint-linux-x86_64"
+          echo "$HADOLINT_SHA256  hadolint" | sha256sum -c -
+          sudo install hadolint /usr/local/bin/hadolint
+      - name: Lint the Dockerfile of every image
+        if: ${{ !cancelled() && (steps.dockerfiles.outputs.dockerfiles != '[]') }}
+        # At the root, hadolint finds .hadolint.yaml itself.
+        env:
+          DOCKERFILES: ${{ steps.dockerfiles.outputs.dockerfiles }}
+        run: |
+          set -euo pipefail
+          config=()
+          [[ -f .github/.hadolint.yaml ]] && config=(--config .github/.hadolint.yaml)
+          status=0
+          while IFS= read -r dockerfile; do
+            echo "== $dockerfile"
+            hadolint "${config[@]}" "$dockerfile" || status=1
+          done < <(jq -r '.[]' <<< "$DOCKERFILES")
+          exit "$status"
+      - name: Hold every Dockerfile to its version
+        if: ${{ !cancelled() && (inputs.version-arg != '') }}
+        env:
+          EVENT: ${{ github.event_name }}
+          VERSION_ARG: ${{ inputs.version-arg }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$VERSION_ARG" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+            echo "::error::version-arg has to be the name of a build argument"
+            exit 1
+          fi
+          # File names come from the change under test: escape them before they reach a workflow command.
+          property() {
+            local text=$1
+            text="${text//'%'/%25}"
+            text="${text//$'\r'/%0D}"
+            text="${text//$'\n'/%0A}"
+            text="${text//:/%3A}"
+            printf '%s' "${text//,/%2C}"
+          }
+          status=0
+          bad() {
+            echo "::error file=$(property "$1"),title=Image version::$2"
+            status=1
+          }
+          # The version a Dockerfile holds in a commit, or nothing. An empty
+          # default is nothing too: whoever builds that image hands its version
+          # in, as a test does with a stand-in.
+          version() {
+            local text value
+            text="$(git show "$1:$2" 2> /dev/null)" || return 0
+            value="$(sed -nE "/^ARG $VERSION_ARG=/{s///p;q}" <<< "$text")"
+            if [[ "$value" != '""' && "$value" != "''" ]]; then printf '%s' "$value"; fi
+          }
+          changed=()
+          if [[ "$EVENT" == pull_request ]]; then
+            # Through a file, so that a comparison that fails stops the check.
+            git diff --name-only --no-renames -z HEAD^1 HEAD > "$RUNNER_TEMP/changed"
+            mapfile -d '' -t changed < "$RUNNER_TEMP/changed"
+          fi
+          is_changed() {
+            local path
+            for path in "${changed[@]}"; do [[ "$path" == "$1" ]] && return 0; done
+            return 1
+          }
+          held=0
+          while IFS= read -r -d '' file; do
+            case "${file##*/}" in
+              Dockerfile | Dockerfile.* | *.Dockerfile | Containerfile | Containerfile.* | *.Containerfile) ;;
+              *) continue ;;
+            esac
+            new="$(version HEAD "$file")"
+            old=""
+            if is_changed "$file"; then old="$(version HEAD^1 "$file")"; fi
+            if [[ -z "$new" ]]; then
+              # A Dockerfile without the argument is no image with a version of its own.
+              if [[ -n "$old" ]]; then bad "$file" "This Dockerfile held its version as 'ARG $VERSION_ARG=$old' and no longer does."; fi
+              continue
+            fi
+            held=$((held + 1))
+            if [[ ! "$new" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              bad "$file" "$VERSION_ARG has to read vX.Y.Z."
+            elif [[ -z "$old" ]]; then
+              printf '%s: %s\n' "$file" "$new"
+            elif [[ "$new" == "$old" ]]; then
+              bad "$file" "This Dockerfile changed and $VERSION_ARG stayed $old. Raise it: a changed image is a new version."
+            elif [[ "$(printf '%s\n' "$old" "$new" | sort -V | tail -n 1)" != "$new" ]]; then
+              bad "$file" "$VERSION_ARG went backwards, from $old to $new."
+            else
+              printf '%s: raised from %s to %s\n' "$file" "$old" "$new"
+            fi
+          done < <(git ls-files -z)
+          if (( held == 0 )); then
+            echo "::error::No Dockerfile of this repository holds 'ARG $VERSION_ARG=vX.Y.Z', so there is nothing this check could hold to its version."
+            status=1
+          fi
+          exit "$status"

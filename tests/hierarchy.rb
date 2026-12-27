@@ -13,7 +13,7 @@ AFTER = %w[release].freeze
 def load(path) = YAML.safe_load_file(File.join(ROOT, path))
 def needs(job) = Array(job["needs"])
 def fail!(message) = raise(message)
-def waits_for?(jobs, job, tier) = needs(job).include?(tier) || needs(job).any? { |n| needs(jobs[n] || {}).include?(tier) }
+def waits_for?(jobs, job, tier) = needs(job).any? { |name| name == tier || waits_for?(jobs, jobs[name] || {}, tier) }
 
 # Callers: changes, lint and docs first, technology gate after lint and docs, then the verdict and all_green.
 callers = Dir[File.join(ROOT, "templates/ci-*.yml")].map { |p| p.delete_prefix("#{ROOT}/") }
@@ -83,7 +83,8 @@ end
 
 # Reusable workflows: within each, every job after the first waits for an earlier one.
 ORDER = {
-  "reusable-gate.yml" => { "lint" => "screen", "lint-go" => %w[screen lint], "lint-ansible" => %w[screen lint], "verdict" => %w[screen lint lint-go lint-ansible] },
+  "reusable-lint-go.yml" => { "lint" => "find" },
+  "reusable-lint-ansible.yml" => { "lint" => "find" },
   "reusable-go.yml" => { "lint" => "modules", "test" => %w[modules lint], "fuzz" => %w[modules lint], "fuzz-issues" => "fuzz", "vuln" => %w[modules lint] },
   "reusable-ansible.yml" => { "sanity" => "collection", "unit" => %w[collection sanity], "molecule" => %w[collection unit], "integration" => %w[collection unit] },
   "reusable-container.yml" => { "hadolint" => "images", "scan" => %w[images hadolint] },
