@@ -353,16 +353,12 @@ Dir.mktmpdir("report-") do |dir|
   fail!("the summary: #{File.read(File.join(dir, 'summary'))}") unless File.read(File.join(dir, "summary")).lines.drop(2).map(&:chomp) == ["| go/tools/x gofmt | failed |", "| common/. links | passed |"]
 end
 
-# A new language is a role and a row: every role of a language has its row, and all have what each role ships.
+# A new language is a role and a row: every role of a language has its row. tests/ansible-standards.rb holds what each role ships.
 rows = load("#{COLLECTION}/roles/pre_commit_find/vars/main.yml")["pre_commit_find_languages"].map { |row| row["role"] }
 there = Dir[File.join(ROOT, COLLECTION, "roles/pre_commit_*")].map { |dir| File.basename(dir) } - %w[pre_commit_find pre_commit_unit]
 fail!("roles without a row, or rows without a role: #{rows}, #{there}") unless rows.sort == there.sort
 Dir[File.join(ROLES, "pre_commit_*")].each do |role|
   name = File.basename(role)
-  %w[README.md defaults/main.yml meta/argument_specs.yml meta/main.yml tasks/main.yml].each { |file| fail!("#{name} has no #{file}") unless File.exist?(File.join(role, file)) }
-  %w[default negative].product(%w[molecule.yml prepare.yml converge.yml verify.yml cleanup.yml testdata]).each do |scenario, file|
-    fail!("#{name} has no scenario #{scenario} with a #{file}") unless File.exist?(File.join(ROOT, COLLECTION, "extensions/molecule/#{name}_#{scenario}", file))
-  end
   spec = load("#{COLLECTION}/roles/#{name}/meta/argument_specs.yml")["argument_specs"].values.flat_map { |entry| entry["options"].keys }.uniq
   defaults = File.read(File.join(role, "defaults/main.yml")).scan(/^(?:# )?(#{name}_\w+):/).flatten
   readme = File.read(File.join(role, "README.md"))

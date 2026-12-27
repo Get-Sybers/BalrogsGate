@@ -111,8 +111,12 @@ collections.each do |dir|
     %w[default negative].each do |kind|
       scenario = "#{dir}/extensions/molecule/#{own}_#{kind}"
       # A playbook that scenarios share is named in their settings.
-      named = File.file?("#{scenario}/molecule.yml") ? load("#{scenario}/molecule.yml").dig("provisioner", "playbooks") || {} : {}
-      %w[molecule prepare converge verify].each { |step| wrong(path, "10", "no #{own}_#{kind}/#{step}.yml") unless File.file?("#{scenario}/#{named.fetch(step, "#{step}.yml")}") }
+      settings = File.file?("#{scenario}/molecule.yml") ? load("#{scenario}/molecule.yml") : {}
+      named = settings.dig("provisioner", "playbooks") || {}
+      # With this step Molecule also forgets the last run. Without it a second one on the same machine skips its preparation.
+      steps = settings.dig("scenario", "test_sequence") || []
+      wrong(path, "10", "#{own}_#{kind} does not begin and end with destroy") unless steps.first == "destroy" && steps.last == "destroy"
+      %w[molecule prepare converge verify destroy].each { |step| wrong(path, "10", "no #{own}_#{kind}/#{step}.yml") unless File.file?("#{scenario}/#{named.fetch(step, "#{step}.yml")}") }
       wrong(path, "10", "#{own}_#{kind} has no fixture") if File.directory?(scenario) && Dir["#{scenario}/testdata/**/*"].empty?
       Dir["#{scenario}/*.yml"].each do |file|
         next if File.basename(file) == "molecule.yml"
