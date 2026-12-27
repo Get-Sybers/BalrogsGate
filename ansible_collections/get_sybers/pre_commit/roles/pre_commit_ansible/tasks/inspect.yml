@@ -11,11 +11,10 @@
            'requirements.txt'] | select('in', pre_commit_ansible_tracked) | list + ['']) | first }}
 
 # Two pins of ansible-core that differ cannot be installed: the collection's own counts.
-- name: inspect | Read whether it pins ansible-core
+- name: inspect | Read whether it pins ansible-core and cryptography
   ansible.builtin.set_fact:
-    __pre_commit_ansible_core_pinned: >-
-      {{ __pre_commit_ansible_toolchain | length > 0
-         and lookup('ansible.builtin.file', pre_commit_ansible_source ~ '/' ~ __pre_commit_ansible_toolchain) is search('(?im)^ansible-core\s*==') }}
+    __pre_commit_ansible_core_pinned: "{{ __pre_commit_ansible_pinned is search('(?im)^ansible-core\\s*==') }}"
+    __pre_commit_ansible_cryptography_pinned: "{{ __pre_commit_ansible_pinned is search('(?im)^cryptography([^a-z0-9._-]|$)') }}"
 
 - name: inspect | Name what requirements.yml asks for
   ansible.builtin.set_fact:

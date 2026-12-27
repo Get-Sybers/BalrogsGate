@@ -10,6 +10,14 @@
   become_user: "{{ pre_commit_unit_account }}"
   environment: "{{ pre_commit_ansible_surroundings }}"
 
+- name: install | Write what holds for every package, pinned or not
+  ansible.builtin.template:
+    src: constraints.txt.j2
+    dest: "{{ pre_commit_unit_given }}/constraints.txt"
+    owner: "{{ pre_commit_unit_owner }}"
+    group: "{{ pre_commit_unit_group }}"
+    mode: "0644"
+
 - name: install | Settle how pip installs, whatever the machine says
   ansible.builtin.template:
     src: pip.conf.j2

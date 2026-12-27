@@ -440,6 +440,13 @@ code, moving design notes into `docs/`, or splitting the file.
   and `tools.yml` fails every week that one is behind. The role
   `get_sybers.pull_request.tool_pins` does both the comparison and, in a clone,
   the raise. Dependabot raises the actions.
+- A deprecation warning is not hidden: it says what will stop working. What BalrogsGate
+  installs warns of none, and `tests/deprecations.rb` holds it to that. Where no release
+  leaves the old way out yet, the package that warns is held below the version that does,
+  with its reason, and the test fails once the reason is gone. One hold is in force:
+  `cryptography` below 51, because `ansible-core` still imports DSA keys. When DSA is removed,
+  Ansible's own SSH agent would switch itself off without a word. A caller that pins
+  `cryptography` itself keeps its version.
 - Linter versions come from the repository's `.pre-commit-config.yaml`; BalrogsGate
   pins only the runner-side tools. Callers keep that file and every other tool
   configuration in `.github/` or at the root (`.github/` wins); see

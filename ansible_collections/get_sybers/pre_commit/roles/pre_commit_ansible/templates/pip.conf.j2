@@ -4,3 +4,7 @@
 # come before those of the machine.
 [install]
 compile = true
+{% if not __pre_commit_ansible_cryptography_pinned %}
+# This holds in the environments that tox makes as well.
+constraint = {{ pre_commit_unit_given }}/constraints.txt
+{% endif %}

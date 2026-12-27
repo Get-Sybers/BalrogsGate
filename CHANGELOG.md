@@ -20,6 +20,9 @@ The versions up to v0.9.0 are described in their [releases](https://github.com/G
 
 - The search for secrets reads the history of the commit it runs on. It read every branch, so a key in one branch failed
   the runs of all the others.
+- Ansible no longer warns that DSA is deprecated. `ansible-core` still imports it, so the Ansible gate, the lint gate and
+  the release of a template install `cryptography` below 51, where the caller does not pin it. The release hid the warning
+  until now. **A manifest in `.github/ci-deployment/` takes `cryptography==50.0.2` from the template.**
 
 ### Removed
 

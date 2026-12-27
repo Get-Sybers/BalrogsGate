@@ -57,6 +57,11 @@ on:
 permissions:
   contents: none
 
+env:
+  # ansible-core imports DSA, which cryptography deprecates from this version on. No ansible-core leaves it out yet:
+  # ansible/ansible issue 88014. tests/deprecations.rb says when this can go.
+  CRYPTOGRAPHY_BELOW: "51"
+
 defaults:
   run:
     shell: bash
@@ -122,6 +127,12 @@ jobs:
           if [[ ! "$rev" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::.pre-commit-config.yaml must pin ansible-lint to a semantic version (got '$rev')"
             exit 1
+          fi
+          # What the caller pins itself stands. pip reads the variable in the environments of tox as well.
+          if ! grep -qiE '^cryptography([^A-Za-z0-9._-]|$)' "$REQUIREMENTS"; then
+            echo "cryptography<$CRYPTOGRAPHY_BELOW" > "$RUNNER_TEMP/constraints.txt"
+            export PIP_CONSTRAINT="$RUNNER_TEMP/constraints.txt"
+            echo "PIP_CONSTRAINT=$PIP_CONSTRAINT" >> "$GITHUB_ENV"
           fi
           python3 -m pip install -r "$REQUIREMENTS" ${CORE:+"ansible-core==$CORE"} "ansible-lint==${rev#v}"
       - name: Cache pinned collections
@@ -247,12 +258,19 @@ jobs:
         env:
           CORE: ${{ inputs.ansible-core }}
           REQUIREMENTS: ${{ inputs.requirements }}
-        run: python3 -m pip install -r "$REQUIREMENTS" ${CORE:+"ansible-core==$CORE"}
+        run: |
+          # What the caller pins itself stands. pip reads the variable in the environments of tox as well.
+          if ! grep -qiE '^cryptography([^A-Za-z0-9._-]|$)' "$REQUIREMENTS"; then
+            echo "cryptography<$CRYPTOGRAPHY_BELOW" > "$RUNNER_TEMP/constraints.txt"
+            export PIP_CONSTRAINT="$RUNNER_TEMP/constraints.txt"
+            echo "PIP_CONSTRAINT=$PIP_CONSTRAINT" >> "$GITHUB_ENV"
+          fi
+          python3 -m pip install -r "$REQUIREMENTS" ${CORE:+"ansible-core==$CORE"}
       - name: Cache tox-ansible environments
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ inputs.collection }}/.tox
-          key: sanity-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ matrix.env }}-${{ hashFiles(inputs.requirements, format('{0}/tox-ansible.ini', inputs.collection)) }}
+          key: sanity-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ matrix.env }}-${{ hashFiles(inputs.requirements, format('{0}/tox-ansible.ini', inputs.collection)) }}-${{ env.CRYPTOGRAPHY_BELOW }}
       - name: Install pinned collections
         env:
           # Only what is there counts as installed, and not a collection beside this one in the repository.
@@ -319,12 +337,19 @@ jobs:
         env:
           CORE: ${{ inputs.ansible-core }}
           REQUIREMENTS: ${{ inputs.requirements }}
-        run: python3 -m pip install -r "$REQUIREMENTS" ${CORE:+"ansible-core==$CORE"}
+        run: |
+          # What the caller pins itself stands. pip reads the variable in the environments of tox as well.
+          if ! grep -qiE '^cryptography([^A-Za-z0-9._-]|$)' "$REQUIREMENTS"; then
+            echo "cryptography<$CRYPTOGRAPHY_BELOW" > "$RUNNER_TEMP/constraints.txt"
+            export PIP_CONSTRAINT="$RUNNER_TEMP/constraints.txt"
+            echo "PIP_CONSTRAINT=$PIP_CONSTRAINT" >> "$GITHUB_ENV"
+          fi
+          python3 -m pip install -r "$REQUIREMENTS" ${CORE:+"ansible-core==$CORE"}
       - name: Cache tox-ansible environments
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ inputs.collection }}/.tox
-          key: unit-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ matrix.env }}-${{ hashFiles(inputs.requirements, format('{0}/tox-ansible.ini', inputs.collection)) }}
+          key: unit-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ matrix.env }}-${{ hashFiles(inputs.requirements, format('{0}/tox-ansible.ini', inputs.collection)) }}-${{ env.CRYPTOGRAPHY_BELOW }}
       - name: Install pinned collections
         env:
           # Only what is there counts as installed, and not a collection beside this one in the repository.
@@ -386,7 +411,14 @@ jobs:
         env:
           CORE: ${{ inputs.ansible-core }}
           REQUIREMENTS: ${{ inputs.requirements }}
-        run: python3 -m pip install -r "$REQUIREMENTS" ${CORE:+"ansible-core==$CORE"}
+        run: |
+          # What the caller pins itself stands. pip reads the variable in the environments of tox as well.
+          if ! grep -qiE '^cryptography([^A-Za-z0-9._-]|$)' "$REQUIREMENTS"; then
+            echo "cryptography<$CRYPTOGRAPHY_BELOW" > "$RUNNER_TEMP/constraints.txt"
+            export PIP_CONSTRAINT="$RUNNER_TEMP/constraints.txt"
+            echo "PIP_CONSTRAINT=$PIP_CONSTRAINT" >> "$GITHUB_ENV"
+          fi
+          python3 -m pip install -r "$REQUIREMENTS" ${CORE:+"ansible-core==$CORE"}
       - name: Install pinned collections
         env:
           COLLECTION: ${{ inputs.collection }}
@@ -437,7 +469,14 @@ jobs:
         env:
           CORE: ${{ inputs.ansible-core }}
           REQUIREMENTS: ${{ inputs.requirements }}
-        run: python3 -m pip install -r "$REQUIREMENTS" ${CORE:+"ansible-core==$CORE"}
+        run: |
+          # What the caller pins itself stands. pip reads the variable in the environments of tox as well.
+          if ! grep -qiE '^cryptography([^A-Za-z0-9._-]|$)' "$REQUIREMENTS"; then
+            echo "cryptography<$CRYPTOGRAPHY_BELOW" > "$RUNNER_TEMP/constraints.txt"
+            export PIP_CONSTRAINT="$RUNNER_TEMP/constraints.txt"
+            echo "PIP_CONSTRAINT=$PIP_CONSTRAINT" >> "$GITHUB_ENV"
+          fi
+          python3 -m pip install -r "$REQUIREMENTS" ${CORE:+"ansible-core==$CORE"}
       - name: Install pinned collections
         env:
           # Only what is there counts as installed, and not a collection beside this one in the repository.

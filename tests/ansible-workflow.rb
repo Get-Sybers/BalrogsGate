@@ -147,7 +147,8 @@ end
 
 pin = { ".github/.pre-commit-config.yaml" => "repos:\n  - repo: https://github.com/ansible/ansible-lint\n    rev: v26.11.1\n" }
 { "2.21.5" => 'python3 -m pip install -r ci/lock.txt ansible-core==2.21.5 ansible-lint==26.11.1', "" => 'python3 -m pip install -r ci/lock.txt ansible-lint==26.11.1' }.each do |core, call|
-  ok, calls, out = step_run(body.call("Install toolchain"), env: { "CORE" => core, "REQUIREMENTS" => "ci/lock.txt" }, files: pin, tools: { "python3" => "" })
+  ok, calls, out = step_run(body.call("Install toolchain"), env: { "CORE" => core, "REQUIREMENTS" => "ci/lock.txt", "CRYPTOGRAPHY_BELOW" => "51", "RUNNER_TEMP" => ".", "GITHUB_ENV" => "env" },
+                                                            files: pin.merge("ci/lock.txt" => "tox==1\n"), tools: { "python3" => "" })
   raise "toolchain with ansible-core #{core.inspect}: #{calls}\n#{out}" unless ok && calls == [call]
 end
 { {} => "ansible-lint --profile production", { ".github/.ansible-lint" => "" } => "ansible-lint --profile production -c .github/.ansible-lint" }.each do |files, call|
