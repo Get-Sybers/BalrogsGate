@@ -181,7 +181,7 @@ runs = runner.select { |task| task.keys.intersect?(%w[command shell script raw p
 fail!("as the user of the run: #{runs}") unless runs.sort == ["install | Ask who built the release", "install | Install prek, held to its checksums", "list | Read the commit from git",
                                                                "list | Read the tracked files from git", "place | Copy the repository of the checkout"]
 settings = File.read(File.join(ROOT, PROJECT, "ansible.cfg"))
-fail!("ansible-galaxy installs into the first path, and there it would be linted as ours") unless settings.match?(%r{^collections_path = \.ansible/collections:\.:})
+fail!("what is installed goes into the first path, and there it would be linted as ours") unless settings.match?(%r{^collections_path = \.ansible/collections:\.:})
 fail!("nothing changes its account by default") unless settings.match?(/^become = false$/) && settings.match?(/^become_ask_pass = false$/) && settings.match?(/^pipelining = true$/)
 fail!("the account cannot enter the home of the runner") unless JOB["env"]["CI_WORK"] == "/var/tmp/balrogsgate-lint"
 cached = JOB["steps"].find { |item| item["uses"].to_s.start_with?("actions/cache@") }.dig("with", "path").split
