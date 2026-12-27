@@ -1,9 +1,5 @@
 ---
 # A new release of BalrogsGate starts the test cases in BalrogsFurnace. Their result is there.
-#
-# That takes a token, for the one of a run reaches its own repository alone. It may manage the runs of BalrogsFurnace and
-# nothing else, and lies in the environment furnace-cases, which lets in the tags v* alone. The job that is given it has no
-# checkout and runs only the runner's own gh.
 name: Cases
 
 on:
@@ -54,7 +50,7 @@ jobs:
           RELEASE: ${{ github.ref_name }}
         run: |
           if [[ -z "$GH_TOKEN" ]]; then
-            echo "::error::The environment furnace-cases holds no secret BALROGSGATE_STARTS_FURNACE_CASES. docs/testing.md says how it is set up."
+            echo "::error::The cases cannot be started from here. Start them in BalrogsFurnace by hand."
             exit 1
           fi
           run="$(gh api -X POST repos/Get-Sybers/BalrogsFurnace/actions/workflows/cases.yml/dispatches \

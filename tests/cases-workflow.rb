@@ -29,7 +29,7 @@ Dir.mktmpdir("cases-") do |dir|
     [status.success?, out]
   end
   ok, out = run.call("")
-  fail!("without a token it has to fail and say so: #{out}") if ok || !out.include?("holds no secret") || File.exist?(File.join(dir, "asked"))
+  fail!("without a token it has to fail and say so: #{out}") if ok || !out.include?("cannot be started from here") || File.exist?(File.join(dir, "asked"))
   ok, out = run.call("made-up")
   asked = File.read(File.join(dir, "asked"))
   fail!("the start: #{out}") unless ok && out == "The cases for v1.2.3: https://example.invalid/run\n" && !out.include?("made-up")

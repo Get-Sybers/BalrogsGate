@@ -82,21 +82,8 @@ gh pr create --repo Get-Sybers/BalrogsFurnace --draft --base main \
 
 ### What starts them for a release
 
-The token of a run reaches its own repository alone, so a release here cannot start anything there with it.
-[`cases.yml`](../.github/workflows/cases.yml) of BalrogsGate has a token for that, and for that alone:
-
-| | |
-| --- | --- |
-| Token | Fine-grained, of the owner, for the repository BalrogsFurnace alone, with **Actions: read and write**. It runs out after 90 days |
-| Kept as | `BALROGSGATE_STARTS_FURNACE_CASES`, a secret of the environment `furnace-cases` of BalrogsGate. Never a secret of the whole repository: a workflow on any branch could read that |
-| Environment | **Selected branches and tags**: the tags `v*` and nothing else. No required reviewer, for the release was the owner's step |
-| Who may make such a tag | The owner alone, and nobody may move or delete one: `tags-creation.json` and `tags.json` in `.github/rulesets/` |
-| Given to | One job without a checkout and without an action |
-
-GitHub has no smaller permission that can start a run. Whoever has the token can also cancel and delete the runs of
-BalrogsFurnace, and approve one that waits. It changes no code and no setting, and reaches no other repository. If it is lost,
-delete it: the cases can still be started by hand. When it has run out, the job of the next release fails and
-says so; make a new one, put it in its place, and start the job again with
+[`cases.yml`](../.github/workflows/cases.yml) of BalrogsGate starts them when a release is published. If that job fails, the
+release is not affected: start the cases by hand as above, or the job again with
 `gh workflow run cases.yml --repo Get-Sybers/BalrogsGate --ref vX.Y.Z`.
 
 ### Trying a branch before it is merged
@@ -135,8 +122,7 @@ Its cases are broken on purpose and everybody can read them, so nothing may depe
 
 - **BalrogsFurnace holds no secret** and has no runner of its own.
 - **BalrogsGate takes nothing from it.** No workflow here checks it out or reads a result of it.
-- **It starts its own cases**, with the play from BalrogsGate and the token that GitHub makes for each run. That token ends with
-  the job. It may start, cancel and delete the runs of BalrogsFurnace and read its code, and it cannot change the code.
+- **It starts its own cases**, with the play from BalrogsGate.
 - **Its settings are [those of every public repository](caller-implementation.md#required-settings-in-every-calling-repository).**
   The one that counts most is the approval for pull requests from outside: without it a
   stranger's code runs there unasked.
