@@ -1,0 +1,44 @@
+---
+# No module runs tox. It writes the list where GitHub's runner would read it.
+- name: sanity | Ask tox-ansible for the environments
+  ansible.builtin.command:
+    argv: "{{ pre_commit_unit_command + ['tox', '--ansible', '--conf', 'tox-ansible.ini', '--gh-matrix', '--matrix-scope', 'sanity'] }}"
+    chdir: "{{ pre_commit_unit_checkout }}/{{ pre_commit_ansible_folder }}"
+  become: true
+  become_user: "{{ pre_commit_unit_account }}"
+  environment: "{{ pre_commit_ansible_surroundings }}"
+  changed_when: false
+
+- name: sanity | Read the environments
+  ansible.builtin.slurp:
+    src: "{{ pre_commit_unit_temp }}/environments"
+  become: true
+  become_user: "{{ pre_commit_unit_account }}"
+  environment: "{{ pre_commit_ansible_surroundings }}"
+  register: __pre_commit_ansible_listed
+
+- name: sanity | Take their names
+  ansible.builtin.set_fact:
+    __pre_commit_ansible_environments: >-
+      {{ __pre_commit_ansible_listed['content'] | ansible.builtin.b64decode | ansible.builtin.regex_findall('"name": *"([^"]+)"') | unique | sort }}
+
+- name: sanity | Require at least one
+  ansible.builtin.assert:
+    that: __pre_commit_ansible_environments | length > 0
+    fail_msg: "{{ __pre_commit_ansible_prefix }}tox-ansible.ini is here, and tox-ansible found no sanity environment."
+    quiet: true
+
+- name: sanity | Prepare the environments
+  ansible.builtin.import_tasks: environments.yml
+  tags:
+    - install
+
+- name: sanity | Run them
+  ansible.builtin.include_role:
+    name: get_sybers.pre_commit.pre_commit_unit
+    tasks_from: check
+  loop:
+    - "{{ pre_commit_ansible_sanity_check }}"
+  loop_control:
+    loop_var: pre_commit_unit_check
+    label: "{{ pre_commit_unit_check['name'] }}"

@@ -1,0 +1,26 @@
+---
+namespace: get_sybers
+name: merge
+version: 1.0.0
+readme: README.md
+license:
+  - MIT
+authors:
+  - Get-Sybers
+description: Holds the rules that GitHub enforces on the default branch to the gate and to the rule files of the repository.
+tags:
+  - tools
+dependencies:
+  get_sybers.pull_request: ">=1.0.0,<2.0.0"
+repository: https://github.com/Get-Sybers/BalrogsGate
+build_ignore:
+  - .ansible
+  - .ansible-lint
+  - .tox
+  - changelogs/.plugin-cache.yaml
+  - extensions/molecule
+  - scripts
+  - test-requirements.txt
+  - tests
+  - tox-ansible.ini
+  - tox.ini

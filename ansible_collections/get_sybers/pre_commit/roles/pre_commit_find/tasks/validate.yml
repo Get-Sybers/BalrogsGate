@@ -1,0 +1,9 @@
+---
+- name: validate | Require an absolute path to a checkout, and a group
+  ansible.builtin.assert:
+    that:
+      - pre_commit_find_source is match('^/')
+      - pre_commit_find_source is directory
+      - pre_commit_find_group is match('^[A-Za-z_][A-Za-z0-9_]*\Z')
+    fail_msg: pre_commit_find_source has to be the absolute path of a checkout, and pre_commit_find_group the name of a group.
+    quiet: true

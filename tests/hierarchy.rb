@@ -13,7 +13,7 @@ AFTER = %w[release].freeze
 def load(path) = YAML.safe_load_file(File.join(ROOT, path))
 def needs(job) = Array(job["needs"])
 def fail!(message) = raise(message)
-def waits_for?(jobs, job, tier) = needs(job).include?(tier) || needs(job).any? { |n| needs(jobs[n] || {}).include?(tier) }
+def waits_for?(jobs, job, tier) = needs(job).any? { |name| name == tier || waits_for?(jobs, jobs[name] || {}, tier) }
 
 # Callers: changes, lint and docs first, technology gate after lint and docs, then the verdict and all_green.
 callers = Dir[File.join(ROOT, "templates/ci-*.yml")].map { |p| p.delete_prefix("#{ROOT}/") }

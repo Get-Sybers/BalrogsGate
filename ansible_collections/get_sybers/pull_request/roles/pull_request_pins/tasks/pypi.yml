@@ -1,0 +1,48 @@
+---
+# In: pull_request_pins_pin. Out: pull_request_pins_latest (version, published, hashes).
+- name: "pypi | Ask the package index: {{ pull_request_pins_pin.pypi }}"
+  ansible.builtin.uri:
+    url: "{{ pull_request_pins_pypi }}/pypi/{{ pull_request_pins_pin.pypi }}/json"
+    return_content: true
+  register: pull_request_pins_answer
+  until: pull_request_pins_answer is succeeded
+  retries: 3
+  delay: "{{ pull_request_pins_delay }}"
+  check_mode: false
+
+- name: "pypi | Take the highest version that is old enough and runs here: {{ pull_request_pins_pin.version }}"
+  ansible.builtin.set_fact:
+    pull_request_pins_found: >-
+      {%- set best = namespace(version='') -%}
+      {%- for version, files in pull_request_pins_answer.json.releases.items()
+            if version is match('^' ~ pull_request_pins_number ~ '$') and files and not files[0].yanked
+            and files[0].upload_time_iso_8601 <= pull_request_pins_ripe_since -%}
+        {%- set fits = namespace(all=true) -%}
+        {%- for operator, bound in files[0].requires_python | default('', true)
+              | ansible.builtin.regex_findall('(>=|<=|<|>)\s*([0-9.]+)') -%}
+          {%- if pull_request_pins_pin.python is defined and pull_request_pins_pin.python is not ansible.builtin.version(bound, operator) -%}
+            {%- set fits.all = false -%}
+          {%- endif -%}
+        {%- endfor -%}
+        {%- if fits.all and (not best.version or version is ansible.builtin.version(best.version, '>')) -%}
+          {%- set best.version = version -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {{ best.version }}
+
+- name: "pypi | Require a release that counts: {{ pull_request_pins_pin.version }}"
+  ansible.builtin.assert:
+    that: pull_request_pins_found | length > 0
+    fail_msg: No release of {{ pull_request_pins_pin.pypi }} is {{ pull_request_pins_min_age_days }} days old and runs here.
+    quiet: true
+
+- name: "pypi | Read that release: {{ pull_request_pins_pin.version }}"
+  ansible.builtin.set_fact:
+    pull_request_pins_latest:
+      version: "{{ pull_request_pins_found }}"
+      published: "{{ pull_request_pins_wheels[0].upload_time_iso_8601[:10] }}"
+      hashes: "{{ pull_request_pins_wheels | sort(attribute='filename') | map(attribute='digests.sha256') | list }}"
+  vars:
+    pull_request_pins_wheels: >-
+      {{ pull_request_pins_answer.json.releases[pull_request_pins_found]
+         | selectattr('packagetype', 'equalto', 'bdist_wheel') | list }}

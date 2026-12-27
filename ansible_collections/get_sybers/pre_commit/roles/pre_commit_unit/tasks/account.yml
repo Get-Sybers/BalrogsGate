@@ -1,0 +1,76 @@
+---
+# Before root makes a folder in it: root would give the account this one as well, and who owns a folder can put another in
+# the place of what lies in it.
+- name: account | Make the folder to work in
+  ansible.builtin.file:
+    path: "{{ pre_commit_unit_work }}"
+    state: directory
+    owner: "{{ pre_commit_unit_owner }}"
+    group: "{{ pre_commit_unit_group }}"
+    mode: "0755"
+
+# The only tasks of the lint roles that run as root. What a repository brings along runs as the account made here, which
+# cannot become root again, cannot read what the user of the run holds, and cannot write what the gate has installed.
+- name: account | Make the group and the account
+  become: true
+  tags:
+    - account
+  block:
+    # Another run on this machine may hold the lock of the password file for a moment.
+    - name: account | Make the group
+      ansible.builtin.group:
+        name: "{{ pre_commit_unit_account_group }}"
+        system: true
+      register: __pre_commit_unit_group
+      until: __pre_commit_unit_group is succeeded
+      retries: 5
+      delay: 2
+
+    - name: account | Make the account, which nobody can log in to
+      ansible.builtin.user:
+        name: "{{ pre_commit_unit_account }}"
+        group: "{{ pre_commit_unit_account_group }}"
+        comment: Runs the linters of BalrogsGate
+        home: /nonexistent
+        create_home: false
+        shell: /usr/sbin/nologin
+        system: true
+      register: __pre_commit_unit_made
+      until: __pre_commit_unit_made is succeeded
+      retries: 5
+      delay: 2
+
+    # A cache that was taken up from an earlier run belongs to who unpacked it.
+    - name: account | Look whose the folder of the account is
+      ansible.builtin.stat:
+        path: "{{ pre_commit_unit_account_folder }}"
+      register: __pre_commit_unit_folder
+
+    - name: account | Hand it over
+      ansible.builtin.file:
+        path: "{{ pre_commit_unit_account_folder }}"
+        state: directory
+        owner: "{{ pre_commit_unit_account }}"
+        group: "{{ pre_commit_unit_account_group }}"
+        recurse: true
+      when:
+        - not ansible_check_mode
+        - __pre_commit_unit_folder['stat']['exists']
+        - __pre_commit_unit_folder['stat']['uid'] != __pre_commit_unit_made['uid']
+
+    - name: account | Make the folder of the account
+      ansible.builtin.file:
+        path: "{{ pre_commit_unit_account_folder }}"
+        state: directory
+        owner: "{{ pre_commit_unit_account }}"
+        group: "{{ pre_commit_unit_account_group }}"
+        mode: "0755"
+
+- name: account | Require an account without the rights of root
+  ansible.builtin.assert:
+    that: __pre_commit_unit_made['uid'] != 0
+    fail_msg: "pre_commit_unit_account is {{ pre_commit_unit_account }}, which has the rights of root."
+    quiet: true
+  when: not ansible_check_mode
+  tags:
+    - account

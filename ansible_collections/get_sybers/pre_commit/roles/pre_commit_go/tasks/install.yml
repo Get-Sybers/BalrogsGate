@@ -1,0 +1,51 @@
+---
+- name: install | Download golangci-lint
+  ansible.builtin.include_role:
+    name: get_sybers.pre_commit.pre_commit_unit
+    tasks_from: download
+  loop:
+    - "{{ pre_commit_go_tool }}"
+  loop_control:
+    loop_var: pre_commit_unit_tool
+    label: "{{ pre_commit_unit_tool['name'] }}"
+
+- name: install | Hold golangci-lint to GitHub's record of who built it
+  block:
+    # No module asks for an attestation. It reads, and the token is in its environment alone.
+    - name: install | Ask who built the release
+      ansible.builtin.command:
+        argv:
+          - gh
+          - attestation
+          - verify
+          - "{{ pre_commit_unit_downloads }}/{{ pre_commit_go_tool['url'] | basename }}"
+          - --repo
+          - golangci/golangci-lint
+          - --signer-workflow
+          - golangci/golangci-lint/.github/workflows/release.yml
+          - --source-ref
+          - "refs/tags/{{ __pre_commit_go_version }}"
+      environment:
+        GH_TOKEN: "{{ pre_commit_go_token }}"
+      register: __pre_commit_go_attested
+      until: __pre_commit_go_attested['rc'] == 0
+      retries: 3
+      delay: 15
+      changed_when: false
+      no_log: true
+  rescue:
+    - name: install | Say what the record lacks
+      ansible.builtin.fail:
+        msg: >-
+          GitHub has no record that golangci-lint's own release workflow built {{ pre_commit_go_tool['url'] | basename }} for
+          {{ __pre_commit_go_version }}. An old release may lack one: pin a newer one.
+
+- name: install | Install golangci-lint
+  ansible.builtin.include_role:
+    name: get_sybers.pre_commit.pre_commit_unit
+    tasks_from: program
+  loop:
+    - "{{ pre_commit_go_tool }}"
+  loop_control:
+    loop_var: pre_commit_unit_tool
+    label: "{{ pre_commit_unit_tool['name'] }}"

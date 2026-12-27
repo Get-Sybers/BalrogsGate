@@ -160,5 +160,8 @@ end
 end
 ok, calls, out = step_run(body.call("Install pinned collections"), env: { "COLLECTION" => "." }, tools: { "ansible-galaxy" => "exit 1", "sleep" => "" })
 raise "collections: three failures passed: #{calls}" if ok || calls.grep(/^ansible-galaxy/).size != 3 || !out.include?("in three attempts")
+# Where they are given to an environment, only what is in it counts as installed: a collection of the same repository is in sight.
+given = YAML.safe_load_file(File.join(__dir__, "../.github/workflows/reusable-ansible.yml"))["jobs"].values.flat_map { |job| job["steps"] || [] }.select { |step| step["run"].to_s.include?('-p "$RUNNER_TEMP/collections"') }
+raise "an environment lacks what the repository holds" unless given.size == 3 && given.all? { |step| step.dig("env", "ANSIBLE_COLLECTIONS_PATH") == "${{ runner.temp }}/collections" }
 
 puts "ansible workflow: ok"

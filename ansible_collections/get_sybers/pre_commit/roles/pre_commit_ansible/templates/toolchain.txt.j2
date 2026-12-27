@@ -1,0 +1,6 @@
+# {{ ansible_managed }}. Do not edit by hand.
+-r {{ pre_commit_unit_checkout }}/{{ __pre_commit_ansible_toolchain }}
+{% if not __pre_commit_ansible_core_pinned %}
+ansible-core=={{ pre_commit_ansible_core_version }}
+{% endif %}
+ansible-lint=={{ __pre_commit_ansible_version | ansible.builtin.regex_replace('^v', '') }}

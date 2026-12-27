@@ -2,16 +2,7 @@
 # Writes .github/workflows/reusable-checks.yml: the lint and docs tiers in one job, for repositories whose every
 # job is billed as a full minute. Each step is taken over word for word from the workflow that holds it, so a
 # check is changed there alone. Run it after such a change; tests/one-job.rb holds the file to what this writes.
-require "yaml"
-
-ROOT = File.expand_path("../..", __dir__)
-def source(name) = File.read(File.join(ROOT, ".github/workflows/reusable-#{name}.yml"), encoding: "UTF-8")
-
-# The steps of one job as they are written, each from its `- name` to the next.
-def steps(name, job)
-  body = source(name)[/^  #{job}:\n(.*?)(?=^  [a-z][a-z-]*:\n|\z)/m, 1] or raise "reusable-#{name}.yml has no job #{job}"
-  body[/^    steps:\n(.*)\z/m, 1].split(/^(?=      - name: )/).reject(&:empty?).map { |step| "#{step.rstrip}\n" }
-end
+require_relative "tiers"
 
 # Workflow, job, and the condition that its tier puts on the job. The order is that of the report.
 PARTS = [
@@ -31,8 +22,8 @@ ONCE = ["Cache hook environments", "Install prek"].freeze
 
 seen = []
 all = PARTS.flat_map do |name, job, condition|
-  steps(name, job).filter_map do |step|
-    title = step[/\A      - name: (.*)$/, 1]
+  Tiers.steps(name, job).filter_map do |step|
+    title = Tiers.title(step)
     next if title.start_with?("Checkout") || (ONCE.include?(title) && seen.include?(title))
     seen << title
     own = step[/^        if: (.*)\n/, 1]
@@ -44,9 +35,8 @@ all = PARTS.flat_map do |name, job, condition|
 end
 raise "two steps have the same name: #{seen.tally.select { |_, count| count > 1 }.keys}" if seen.uniq.size != seen.size
 
-inputs = %w[lint docs].map { |name| source(name)[/^    inputs:\n(.*?)(?=^\S)/m, 1].rstrip }.join("\n")
-pins = %w[lint docs].flat_map { |name| source(name)[/^env:\n(.*?)(?=^\S)/m, 1].lines.grep(/^  [A-Z]/).map(&:rstrip) }.uniq
-raise "the tiers pin a tool differently" if pins.map { |pin| pin[/\w+/] }.uniq.size != pins.size
+inputs = %w[lint docs].map { |name| Tiers.inputs(name) }.join("\n")
+pins = Tiers.pins(%w[lint docs])
 
 text = <<~HEAD + inputs + "\n" + <<~MIDDLE + pins.join("\n") + "\n" + <<~TAIL + all.join
   ---
@@ -86,7 +76,6 @@ MIDDLE
             persist-credentials: false
             fetch-depth: 0
 TAIL
-raise "the checkout is another than that of the tiers" unless source("lint").include?(text[/uses: (actions\/checkout@.*)$/, 1])
+raise "the checkout is another than that of the tiers" unless Tiers.source("lint").include?(text[/uses: (actions\/checkout@.*)$/, 1])
 
-target = File.join(ROOT, ".github/workflows/reusable-checks.yml")
-if ARGV == ["--print"] then puts text else File.write(target, text) end
+Tiers.write("checks", text)

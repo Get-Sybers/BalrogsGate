@@ -1,0 +1,70 @@
+---
+# tox-ansible installs what galaxy.yml names, and asks Galaxy for what is not there yet. So the pinned collections, which
+# tasks/install.yml has put into the home, are given to each environment before it runs.
+- name: environments | Make the environments
+  ansible.builtin.command:
+    argv: "{{ pre_commit_unit_command + ['tox', '--ansible', '--conf', 'tox-ansible.ini', '--notest', '-e', __pre_commit_ansible_environments | join(',')] }}"
+    chdir: "{{ pre_commit_unit_checkout }}/{{ pre_commit_ansible_folder }}"
+  become: true
+  become_user: "{{ pre_commit_unit_account }}"
+  environment: "{{ pre_commit_ansible_surroundings }}"
+  register: __pre_commit_ansible_made
+  until: __pre_commit_ansible_made['rc'] == 0
+  retries: 3
+  delay: 15
+  changed_when: __pre_commit_ansible_made['stdout'] is search('install[a-z_]*>')
+
+- name: environments | Find where they keep their packages
+  ansible.builtin.find:
+    paths: "{{ pre_commit_unit_checkout }}/{{ pre_commit_ansible_folder }}/.tox"
+    patterns: site-packages
+    file_type: directory
+    recurse: true
+    depth: 4
+    hidden: true
+  become: true
+  become_user: "{{ pre_commit_unit_account }}"
+  environment: "{{ pre_commit_ansible_surroundings }}"
+  register: __pre_commit_ansible_packages
+
+- name: environments | Install the pinned collections into each
+  ansible.builtin.command:
+    argv:
+      - "{{ pre_commit_ansible_venv }}/bin/ansible-galaxy"
+      - collection
+      - install
+      - --offline
+      - -r
+      - "{{ pre_commit_ansible_folder }}/requirements.yml"
+      - -p
+      - "{{ item['path'] }}"
+    chdir: "{{ pre_commit_unit_checkout }}"
+    creates: "{{ item['path'] }}-{{ __pre_commit_ansible_stamp }}"
+  become: true
+  become_user: "{{ pre_commit_unit_account }}"
+  # Only what is in the environment counts as installed: a collection of the same repository is seen from here as well.
+  environment: "{{ pre_commit_ansible_surroundings | combine({'ANSIBLE_COLLECTIONS_PATH': item['path']}) }}"
+  loop: "{{ __pre_commit_ansible_packages['files'] }}"
+  loop_control:
+    label: "{{ item['path'] | relpath(pre_commit_unit_checkout) }}"
+  register: __pre_commit_ansible_given
+  until: __pre_commit_ansible_given['rc'] == 0
+  retries: 3
+  delay: 15
+  changed_when: "'was installed successfully' in __pre_commit_ansible_given['stdout']"
+
+- name: environments | Stamp what was installed
+  ansible.builtin.file:
+    path: "{{ item['path'] }}-{{ __pre_commit_ansible_stamp }}"
+    state: touch
+    access_time: preserve
+    modification_time: preserve
+    owner: "{{ pre_commit_unit_account }}"
+    group: "{{ pre_commit_unit_account_group }}"
+    mode: "0644"
+  become: true
+  become_user: "{{ pre_commit_unit_account }}"
+  environment: "{{ pre_commit_ansible_surroundings }}"
+  loop: "{{ __pre_commit_ansible_packages['files'] }}"
+  loop_control:
+    label: "{{ item['path'] | relpath(pre_commit_unit_checkout) }}"

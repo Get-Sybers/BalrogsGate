@@ -1,0 +1,5 @@
+---
+# The checkout to search, as an absolute path.
+pre_commit_find_source: "{{ pre_commit_source }}"
+# The inventory group that everything found is added to.
+pre_commit_find_group: pre_commit_units

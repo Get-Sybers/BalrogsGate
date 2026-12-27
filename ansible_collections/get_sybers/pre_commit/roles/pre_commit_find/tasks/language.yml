@@ -1,0 +1,27 @@
+---
+# In: __pre_commit_find_language, a row of pre_commit_find_languages. Out: one entry in __pre_commit_find_units to each folder of it.
+- name: language | Take the files of {{ __pre_commit_find_language['role'] }}
+  ansible.builtin.set_fact:
+    __pre_commit_find_hits: >-
+      {{ (__pre_commit_find_files | select('search', '(^|/)(' ~ __pre_commit_find_language['name'] ~ ')$') | list)
+         or (__pre_commit_find_files | select('search', '(^|/)(' ~ __pre_commit_find_language['otherwise'] ~ ')$') | list) }}
+
+- name: language | Read the folders of {{ __pre_commit_find_language['role'] }}
+  ansible.builtin.set_fact:
+    __pre_commit_find_folders: >-
+      {{ (['.'] if __pre_commit_find_hits | length > 0 else []) if __pre_commit_find_language['whole'] else
+         __pre_commit_find_hits | map('dirname') | map('ansible.builtin.regex_replace', '^$', '.') | unique | sort }}
+
+# A folder becomes the name of a host.
+- name: language | Require plain folder names of {{ __pre_commit_find_language['role'] }}
+  ansible.builtin.assert:
+    that: __pre_commit_find_folders | reject('match', pre_commit_find_folder_name) | length == 0
+    fail_msg: >-
+      A folder that {{ __pre_commit_find_language['role'] }} lints may use letters, digits, '.', '_', '-' and '/' alone:
+      {{ __pre_commit_find_folders | reject('match', pre_commit_find_folder_name) | map('ansible.builtin.to_json') | join(', ') }}.
+    quiet: true
+
+- name: language | Note each folder of {{ __pre_commit_find_language['role'] }}
+  ansible.builtin.set_fact:
+    __pre_commit_find_units: "{{ __pre_commit_find_units + [{'role': __pre_commit_find_language['role'], 'folder': item, 'files': __pre_commit_find_hits}] }}"
+  loop: "{{ __pre_commit_find_folders }}"

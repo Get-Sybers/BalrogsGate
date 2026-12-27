@@ -1,0 +1,42 @@
+---
+# In: pull_request_pins_pin. Out: one more line in pull_request_pins_behind when a newer release is there.
+- name: "pin | Read what is pinned: {{ pull_request_pins_pin.version }}"
+  ansible.builtin.set_fact:
+    pull_request_pins_files: "{{ query('ansible.builtin.fileglob', *pull_request_pins_globs) | sort }}"
+  vars:
+    pull_request_pins_globs: >-
+      {{ pull_request_pins_pin.files | default(pull_request_pins_config.files)
+         | map('ansible.builtin.regex_replace', '^', pull_request_pins_root ~ '/') | list }}
+
+- name: "pin | Find the versions in those files: {{ pull_request_pins_pin.version }}"
+  ansible.builtin.set_fact:
+    pull_request_pins_now: "{{ pull_request_pins_texts | map('ansible.builtin.regex_findall', pull_request_pins_version_line) | flatten | unique }}"
+    pull_request_pins_checksums: "{{ pull_request_pins_texts | map('ansible.builtin.regex_findall', pull_request_pins_checksum_line) | flatten | unique }}"
+  vars:
+    pull_request_pins_texts: "{{ query('ansible.builtin.file', *pull_request_pins_files) if pull_request_pins_files else [] }}"
+
+- name: "pin | Require one version, and one checksum where there is one: {{ pull_request_pins_pin.version }}"
+  ansible.builtin.assert:
+    that:
+      - pull_request_pins_now | length == 1
+      - pull_request_pins_checksums | length == (1 if pull_request_pins_pin.checksum is defined else 0)
+    fail_msg: >-
+      {{ pull_request_pins_pin.version }} has to be pinned in one version everywhere, with one checksum, and is pinned as
+      {{ pull_request_pins_now | join(', ') or 'nothing' }} with {{ pull_request_pins_checksums | length }} checksum(s).
+    quiet: true
+
+- name: "pin | Look for the latest release: {{ pull_request_pins_pin.version }}"
+  ansible.builtin.include_tasks: "{{ 'github.yml' if pull_request_pins_pin.github is defined else 'pypi.yml' }}"
+
+- name: "pin | Raise {{ pull_request_pins_pin.version }}"
+  when: pull_request_pins_latest.version is ansible.builtin.version(pull_request_pins_now[0], '>')
+  block:
+    - name: "pin | Note that a newer release is there: {{ pull_request_pins_pin.version }}"
+      ansible.builtin.set_fact:
+        pull_request_pins_behind: >-
+          {{ pull_request_pins_behind + [pull_request_pins_pin.version ~ ' ' ~ pull_request_pins_now[0] ~ ' -> ' ~ pull_request_pins_latest.version
+                                 ~ ' of ' ~ pull_request_pins_latest.published] }}
+
+    - name: "pin | Write the release into the files: {{ pull_request_pins_pin.version }}"
+      ansible.builtin.include_tasks: write.yml
+      when: pull_request_pins_raise | bool

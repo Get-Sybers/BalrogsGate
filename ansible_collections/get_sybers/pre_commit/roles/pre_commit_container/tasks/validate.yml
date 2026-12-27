@@ -1,0 +1,8 @@
+---
+- name: validate | Require a Dockerfile, and a plain name for the argument
+  ansible.builtin.assert:
+    that:
+      - pre_commit_container_files | length > 0
+      - pre_commit_container_version_argument is match('^([A-Za-z_][A-Za-z0-9_]*)?\Z')
+    fail_msg: pre_commit_container_files has to name a Dockerfile, and pre_commit_container_version_argument a build argument or nothing.
+    quiet: true

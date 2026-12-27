@@ -255,6 +255,8 @@ jobs:
           key: sanity-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ matrix.env }}-${{ hashFiles(inputs.requirements, format('{0}/tox-ansible.ini', inputs.collection)) }}
       - name: Install pinned collections
         env:
+          # Only what is there counts as installed, and not a collection beside this one in the repository.
+          ANSIBLE_COLLECTIONS_PATH: ${{ runner.temp }}/collections
           COLLECTION: ${{ inputs.collection }}
         run: |
           mkdir -p "$RUNNER_TEMP/collections/ansible_collections"
@@ -325,6 +327,8 @@ jobs:
           key: unit-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ matrix.env }}-${{ hashFiles(inputs.requirements, format('{0}/tox-ansible.ini', inputs.collection)) }}
       - name: Install pinned collections
         env:
+          # Only what is there counts as installed, and not a collection beside this one in the repository.
+          ANSIBLE_COLLECTIONS_PATH: ${{ runner.temp }}/collections
           COLLECTION: ${{ inputs.collection }}
         run: |
           mkdir -p "$RUNNER_TEMP/collections/ansible_collections"
@@ -436,6 +440,8 @@ jobs:
         run: python3 -m pip install -r "$REQUIREMENTS" ${CORE:+"ansible-core==$CORE"}
       - name: Install pinned collections
         env:
+          # Only what is there counts as installed, and not a collection beside this one in the repository.
+          ANSIBLE_COLLECTIONS_PATH: ${{ runner.temp }}/collections
           COLLECTION: ${{ inputs.collection }}
         run: |
           mkdir -p "$RUNNER_TEMP/collections/ansible_collections"

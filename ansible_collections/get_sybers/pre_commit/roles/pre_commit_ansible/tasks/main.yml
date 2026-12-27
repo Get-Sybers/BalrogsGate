@@ -1,0 +1,26 @@
+---
+- name: Read what the collection is
+  ansible.builtin.import_tasks: inspect.yml
+
+- name: Validate the inputs and the collection
+  ansible.builtin.import_tasks: validate.yml
+
+- name: Install the toolchain
+  ansible.builtin.import_tasks: install.yml
+  when: not ansible_check_mode
+  tags:
+    - install
+
+- name: Run every check that is enabled
+  ansible.builtin.include_role:
+    name: get_sybers.pre_commit.pre_commit_unit
+    tasks_from: check
+  loop: "{{ pre_commit_ansible_checks | selectattr('enabled') }}"
+  loop_control:
+    loop_var: pre_commit_unit_check
+    label: "{{ pre_commit_unit_check['name'] }}"
+  when: not ansible_check_mode
+
+- name: Run the sanity tests
+  ansible.builtin.include_tasks: sanity.yml
+  when: pre_commit_ansible_sanity_enabled and not ansible_check_mode

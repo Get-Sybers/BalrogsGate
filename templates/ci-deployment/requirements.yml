@@ -3,7 +3,8 @@
 # GitHub git sources; no Galaxy server is contacted.
 # Replace REPLACE_WITH_BALROGSGATE_VERSION with the exact vX.Y.Z release tag in your `uses:` lines.
 collections:
-  - name: git+https://github.com/Get-Sybers/BalrogsGate.git#/.github/ci-deployment/ansible_collections/get_sybers/ci_deployment/
+  # pre_commit, pull_request, merge and release.
+  - name: git+https://github.com/Get-Sybers/BalrogsGate.git#/ansible_collections/get_sybers/
     type: git
     version: REPLACE_WITH_BALROGSGATE_VERSION
 # Roles must include every dependency explicitly; implicit installs are disabled.

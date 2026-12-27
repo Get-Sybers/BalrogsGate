@@ -1,0 +1,3 @@
+---
+added:
+  - lint_repository - a playbook that finds the languages of a repository by their own files and lints each with the role of its name.

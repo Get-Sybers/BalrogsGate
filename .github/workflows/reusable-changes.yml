@@ -110,11 +110,15 @@ jobs:
         if: inputs.ansible-plan
         working-directory: ci-controller/.github/ci-deployment
         run: |
+          if grep -q 'ansible_collections/get_sybers/ci_deployment' requirements.yml; then
+            echo "::error file=.github/ci-deployment/requirements.yml::get_sybers.ci_deployment is gone. Name git+https://github.com/Get-Sybers/BalrogsGate.git#/ansible_collections/get_sybers/ there, at the version of your uses: lines."
+            exit 1
+          fi
           yq -e '
-            ([.collections[]? | select(.name == "git+https://github.com/Get-Sybers/BalrogsGate.git#/.github/ci-deployment/ansible_collections/get_sybers/ci_deployment/")] | length) == 1 and
+            ([.collections[]? | select(.name == "git+https://github.com/Get-Sybers/BalrogsGate.git#/ansible_collections/get_sybers/")] | length) == 1 and
             ([.collections[]? | select(.type != "git" or ((.name // "") | test("^git\+https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git(#/[A-Za-z0-9_./-]*)?$") | not))] | length) == 0 and
-            ([.collections[]? | select(.name == "git+https://github.com/Get-Sybers/BalrogsGate.git#/.github/ci-deployment/ansible_collections/get_sybers/ci_deployment/") | select((.version // "") | test("^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$"))] | length) == 1 and
-            ([.collections[]? | select(.name != "git+https://github.com/Get-Sybers/BalrogsGate.git#/.github/ci-deployment/ansible_collections/get_sybers/ci_deployment/") | select((.version // "") | test("^([0-9a-f]{40}|[0-9a-f]{64})$") | not)] | length) == 0 and
+            ([.collections[]? | select(.name == "git+https://github.com/Get-Sybers/BalrogsGate.git#/ansible_collections/get_sybers/") | select((.version // "") | test("^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$"))] | length) == 1 and
+            ([.collections[]? | select(.name != "git+https://github.com/Get-Sybers/BalrogsGate.git#/ansible_collections/get_sybers/") | select((.version // "") | test("^([0-9a-f]{40}|[0-9a-f]{64})$") | not)] | length) == 0 and
             ([.roles[]? | select(((.name // "") | test("^[a-z0-9_.]+$") | not) or ((.src // "") | test("^git\+https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git$") | not) or ((.version // "") | test("^([0-9a-f]{40}|[0-9a-f]{64})$") | not))] | length) == 0
           ' requirements.yml
       - name: Install the controller from its GitHub manifest
@@ -123,8 +127,14 @@ jobs:
         env:
           ANSIBLE_HOME: ${{ runner.temp }}/ansible
         run: |
-          ansible-galaxy collection install --offline -r requirements.yml -p "$ANSIBLE_HOME/collections"
-          ansible-galaxy role install --no-deps -r requirements.yml -p "$ANSIBLE_HOME/roles"
+          for attempt in 1 2 3; do
+            if ansible-galaxy collection install --offline -r requirements.yml -p "$ANSIBLE_HOME/collections" &&
+              ansible-galaxy role install --no-deps -r requirements.yml -p "$ANSIBLE_HOME/roles"; then exit 0; fi
+            echo "Attempt $attempt failed."
+            if ((attempt < 3)); then sleep $((attempt * 15)); fi
+          done
+          echo "::error::The controller could not be installed in three attempts."
+          exit 1
       - name: Decide with Ansible
         if: inputs.ansible-plan
         id: ansible-plan
@@ -159,7 +169,7 @@ jobs:
             args=(--vault-password-file "$ANSIBLE_HOME/vault-pass")
           fi
           unset VAULT_PASSWORD
-          ansible-playbook "${args[@]}" -i localhost, get_sybers.ci_deployment.plan
+          ansible-playbook "${args[@]}" -i localhost, get_sybers.pull_request.plan
       - name: Remove the Ansible controller
         if: always() && inputs.ansible-plan
         run: rm -rf -- "$RUNNER_TEMP/ansible" ci-controller ci-source

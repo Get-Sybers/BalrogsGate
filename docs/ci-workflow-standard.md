@@ -15,6 +15,8 @@ template is named after the workflow file it becomes.
 | Tier | Reusable workflow | Jobs, in order | Caller template |
 | --- | --- | --- | --- |
 | Plan | `reusable-changes.yml` | Plan whether the technology gate is needed | All `ci-*.yml` |
+| Gate 1 | `reusable-gate-screen.yml` | What refuses a change by itself: the policy of the repository, secrets, workflows. [One gate opens the next](#one-gate-opens-the-next) | `ci.yml` |
+| Gate 2 | `reusable-gate-lint.yml` | All linting, in one job that Ansible drives: find the languages -> install what lints them -> lint everything side by side | `ci.yml` |
 | 1 Lint | `reusable-lint.yml` | Structure, hooks (prek) and that [the common ones](#the-hooks-that-every-repository-runs) are there, [Ansible from GitHub alone](#ansible-comes-from-github), secrets (gitleaks history), comment budget (scc), PR title; run in parallel | All `ci-*.yml` |
 | 1 Lint | `reusable-latest-release.yml` | Every pin of BalrogsGate names its latest release, and Dependabot looks for the next one | The lint tier calls it. A job in the CI of a repository [without that tier](caller-implementation.md#a-repository-with-a-ci-of-its-own) |
 | 1 Lint | `reusable-openssf.yml` | A security policy by which a vulnerability can be reported, private reports switched on, the OpenSSF scan in place | The lint tier calls it. A job in the CI of a repository [without that tier](caller-implementation.md#a-repository-with-a-ci-of-its-own) |
@@ -77,6 +79,75 @@ docs ────┘
   them a test CI can run. Do not require it in a ruleset.
 - Releases repeat the order: lint, test and build, then promotion through
   `staging` and `production`.
+
+## One gate opens the next
+
+In the hierarchy above every technology gate starts at once, with its own linting
+and tests inside, so the tests of one language run on although the linting of
+another has failed. `templates/ci.yml` calls one workflow after the other, and each
+is the gate for the next:
+
+```text
+screen ─> lint ─> all_green
+```
+
+- **A gate is a workflow.** The next job starts only when the gate that it `needs`
+  has passed. The order stands in the caller and nowhere else, and a repository puts
+  in a gate of its own by naming it under `needs` of what has to wait for it.
+- **All linting is one gate and one job.** What differs between languages is no
+  workflow but a role, and Ansible decides which of them run.
+- **No caller names a language.** The files that a language is managed with say that
+  it is here, so `ci.yml` is the same in every repository. There is no plan: what is
+  here is linted on every run, whatever changed.
+
+### How Ansible drives the linting
+
+`reusable-gate-lint.yml` checks out the play `get_sybers.pre_commit.lint_repository`
+from the very commit of BalrogsGate that the workflow is of. A caller installs nothing
+and has no second pin to raise. The collection holds what lints and nothing else: each stage has one of its own. The
+play has two steps:
+
+1. **Find.** `pre_commit_find` reads the tracked files and adds every language, and every
+   folder of it, to the inventory.
+2. **Lint.** Each folder is a host of its own. The role of its language installs what
+   lints it, at the version that the repository or BalrogsGate pins, and runs every
+   check. All folders are linted side by side, each in a clone of the checkout, so that
+   a hook which repairs a file is no change under the feet of another linter.
+
+| Role | Finds | Has to be there as well | Lints |
+| --- | --- | --- | --- |
+| `pre_commit_common` | Every repository | Nothing | The hooks that the screen has not run, Markdown among them, links, spelling, the comment budget |
+| `pre_commit_go` | `go.mod` | `go.sum`, unless the module requires nothing; `.golangci.yml` in the module's folder, in one above it or under `.github/`; golangci-lint's version among the hooks | Structure, gofmt, `go vet`, `go mod tidy`, golangci-lint |
+| `pre_commit_ansible` | `galaxy.yml` | `ansible.cfg` and a `test-requirements.txt` or `requirements.txt`, beside it or at the root; `requirements.yml` beside it; ansible-lint's version among the hooks | ansible-lint, build, and where their files are there the pins, the changelog and sanity |
+| `pre_commit_container` | `Dockerfile` and `Containerfile`, also with a name before or behind | Nothing | hadolint, the version of a changed image |
+
+- **Nothing runs with more rights than it needs.** Hooks, packages, toolchains and
+  linters are code that the repository chooses, so they run as an account of their own,
+  `balrogsgate-lint`. It cannot become root, reads neither the checkout nor the
+  environment of the run, where the token is, and changes neither the tools nor the
+  reports. Root only makes that account and its folder. The runner's own account does
+  the downloads, each held to a checksum or to the record of who built it, and writes
+  the reports.
+- **What `prek` downloads needs a checksum.** `prek` fetches what a hook is written in,
+  such as `uv` or Node.js, by itself. The gate makes it refuse a file without a checksum.
+  That checksum comes from the server of the file, so it is no pin.
+- **A language that is only half there fails**, and every file that is missing is
+  named. Without any `go.mod` a `go.sum` says that Go is here, and without any
+  `galaxy.yml` an `ansible.cfg` says so of Ansible.
+- **All checks report**, whichever failed. The last step of the job shows what each
+  one said, the failed ones last.
+- **A new language is a role and a row.** The role is named `lint_<language>`, and the
+  row stands in the table of `pre_commit_find`. No workflow and no other role changes.
+- **Each check has one home.** A role runs a linter as a row of its table, and a test
+  holds the row to the flags of the step in the workflows above. The three checks that
+  are programs of their own are copies, and `.github/scripts/gates.rb` writes them and
+  every pinned version.
+- **What lies below** `testdata/`, `vendor/`, `third_party/` or `node_modules/` is not
+  the repository's own and is not looked at.
+
+**It holds the linting and not yet the tests**, which get a gate of their own behind it
+([issue 68](https://github.com/Get-Sybers/BalrogsGate/issues/68)). Until then a
+repository with tests keeps the `ci-*.yml` of its stack.
 
 ## Running only when needed
 
@@ -333,7 +404,7 @@ code, moving design notes into `docs/`, or splitting the file.
 - The tools that a runner installs are pinned in BalrogsGate's workflows by
   version and checksum. `.github/tool-pins.yml` lists where their releases are,
   and `tools.yml` fails every week that one is behind. The role
-  `get_sybers.ci_deployment.tool_pins` does both the comparison and, in a clone,
+  `get_sybers.pull_request.tool_pins` does both the comparison and, in a clone,
   the raise. Dependabot raises the actions.
 - Linter versions come from the repository's `.pre-commit-config.yaml`; BalrogsGate
   pins only the runner-side tools. Callers keep that file and every other tool
@@ -418,12 +489,15 @@ the pull request that makes it:
 
 | Job | Runs | On |
 | --- | --- | --- |
+| `gate-screen`, `gate-lint` | the gates of `templates/ci.yml`, in their order | the whole repository with its stand-ins |
+| `molecule` | `make molecule`: every scenario of every lint role | the fixture of each scenario |
 | `test` | the conform gate, `make test` | the tests |
 | `ansible` | the Ansible gate with every part of it | the stand-in collection under `tests/collections/`; ansible-lint covers the whole repository |
 | `go`, `version`, `release-go` | the Go gate; the version release and the GoReleaser release, both without publishing | the stand-in module under `tests/gomodule/` |
 | `image`, `image-version` | the container gate; the version rule | the stand-in images under `tests/images/` |
 
-Run the checks locally with `make lint` (Go and shellcheck) and `make test`
-(Ruby, Go, Git, Bash, `jq`, `yq`, the pinned Ansible and Docker; without Docker
-the one test that needs a registry says that it did not run), or both with
+Run the checks locally with `make lint` (Go and shellcheck), `make test` (Ruby, Go,
+Git, Bash, `jq`, `yq`, the pinned Ansible and Docker; without Docker the one test that
+needs a registry says that it did not run) and `make molecule` (the pinned Ansible and
+Molecule, Go, `gh` and a token in `CI_GITHUB_TOKEN`), or all of them with
 `make conform`.

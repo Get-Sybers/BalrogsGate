@@ -1,0 +1,71 @@
+---
+# The checkout that is linted, and a folder to work in, both as absolute paths.
+pre_commit_unit_source: "{{ pre_commit_source }}"
+pre_commit_unit_work: "{{ pre_commit_work }}"
+# The commit of the checkout that is linted.
+pre_commit_unit_commit: "{{ pre_commit_commit }}"
+# The account that runs what a repository has a say in: its hooks, its packages and the linters that read its settings. It
+# has no rights beyond its own folder. pre_commit_unit makes it where it is missing.
+pre_commit_unit_account: balrogsgate-lint
+pre_commit_unit_account_group: "{{ pre_commit_unit_account }}"
+pre_commit_unit_account_folder: "{{ pre_commit_unit_work }}/account"
+pre_commit_unit_home: "{{ pre_commit_unit_account_folder }}/home"
+pre_commit_unit_cache: "{{ pre_commit_unit_account_folder }}/cache"
+# The place of this host alone, with its own clone of the checkout. It belongs to the account.
+pre_commit_unit_place: "{{ pre_commit_unit_account_folder }}/units/{{ inventory_hostname | ansible.builtin.regex_replace('/', '__') }}"
+pre_commit_unit_checkout: "{{ pre_commit_unit_place }}/checkout"
+pre_commit_unit_temp: "{{ pre_commit_unit_place }}/temp"
+# What the account reads and cannot write: a copy of the checkout to clone, the tools, and what else the gate hands to the
+# checks of this host. No other host writes there, so hosts that run side by side need not wait for one another.
+pre_commit_unit_given: "{{ pre_commit_unit_work }}/given/{{ inventory_hostname | ansible.builtin.regex_replace('/', '__') }}"
+pre_commit_unit_mirror: "{{ pre_commit_unit_given }}/source.git"
+pre_commit_unit_bin: "{{ pre_commit_unit_given }}/bin"
+pre_commit_unit_downloads: "{{ pre_commit_unit_given }}/downloads"
+pre_commit_unit_programs: "{{ pre_commit_unit_given }}/programs"
+# The reports of all hosts.
+pre_commit_unit_reports: "{{ pre_commit_unit_work }}/reports"
+# Who owns those: the user of the run.
+pre_commit_unit_owner: "{{ ansible_facts['user_id'] }}"
+pre_commit_unit_group: "{{ ansible_facts['user_gid'] }}"
+# What stands in front of every check. The token of the run is no business of a linter.
+pre_commit_unit_command:
+  - env
+  - --unset=CI_GITHUB_TOKEN
+# What check.yml runs, and what tool.yml, download.yml and program.yml install. There is no safe default: the lint role
+# passes each as the variable of a loop, and meta/argument_specs.yml describes both.
+# pre_commit_unit_check:
+# pre_commit_unit_tool:
+# What the account is told of the environment of the run, where it is set. It also sees what the machine tells every account
+# in /etc/environment.
+pre_commit_unit_passed_on:
+  - CI
+  - GITHUB_ACTIONS
+  - GITHUB_REPOSITORY
+  - LANG
+  - LC_ALL
+  - HTTP_PROXY
+  - HTTPS_PROXY
+  - NO_PROXY
+  - http_proxy
+  - https_proxy
+  - no_proxy
+  - SSL_CERT_FILE
+  - REQUESTS_CA_BUNDLE
+  - PIP_CERT
+  - GIT_SSL_CAINFO
+  - NODE_EXTRA_CA_CERTS
+# The environment of every check beside that.
+pre_commit_unit_environment:
+  HOME: "{{ pre_commit_unit_home }}"
+  # GitHub's machines tell every account to look for these in the home of the runner, which this one cannot enter.
+  XDG_CONFIG_HOME: "{{ pre_commit_unit_home }}/.config"
+  XDG_DATA_HOME: "{{ pre_commit_unit_home }}/.local/share"
+  XDG_STATE_HOME: "{{ pre_commit_unit_home }}/.local/state"
+  XDG_CACHE_HOME: "{{ pre_commit_unit_cache }}"
+  PREK_HOME: "{{ pre_commit_unit_cache }}/prek"
+  # What prek downloads for a hook, such as uv or Node.js, has to have a checksum. By itself it only warns of a missing one.
+  PREK_DOWNLOAD_CHECKSUM_POLICY: required
+  GOMODCACHE: "{{ pre_commit_unit_cache }}/go-mod"
+  GITHUB_WORKSPACE: "{{ pre_commit_unit_checkout }}"
+  RUNNER_TEMP: "{{ pre_commit_unit_temp }}"
+  PATH: "{{ pre_commit_unit_bin }}:{{ lookup('ansible.builtin.env', 'PATH') }}"

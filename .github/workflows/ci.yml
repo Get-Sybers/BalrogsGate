@@ -3,7 +3,9 @@
 # changes, docs -> lint -> every gate that can be run on something here -> verdict
 # -> all_green. Documentation runs only the docs tier; any workflow change runs
 # everything. `lint-tier` runs the lint tier on this repository and `checks` both
-# tiers in one job, `test` runs the tests through the conform gate, `ansible` the
+# tiers in one job, `gate-screen` and `gate-lint` are the gates of templates/ci.yml
+# in their order, `molecule` runs the scenarios of the roles behind the second,
+# `test` runs the tests through the conform gate, `ansible` the
 # Ansible gate on the stand-in collection under tests/collections/, `go`,
 # `version` and `release-go` the Go gate and the two release workflows on the
 # stand-in module under tests/gomodule/, `image` and `image-version` the
@@ -42,9 +44,10 @@ jobs:
         templates/*
         tests/*
         .github/scripts/*
-        .github/ci-deployment/*
+        ansible_collections/*
+        inventory/*
         .github/.pre-commit-config.yaml
-        .github/.ansible-lint
+        .ansible-lint
         .github/.gitleaks.toml
         .github/.yamllint
         .github/pinact.yaml
@@ -54,28 +57,24 @@ jobs:
         .github/tool-pins.yml
         ansible.cfg
         Makefile
-      # No gate depends on these: Git reads the first, Dependabot the second, and
-      # rules.yml holds the third against GitHub by itself.
+      # No gate depends on these: Git, GitHub, the docs tier and Dependabot read them, and
+      # rules.yml holds the last against GitHub by itself.
       not-needed: |
         .gitignore
+        .gitattributes
+        .gitleaksignore
+        .lycheeignore
+        .github/lychee.toml
+        .github/pull_request_template.md
         .github/dependabot.yml
         .github/rulesets/main.json
-      # What this repository's own CI cannot run: these reusable workflows are
-      # called by none of the jobs here, and tests read them and run single
-      # steps, no more. Three kinds of file are not on the list. A template
-      # holds no steps: tests/templates.rb holds each of its calls to the
-      # workflow it names, as GitHub does before it starts a run.
-      # tests/release-image-registry.rb runs reusable-release-image.yml from its
-      # refusals to its last tag against a registry on the runner, for an image
-      # and for a template; what is left is GitHub's question to the owner, the
-      # bake of a real template, the login to GHCR, the signature and the
-      # attestation. And tests/update-run.rb runs
-      # both jobs of reusable-update.yml from the first step to the opened pull
-      # request against a stand-in for GitHub, while update.yml runs the first
-      # job for real; what is left is GitHub's own answers to the second.
-      not-run: |
-        .github/workflows/reusable-release.yml no job here calls it, so its first whole run is in a caller
-        .github/workflows/reusable-rules.yml no job here calls it, so its first whole run is in a caller
+      # `not-run` would name here what this repository's own CI cannot run. Nothing is left. A template holds no steps:
+      # tests/templates.rb holds each of its calls to the workflow it names, as GitHub does before it starts a run. And
+      # four workflows that no job here calls are run by a test from their first step to their last, with a stand-in for
+      # GitHub: reusable-release-image.yml by tests/release-image-registry.rb against a registry on the runner,
+      # reusable-update.yml by tests/update-run.rb, reusable-release.yml and reusable-rules.yml by
+      # tests/controller-run.rb. What is left of them is GitHub's own part: the question to the owner, the bake of a
+      # real template, the login to GHCR, the signature and the attestation.
 
   docs:
     uses: ./.github/workflows/reusable-docs.yml
@@ -105,8 +104,8 @@ jobs:
       - name: actionlint and shellcheck
         run: bash .github/scripts/lint.sh
 
-  # The lint tier its callers run, on this repository. The must-have files stay
-  # out: this repository keeps no changelog and is no caller of itself.
+  # The lint tier its callers run, on this repository, with the files that every
+  # repository must have.
   lint-tier:
     needs:
       - changes
@@ -116,8 +115,6 @@ jobs:
     uses: ./.github/workflows/reusable-lint.yml
     permissions:
       contents: read
-    with:
-      structure: false
 
   # The same checks in one job, as a private repository calls them.
   checks:
@@ -129,8 +126,66 @@ jobs:
     uses: ./.github/workflows/reusable-checks.yml
     permissions:
       contents: read
+
+  # The gates of templates/ci.yml, each the gate for the next. The lint gate finds the
+  # stand-ins under tests/ and the collection of its own controller by itself.
+  gate-screen:
+    needs:
+      - changes
+      - lint
+      - docs
+    if: needs.changes.outputs.run != 'false'
+    uses: ./.github/workflows/reusable-gate-screen.yml
+    permissions:
+      contents: read
+
+  gate-lint:
+    needs:
+      - changes
+      - gate-screen
+    if: needs.changes.outputs.run != 'false'
+    uses: ./.github/workflows/reusable-gate-lint.yml
+    permissions:
+      contents: read
     with:
-      structure: false
+      version-arg: IMAGE_VERSION
+      go-tags: slow
+
+  # The scenarios of the lint roles, as `make molecule` runs them. The conform gate gives its target
+  # no token, and one scenario asks GitHub who built golangci-lint.
+  molecule:
+    name: Molecule
+    needs:
+      - changes
+      - lint
+      - docs
+    if: needs.changes.outputs.run != 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - name: Install Ansible and Molecule
+        env:
+          COLLECTION: ansible_collections/get_sybers/pre_commit
+        run: python3 -m pip install -r "$COLLECTION/requirements.txt" -r "$COLLECTION/test-requirements.txt"
+      - name: Every scenario
+        env:
+          CI_GITHUB_TOKEN: ${{ github.token }}
+        run: make molecule
 
   # The tests, run through the conform gate with every input it takes.
   test:
@@ -145,12 +200,11 @@ jobs:
     with:
       target: test
       python: "3.12"
-      python-requirements: .github/ci-deployment/ansible_collections/get_sybers/ci_deployment/requirements.txt
-      ansible-requirements: .github/ci-deployment/ansible_collections/get_sybers/ci_deployment/requirements.yml
+      python-requirements: ansible_collections/get_sybers/pre_commit/requirements.txt
       timeout-minutes: 15
 
   # The Ansible gate, run with every part of it on the stand-in collection.
-  # ansible-lint covers the whole repository, get_sybers.ci_deployment included.
+  # ansible-lint covers the whole repository, its own collections included.
   ansible:
     needs:
       - changes
@@ -165,6 +219,23 @@ jobs:
       requirements: tests/collections/ansible_collections/get_sybers/standin/test-requirements.txt
       molecule: true
       integration: true
+
+  # The Ansible gate on a collection of BalrogsGate's own, as on that of any other repository: on `merge`, because it needs
+  # another one of this repository. `gate-lint` lints all four
+  # and runs their sanity tests, and the unit tests are the same in each. The scenarios have the job `molecule`, which has
+  # the token that one of them needs.
+  collection:
+    needs:
+      - changes
+      - lint
+      - docs
+    if: needs.changes.outputs.run != 'false'
+    uses: ./.github/workflows/reusable-ansible.yml
+    permissions:
+      contents: read
+    with:
+      collection: ansible_collections/get_sybers/merge
+      requirements: ansible_collections/get_sybers/merge/test-requirements.txt
 
   # The Go gate, run on the stand-in module with every input it takes.
   go:
@@ -290,8 +361,12 @@ jobs:
       - lint
       - lint-tier
       - checks
+      - gate-screen
+      - gate-lint
+      - molecule
       - test
       - ansible
+      - collection
       - go
       - version
       - release-go
@@ -305,7 +380,7 @@ jobs:
     with:
       results: ${{ toJSON(needs) }}
       # Only a plan that said `false` lets the planned jobs off.
-      not-needed: ${{ needs.changes.outputs.run == 'false' && 'lint lint-tier checks test ansible go version release-go image image-version shell links' || '' }}
+      not-needed: ${{ needs.changes.outputs.run == 'false' && 'lint lint-tier checks gate-screen gate-lint molecule test ansible collection go version release-go image image-version shell links' || '' }}
 
   all_green:
     name: all_green

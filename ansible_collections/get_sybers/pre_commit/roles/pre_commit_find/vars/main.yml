@@ -1,0 +1,32 @@
+---
+# One row to a language: its role, and the names of the files it is managed with, as patterns. Every folder with a file
+# of the first name is linted by itself. Where none has one, the second name says that the language is here. A language
+# with `whole` is linted once for the repository. A new language is a role named pre_commit_<language> and a row here.
+pre_commit_find_languages:
+  - role: pre_commit_common
+    name: '.+'
+    otherwise: '.+'
+    whole: true
+  - role: pre_commit_go
+    name: 'go\.mod'
+    otherwise: 'go\.sum'
+    whole: false
+  - role: pre_commit_ansible
+    name: 'galaxy\.yml'
+    otherwise: 'ansible\.cfg'
+    whole: false
+  - role: pre_commit_container
+    name: '(Dockerfile|Containerfile)(\.(?!j2$|dockerignore$)[^/]*)?|[^/]+\.(Dockerfile|Containerfile)'
+    otherwise: '(Dockerfile|Containerfile)'
+    whole: true
+# Test data and other people's code are not the repository's.
+pre_commit_find_elsewhere: '(^|/)(testdata|vendor|third_party|node_modules)/'
+pre_commit_find_folder_name: '^[A-Za-z0-9._/-]+\Z'
+pre_commit_find_hooks_files:
+  - .github/.pre-commit-config.yaml
+  - .pre-commit-config.yaml
+pre_commit_find_separator: "\0"
+# What the tasks add to.
+__pre_commit_find_units: []
+__pre_commit_find_hooks:
+  repos: []

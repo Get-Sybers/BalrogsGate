@@ -60,8 +60,9 @@ repos:
       - id: editorconfig-checker
         alias: ec
         # gofmt owns the formatting of Go files, and Go raw strings carry
-        # their own spacing.
-        exclude: \.go$
+        # their own spacing. The checks of the lint roles are copies of steps in
+        # workflows, where actionlint reads them.
+        exclude: \.go$|/roles/pre_commit_(common|go|container)/files/
 
   # --------------------------------------------------------------------- YAML
   - repo: https://github.com/adrienverge/yamllint
@@ -89,10 +90,12 @@ repos:
     rev: v0.12.0.1
     hooks:
       - id: shellcheck
+        exclude: /roles/pre_commit_(common|go|container)/files/
   - repo: https://github.com/scop/pre-commit-shfmt
     rev: v3.15.0-1
     hooks:
       - id: shfmt
+        exclude: /roles/pre_commit_(common|go|container)/files/
 
   # ----------------------------------------------------------------- secrets
   - repo: https://github.com/gitleaks/gitleaks
@@ -108,10 +111,12 @@ repos:
     rev: v1.7.12
     hooks:
       - id: actionlint
-        # GitHub knows the key and actionlint does not yet; .github/scripts/lint.sh leaves it out as well.
+        # GitHub knows these and actionlint does not yet; .github/scripts/lint.sh leaves them out as well.
         args:
           - -ignore
           - unexpected key "queue" for "concurrency" section
+          - -ignore
+          - property "workflow_(sha|repository)" is not defined in object type
   - repo: https://github.com/zizmorcore/zizmor-pre-commit
     rev: v1.33.1
     hooks:
@@ -167,4 +172,4 @@ repos:
       - id: ansible-lint
         args:
           - -c
-          - .github/.ansible-lint
+          - .ansible-lint

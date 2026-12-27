@@ -1,0 +1,13 @@
+---
+- name: download | Download {{ pre_commit_unit_tool['name'] }}
+  ansible.builtin.get_url:
+    url: "{{ pre_commit_unit_tool['url'] }}"
+    dest: "{{ pre_commit_unit_downloads }}/{{ pre_commit_unit_tool['url'] | basename }}"
+    checksum: "{{ pre_commit_unit_tool['checksum'] }}"
+    owner: "{{ pre_commit_unit_owner }}"
+    group: "{{ pre_commit_unit_group }}"
+    mode: "0644"
+  register: __pre_commit_unit_download
+  until: __pre_commit_unit_download is succeeded
+  retries: 5
+  delay: 5

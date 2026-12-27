@@ -42,11 +42,11 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install pinned Ansible
-        run: pip install -r .github/ci-deployment/ansible_collections/get_sybers/ci_deployment/requirements.txt
+        run: pip install -r ansible_collections/get_sybers/merge/requirements.txt
       - name: Compare with Ansible
         working-directory: ${{ runner.temp }}
         env:
-          ANSIBLE_COLLECTIONS_PATH: ${{ github.workspace }}/.github/ci-deployment
+          ANSIBLE_COLLECTIONS_PATH: ${{ github.workspace }}
           ANSIBLE_COLLECTIONS_SCAN_SYS_PATH: "false"
           ANSIBLE_GATHERING: explicit
           ANSIBLE_DISPLAY_OK_HOSTS: "false"
@@ -58,4 +58,4 @@ jobs:
           CI_PR_HEAD: ${{ github.event.pull_request.head.sha }}
           CI_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           CI_GITHUB_TOKEN: ${{ github.token }}
-        run: ansible-playbook -i localhost, get_sybers.ci_deployment.rules
+        run: ansible-playbook -i localhost, get_sybers.merge.rules

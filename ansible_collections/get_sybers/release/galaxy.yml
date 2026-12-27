@@ -1,0 +1,26 @@
+---
+namespace: get_sybers
+name: release
+version: 1.0.0
+readme: README.md
+license:
+  - MIT
+authors:
+  - Get-Sybers
+description: Checks what a staged release needs before any privilege is granted.
+tags:
+  - tools
+dependencies:
+  get_sybers.pull_request: ">=1.0.0,<2.0.0"
+repository: https://github.com/Get-Sybers/BalrogsGate
+build_ignore:
+  - .ansible
+  - .ansible-lint
+  - .tox
+  - changelogs/.plugin-cache.yaml
+  - extensions/molecule
+  - scripts
+  - test-requirements.txt
+  - tests
+  - tox-ansible.ini
+  - tox.ini

@@ -1,4 +1,4 @@
-# The rules check (get_sybers.ci_deployment.rules): the play reads the rules a
+# The rules check (get_sybers.merge.rules): the play reads the rules a
 # stand-in for GitHub's API says are in force and has to tell a repository whose
 # default branch requires the gate, and whose rule files are in force, from
 # every way in which one is not.
@@ -30,7 +30,7 @@ fail!("reusable-rules.yml: the job may read contents and nothing more") unless
   reusable["permissions"] == { "contents" => "none" } && job["permissions"] == { "contents" => "read" }
 compare = job["steps"].find { |step| step["name"] == "Compare with Ansible" }
 fail!("reusable-rules.yml: the play must run from the installed controller, away from any checkout") unless
-  compare["working-directory"] == "${{ runner.temp }}/ansible" && compare["run"] == "ansible-playbook -i localhost, get_sybers.ci_deployment.rules"
+  compare["working-directory"] == "${{ runner.temp }}/ansible" && compare["run"] == "ansible-playbook -i localhost, get_sybers.merge.rules"
 { "ANSIBLE_GATHERING" => "explicit", "ANSIBLE_CACHE_PLUGIN" => "memory", "ANSIBLE_RETRY_FILES_ENABLED" => "false",
   "CI_DEFAULT_BRANCH" => "${{ github.event.repository.default_branch }}", "CI_GITHUB_TOKEN" => "${{ github.token }}" }.each do |key, value|
   fail!("reusable-rules.yml: #{key} must be #{value}") unless compare.dig("env", key) == value
@@ -45,7 +45,7 @@ fail!("template: must run nightly, by hand and when a rule file changes") unless
   events.key?("schedule") && events.key?("workflow_dispatch") && %w[push pull_request].all? { |event| events.dig(event, "paths") == [".github/rulesets/**"] }
 own = load(".github/workflows/rules.yml")
 fail!("BalrogsGate's own check must use the play as the checkout has it") unless
-  own.dig("jobs", "rules", "steps").last.dig("env", "ANSIBLE_COLLECTIONS_PATH") == "${{ github.workspace }}/.github/ci-deployment"
+  own.dig("jobs", "rules", "steps").last.dig("env", "ANSIBLE_COLLECTIONS_PATH") == "${{ github.workspace }}"
 starts = own["on"] || own[true]
 fail!("BalrogsGate's own check must run nightly, by hand and when a rule file or the check itself changes") unless
   starts.key?("schedule") && starts.key?("workflow_dispatch") &&
@@ -126,13 +126,13 @@ def check(files, in_force, token: TOKEN, visible_bypass: true, table: nil)
     git.call("add", "-A")
     git.call("commit", "-qm", "fixture")
     api(table || routes(in_force, visible_bypass: visible_bypass)) do |url, asked|
-      env = { "ANSIBLE_COLLECTIONS_PATH" => File.join(ROOT, ".github/ci-deployment"), "ANSIBLE_COLLECTIONS_SCAN_SYS_PATH" => "false",
+      env = { "ANSIBLE_COLLECTIONS_PATH" => ROOT, "ANSIBLE_COLLECTIONS_SCAN_SYS_PATH" => "false",
               "ANSIBLE_HOME" => File.join(dir, "ansible"), "ANSIBLE_LOCALHOST_WARNING" => "false", "TMPDIR" => dir,
               "CI_SOURCE" => source, "GITHUB_EVENT_NAME" => "schedule", "GITHUB_REF" => "refs/heads/main",
               "GITHUB_SHA" => `git -C #{source} rev-parse HEAD`.strip, "GITHUB_REPOSITORY" => REPO, "GITHUB_API_URL" => url,
               "CI_DEFAULT_BRANCH" => "main", "CI_GITHUB_TOKEN" => token, "CI_VAULT_FILE" => "", "CI_BEFORE" => "", "CI_PR_NUMBER" => "",
               "http_proxy" => "", "https_proxy" => "", "no_proxy" => "127.0.0.1" }
-      out, err, status = Open3.capture3(env, "ansible-playbook", "-vvv", "-i", "localhost,", "get_sybers.ci_deployment.rules", chdir: dir)
+      out, err, status = Open3.capture3(env, "ansible-playbook", "-vvv", "-i", "localhost,", "get_sybers.merge.rules", chdir: dir)
       said = (out + err)[/Action failed: (\d+ difference\(s\).*?this check changes nothing\.)/m, 1].to_s
       [status.success?, said, asked, out + err]
     end

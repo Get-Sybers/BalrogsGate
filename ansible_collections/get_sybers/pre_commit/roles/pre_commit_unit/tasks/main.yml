@@ -1,0 +1,9 @@
+---
+- name: Validate the inputs
+  ansible.builtin.import_tasks: validate.yml
+
+- name: Make the account that lints
+  ansible.builtin.import_tasks: account.yml
+
+- name: Prepare a place for this host
+  ansible.builtin.import_tasks: place.yml

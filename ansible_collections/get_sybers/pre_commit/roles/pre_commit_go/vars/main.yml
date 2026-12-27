@@ -1,0 +1,69 @@
+---
+pre_commit_go_linter: https://github.com/golangci/golangci-lint
+pre_commit_go_linter_version: '^v2\.[0-9]+\.[0-9]+\Z'
+pre_commit_go_linter_settings:
+  - .golangci.yml
+  - .golangci.yaml
+  - .golangci.toml
+  - .golangci.json
+
+# The files that Go is managed with. __pre_commit_go_* is what tasks/inspect.yml has read.
+pre_commit_go_needs:
+  - file: "{{ __pre_commit_go_prefix }}go.mod"
+    present: "{{ __pre_commit_go_prefix ~ 'go.mod' in pre_commit_go_tracked }}"
+    hint: "'go mod init' writes it."
+  - file: "{{ __pre_commit_go_prefix }}go.sum"
+    present: "{{ __pre_commit_go_prefix ~ 'go.sum' in pre_commit_go_tracked or not __pre_commit_go_requires }}"
+    hint: "Commit what 'go mod tidy' writes."
+  - file: "{{ __pre_commit_go_prefix }}.golangci.yml"
+    present: "{{ __pre_commit_go_configured }}"
+    hint: It may also stand in a folder above, at the root or under .github/.
+
+pre_commit_go_tool:
+  name: golangci-lint
+  url: "{{ pre_commit_go_linter }}/releases/download/{{ __pre_commit_go_version }}/{{ __pre_commit_go_archive }}.tar.gz"
+  # The version is the repository's, so no checksum of it can stand here. tasks/install.yml asks who built it.
+  checksum: ""
+  packed: true
+  program: "{{ __pre_commit_go_archive }}/golangci-lint"
+
+pre_commit_go_environment:
+  GOTOOLCHAIN: auto
+  GOWORK: "off"
+  MODULE: "{{ pre_commit_go_folder }}"
+  GET_ACCESSORS: "{{ pre_commit_go_get_accessors_enabled | string | lower }}"
+
+pre_commit_go_checks:
+  - name: structure
+    silent: false
+    folder: "{{ pre_commit_go_folder }}"
+    argv: "{{ ['bash', '--noprofile', '--norc', '-eo', 'pipefail', pre_commit_unit_given ~ '/structure.sh'] }}"
+    environment: "{{ pre_commit_go_environment }}"
+  # gofmt names the files that it would change and ends well.
+  - name: gofmt
+    silent: true
+    folder: "{{ pre_commit_go_folder }}"
+    argv: "{{ [__pre_commit_go_root['stdout'] ~ '/bin/gofmt', '-l'] + __pre_commit_go_files }}"
+    environment: "{{ pre_commit_go_environment }}"
+  - name: go vet
+    silent: false
+    folder: "{{ pre_commit_go_folder }}"
+    argv: "{{ ['go', 'vet'] + pre_commit_go_vet_flags + ['./...'] }}"
+    environment: "{{ pre_commit_go_environment }}"
+  - name: go mod tidy
+    silent: false
+    folder: "{{ pre_commit_go_folder }}"
+    argv: "{{ ['go', 'mod', 'tidy', '-diff'] }}"
+    environment: "{{ pre_commit_go_environment }}"
+  - name: golangci-lint settings
+    silent: false
+    folder: "{{ pre_commit_go_folder }}"
+    argv: "{{ ['golangci-lint', 'config', 'verify'] + __pre_commit_go_config }}"
+    environment: "{{ pre_commit_go_environment }}"
+  - name: golangci-lint
+    silent: false
+    folder: "{{ pre_commit_go_folder }}"
+    argv: "{{ ['golangci-lint', 'run'] + __pre_commit_go_config + ['./...'] }}"
+    environment: "{{ pre_commit_go_environment }}"
+# What lies behind a build tag is seen only with that tag: one more check to each set.
+pre_commit_go_tag_checks: "{{ lookup('ansible.builtin.template', 'tag-checks.yml.j2') | ansible.builtin.from_yaml }}"

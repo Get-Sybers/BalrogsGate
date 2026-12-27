@@ -1,0 +1,4 @@
+---
+# What every lint role shares. The collection's README describes them.
+pre_commit_source: "{{ lookup('ansible.builtin.env', 'CI_SOURCE') }}"
+pre_commit_work: "{{ lookup('ansible.builtin.env', 'CI_WORK') }}"

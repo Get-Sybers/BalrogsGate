@@ -1,0 +1,4 @@
+FROM debian:13.2-slim
+ARG FIXTURE_VERSION=v1.0.0
+USER 65534:65534
+CMD ["true"]

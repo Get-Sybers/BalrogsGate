@@ -1,0 +1,14 @@
+---
+# The checkout, and what pre_commit_find knows of it: its own files, the versions of its linters, and the module's folder.
+pre_commit_go_source: "{{ pre_commit_source }}"
+pre_commit_go_tracked: "{{ pre_commit_tracked }}"
+pre_commit_go_linters: "{{ pre_commit_linters }}"
+pre_commit_go_folder: "{{ pre_commit_folder }}"
+# Extra flags for go vet.
+pre_commit_go_vet_flags: []
+# Sets of build tags, the tags of one joined by commas. golangci-lint also runs with each.
+pre_commit_go_tags: []
+# Accept exported Get names, for a module that mirrors a foreign API.
+pre_commit_go_get_accessors_enabled: false
+# A token for GitHub's API, to read who built golangci-lint. The inventory supplies it.
+pre_commit_go_token: ""

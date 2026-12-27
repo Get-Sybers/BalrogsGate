@@ -1,0 +1,14 @@
+---
+- name: validate | Require absolute paths
+  ansible.builtin.assert:
+    that:
+      - pre_commit_unit_source is match('^/')
+      - pre_commit_unit_source is directory
+      - pre_commit_unit_work is match('^/')
+      - pre_commit_unit_account is match('^[a-z_][a-z0-9_-]*\Z')
+      - pre_commit_unit_account_group is match('^[a-z_][a-z0-9_-]*\Z')
+      - pre_commit_unit_commit is match('^([0-9a-f]{40}|[0-9a-f]{64})\Z')
+    fail_msg: >-
+      pre_commit_unit_source has to be the absolute path of a checkout, pre_commit_unit_commit a full commit of it, pre_commit_unit_work the
+      absolute path of a folder to work in, and pre_commit_unit_account the name of an account.
+    quiet: true

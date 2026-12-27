@@ -1,0 +1,87 @@
+---
+- name: install | Make a home
+  ansible.builtin.file:
+    path: "{{ pre_commit_ansible_home }}/.config/pip"
+    state: directory
+    owner: "{{ pre_commit_unit_account }}"
+    group: "{{ pre_commit_unit_account_group }}"
+    mode: "0755"
+  become: true
+  become_user: "{{ pre_commit_unit_account }}"
+  environment: "{{ pre_commit_ansible_surroundings }}"
+
+- name: install | Settle how pip installs, whatever the machine says
+  ansible.builtin.template:
+    src: pip.conf.j2
+    dest: "{{ pre_commit_unit_given }}/pip.conf"
+    owner: "{{ pre_commit_unit_owner }}"
+    group: "{{ pre_commit_unit_group }}"
+    mode: "0644"
+
+- name: install | Put that into the home
+  ansible.builtin.file:
+    src: "{{ pre_commit_unit_given }}/pip.conf"
+    dest: "{{ pre_commit_ansible_home }}/.config/pip/pip.conf"
+    state: link
+    owner: "{{ pre_commit_unit_account }}"
+    group: "{{ pre_commit_unit_account_group }}"
+    follow: false
+  become: true
+  become_user: "{{ pre_commit_unit_account }}"
+  environment: "{{ pre_commit_ansible_surroundings }}"
+
+- name: install | Write the pins of the toolchain
+  ansible.builtin.template:
+    src: toolchain.txt.j2
+    dest: "{{ pre_commit_unit_given }}/toolchain.txt"
+    owner: "{{ pre_commit_unit_owner }}"
+    group: "{{ pre_commit_unit_group }}"
+    mode: "0644"
+
+- name: install | Install the toolchain
+  ansible.builtin.pip:
+    requirements: "{{ pre_commit_unit_given }}/toolchain.txt"
+    virtualenv: "{{ pre_commit_ansible_venv }}"
+    virtualenv_command: "python{{ pre_commit_ansible_python_version }} -m venv"
+  become: true
+  become_user: "{{ pre_commit_unit_account }}"
+  environment: "{{ pre_commit_ansible_surroundings }}"
+  register: __pre_commit_ansible_installed
+  until: __pre_commit_ansible_installed is succeeded
+  retries: 3
+  delay: 15
+
+# No module of ansible.builtin installs a collection, and ansible-galaxy fetches one from Git again each time. The stamp is
+# written once it has, and is named after what it installed.
+- name: install | Install the collections that this one needs
+  ansible.builtin.command:
+    argv:
+      - "{{ pre_commit_ansible_venv }}/bin/ansible-galaxy"
+      - collection
+      - install
+      - --offline
+      - -r
+      - "{{ pre_commit_ansible_folder }}/requirements.yml"
+    chdir: "{{ pre_commit_unit_checkout }}"
+    creates: "{{ pre_commit_unit_temp }}/collections-{{ __pre_commit_ansible_stamp }}"
+  become: true
+  become_user: "{{ pre_commit_unit_account }}"
+  environment: "{{ pre_commit_ansible_surroundings }}"
+  register: __pre_commit_ansible_collections
+  until: __pre_commit_ansible_collections['rc'] == 0
+  retries: 3
+  delay: 15
+  changed_when: "'was installed successfully' in __pre_commit_ansible_collections['stdout']"
+
+- name: install | Stamp what was installed
+  ansible.builtin.file:
+    path: "{{ pre_commit_unit_temp }}/collections-{{ __pre_commit_ansible_stamp }}"
+    state: touch
+    access_time: preserve
+    modification_time: preserve
+    owner: "{{ pre_commit_unit_account }}"
+    group: "{{ pre_commit_unit_account_group }}"
+    mode: "0644"
+  become: true
+  become_user: "{{ pre_commit_unit_account }}"
+  environment: "{{ pre_commit_ansible_surroundings }}"

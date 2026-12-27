@@ -1,0 +1,7 @@
+{{ 'failed' if pre_commit_unit_check['name'] in __pre_commit_unit_refused else 'passed' }}
+{% if __pre_commit_unit_result['stdout'] %}
+{{ __pre_commit_unit_result['stdout'] }}
+{% endif %}
+{% if __pre_commit_unit_result['stderr'] %}
+{{ __pre_commit_unit_result['stderr'] }}
+{% endif %}

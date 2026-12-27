@@ -1,0 +1,62 @@
+---
+# In: pull_request_pins_pin. Out: pull_request_pins_latest (version, published, checksum).
+- name: "github | Read the releases of {{ pull_request_pins_pin.github }}"
+  block:
+    - name: "github | Ask GitHub: {{ pull_request_pins_pin.github }}"
+      ansible.builtin.uri:
+        url: "{{ pull_request_pins_github_api }}/repos/{{ pull_request_pins_pin.github }}/releases?per_page=60"
+        headers: "{{ pull_request_pins_headers }}"
+        return_content: true
+      register: pull_request_pins_answer
+      until: pull_request_pins_answer is succeeded
+      retries: 3
+      delay: "{{ pull_request_pins_delay }}"
+      check_mode: false
+      no_log: true
+  rescue:
+    - name: "github | Report the failed read without its details: {{ pull_request_pins_pin.github }}"
+      ansible.builtin.fail:
+        msg: GitHub did not list the releases of {{ pull_request_pins_pin.github }}, so nothing is known about {{ pull_request_pins_pin.version }}.
+
+# The highest version and not the youngest: a project may still release for an older line.
+- name: "github | Take the highest version that is old enough: {{ pull_request_pins_pin.version }}"
+  ansible.builtin.set_fact:
+    pull_request_pins_found: >-
+      {%- set best = namespace(version='') -%}
+      {%- for release in pull_request_pins_answer.json | rejectattr('draft') | rejectattr('prerelease')
+            | selectattr('published_at', 'le', pull_request_pins_ripe_since) -%}
+        {%- set version = (release.tag_name | ansible.builtin.regex_findall(pull_request_pins_tag_form) | first) | default('') -%}
+        {%- if version and (not best.version or version is ansible.builtin.version(best.version, '>')) -%}
+          {%- set best.version = version -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {{ best.version }}
+
+- name: "github | Require a release that counts: {{ pull_request_pins_pin.version }}"
+  ansible.builtin.assert:
+    that: pull_request_pins_found | length > 0
+    fail_msg: None of the newest 60 releases of {{ pull_request_pins_pin.github }} is a plain version that is {{ pull_request_pins_min_age_days }} days old.
+    quiet: true
+
+- name: "github | Read that release: {{ pull_request_pins_pin.version }}"
+  ansible.builtin.set_fact:
+    pull_request_pins_latest:
+      version: "{{ pull_request_pins_found }}"
+      tag: "{{ pull_request_pins_tag }}"
+      published: "{{ pull_request_pins_release.published_at[:10] }}"
+      checksum: >-
+        {{ (pull_request_pins_release.assets | default([])
+            | selectattr('name', 'equalto', pull_request_pins_pin.asset | default('') | replace('{version}', pull_request_pins_found))
+            | map(attribute='digest', default='') | first) | default('', true) | string | ansible.builtin.regex_replace('^sha256:', '') }}
+  vars:
+    pull_request_pins_tag: "{{ pull_request_pins_pin.tag | default('v{version}') | replace('{version}', pull_request_pins_found) }}"
+    pull_request_pins_release: "{{ pull_request_pins_answer.json | selectattr('tag_name', 'equalto', pull_request_pins_tag) | first }}"
+
+- name: "github | Require the file whose checksum is pinned: {{ pull_request_pins_pin.version }}"
+  ansible.builtin.assert:
+    that: pull_request_pins_latest.checksum is match('^[0-9a-f]{64}$')
+    fail_msg: >-
+      Release {{ pull_request_pins_latest.tag }} of {{ pull_request_pins_pin.github }} has no file
+      {{ pull_request_pins_pin.asset | replace('{version}', pull_request_pins_found) }} with a SHA-256 checksum: look at how the project names its files now.
+    quiet: true
+  when: pull_request_pins_pin.asset is defined

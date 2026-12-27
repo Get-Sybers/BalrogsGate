@@ -21,7 +21,10 @@ updates:
 
   - package-ecosystem: pip
     directories:
-      - /.github/ci-deployment/ansible_collections/get_sybers/ci_deployment
+      - /ansible_collections/get_sybers/pre_commit
+      - /ansible_collections/get_sybers/pull_request
+      - /ansible_collections/get_sybers/merge
+      - /ansible_collections/get_sybers/release
       - /templates/ci-deployment
     schedule:
       interval: weekly

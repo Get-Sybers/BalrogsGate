@@ -1,0 +1,33 @@
+---
+argument_specs:
+  main:
+    short_description: Lint one Go module.
+    options:
+      pre_commit_go_source:
+        type: str
+        description: Absolute path of the checkout.
+      pre_commit_go_tracked:
+        type: list
+        elements: str
+        description: The repository's own files.
+      pre_commit_go_linters:
+        type: dict
+        description: The versions that the hooks' file pins, by repository.
+      pre_commit_go_folder:
+        type: str
+        description: The folder of the module.
+      pre_commit_go_vet_flags:
+        type: list
+        elements: str
+        description: Extra flags for go vet.
+      pre_commit_go_tags:
+        type: list
+        elements: str
+        description: Sets of build tags that golangci-lint also runs with, the tags of one joined by commas.
+      pre_commit_go_get_accessors_enabled:
+        type: bool
+        description: Accept exported Get names, for a module that mirrors a foreign API.
+      pre_commit_go_token:
+        type: str
+        no_log: true
+        description: Token to read who built golangci-lint. The inventory supplies it.

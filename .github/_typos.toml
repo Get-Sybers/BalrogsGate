@@ -1,0 +1,4 @@
+# The spelling check of the documentation, reusable-docs.yml and the role pre_commit_common.
+[files]
+# What the scenarios of the lint roles lint. Some of it is wrong on purpose.
+extend-exclude = ["**/extensions/molecule/*/testdata/**"]

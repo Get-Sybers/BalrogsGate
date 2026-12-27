@@ -1,0 +1,69 @@
+---
+# In: pull_request_pins_pin, pull_request_pins_files, pull_request_pins_latest. Writes the release into the files.
+- name: "write | Get the checksum of a source archive: {{ pull_request_pins_pin.version }}"
+  when: pull_request_pins_pin.archive | default(false)
+  block:
+    - name: "write | Make a folder for it: {{ pull_request_pins_pin.version }}"
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: tool-pins-
+      register: pull_request_pins_folder
+
+    # GitHub names no checksum for an archive that it makes itself.
+    - name: "write | Fetch the archive: {{ pull_request_pins_pin.version }}"
+      ansible.builtin.get_url:
+        url: "{{ pull_request_pins_github }}/{{ pull_request_pins_pin.github }}/archive/refs/tags/{{ pull_request_pins_latest.tag }}.tar.gz"
+        dest: "{{ pull_request_pins_folder.path }}/source.tar.gz"
+        mode: "0600"
+      register: pull_request_pins_fetched
+      until: pull_request_pins_fetched is succeeded
+      retries: 3
+      delay: "{{ pull_request_pins_delay }}"
+
+    - name: "write | Work its checksum out: {{ pull_request_pins_pin.version }}"
+      ansible.builtin.stat:
+        path: "{{ pull_request_pins_folder.path }}/source.tar.gz"
+        checksum_algorithm: sha256
+      register: pull_request_pins_archive
+
+    - name: "write | Keep the checksum: {{ pull_request_pins_pin.version }}"
+      ansible.builtin.set_fact:
+        pull_request_pins_latest: "{{ pull_request_pins_latest | ansible.builtin.combine({'checksum': pull_request_pins_archive.stat.checksum}) }}"
+  always:
+    - name: "write | Remove the folder: {{ pull_request_pins_pin.version }}"
+      ansible.builtin.file:
+        path: "{{ pull_request_pins_folder.path }}"
+        state: absent
+      when: pull_request_pins_folder.path is defined
+
+- name: "write | Write the version: {{ pull_request_pins_pin.version }}"
+  ansible.builtin.replace:
+    path: "{{ item }}"
+    regexp: '^([ \t]*{{ pull_request_pins_pin.version }}:[ \t]*"?){{ pull_request_pins_number }}("?[ \t]*)$'
+    replace: '\g<1>{{ pull_request_pins_latest.version }}\g<2>'
+  loop: "{{ pull_request_pins_files }}"
+  loop_control:
+    label: "{{ item | ansible.builtin.basename }}"
+
+- name: "write | Write the checksum: {{ pull_request_pins_pin.version }}"
+  ansible.builtin.replace:
+    path: "{{ item }}"
+    regexp: '^([ \t]*{{ pull_request_pins_pin.checksum }}:[ \t]*"?(?:sha256:)?)[0-9a-f]{64}("?[ \t]*)$'
+    replace: '\g<1>{{ pull_request_pins_latest.checksum }}\g<2>'
+  loop: "{{ pull_request_pins_files }}"
+  loop_control:
+    label: "{{ item | ansible.builtin.basename }}"
+  when: pull_request_pins_pin.checksum is defined
+
+# The lines below a requirement such as `prek==$PREK_VERSION \`, one for each wheel.
+- name: "write | Write the hashes of the wheels: {{ pull_request_pins_pin.version }}"
+  ansible.builtin.replace:
+    path: "{{ item }}"
+    regexp: >-
+      (?P<head>^(?P<pad>[ \t]*){{ pull_request_pins_pin.requirement | ansible.builtin.regex_escape }} \\\n)(?:[ \t]*--hash=sha256:[0-9a-f]{64}(?: \\)?\n)+
+    replace: >-
+      \g<head>{% for hash in pull_request_pins_latest.hashes %}\g<pad>  --hash=sha256:{{ hash }}{{ '' if loop.last else ' \\' }}\n{% endfor %}
+  loop: "{{ pull_request_pins_files }}"
+  loop_control:
+    label: "{{ item | ansible.builtin.basename }}"
+  when: pull_request_pins_pin.requirement is defined

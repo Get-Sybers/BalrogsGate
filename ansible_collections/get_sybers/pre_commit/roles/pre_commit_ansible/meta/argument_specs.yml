@@ -1,0 +1,24 @@
+---
+argument_specs:
+  main:
+    short_description: Lint one Ansible collection.
+    options:
+      pre_commit_ansible_source:
+        type: str
+        description: Absolute path of the checkout.
+      pre_commit_ansible_tracked:
+        type: list
+        elements: str
+        description: The repository's own files.
+      pre_commit_ansible_linters:
+        type: dict
+        description: The versions that the hooks' file pins, by repository.
+      pre_commit_ansible_folder:
+        type: str
+        description: The folder of the collection.
+      pre_commit_ansible_core_version:
+        type: str
+        description: The version of ansible-core where the collection's toolchain pins none.
+      pre_commit_ansible_python_version:
+        type: str
+        description: The version of Python that the toolchain runs on.

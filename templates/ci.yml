@@ -1,0 +1,72 @@
+---
+# CI in gates. Each job calls one workflow, and that workflow is the gate for the
+# next: a job starts only when every job it needs has passed, so nothing
+# expensive runs on a change that something cheap refuses.
+#
+#   screen ─> lint ─> all_green
+#
+# The order stands here and nowhere else, and this file is the same in every
+# repository. The lint gate finds the languages by their own files, such as go.mod
+# or galaxy.yml, and lints what is there. A gate of the repository's own is a job
+# that is put in, with its name under `needs` of what has to wait for it.
+#
+# It holds the linting. The gate of the tests is to follow: until it does, a
+# repository with tests keeps the ci-*.yml of its stack.
+# Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - edited
+  push:
+    branches:
+      - main
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: none
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  screen:
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-gate-screen.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      contents: read
+
+  lint:
+    needs:
+      - screen
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-gate-lint.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      contents: read
+
+  # The one status check that the ruleset requires. It waits for every job above.
+  all_green:
+    name: all_green
+    if: ${{ always() }}
+    needs:
+      - screen
+      - lint
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: none
+    timeout-minutes: 2
+    steps:
+      - name: Every gate passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do
+            if [[ "$result" != success ]]; then exit 1; fi
+          done

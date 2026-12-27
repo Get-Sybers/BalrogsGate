@@ -1,0 +1,36 @@
+---
+- name: install | Copy the pins of prek
+  ansible.builtin.copy:
+    src: prek.txt
+    dest: "{{ pre_commit_unit_given }}/prek.txt"
+    owner: "{{ pre_commit_unit_owner }}"
+    group: "{{ pre_commit_unit_group }}"
+    mode: "0644"
+
+- name: install | Install prek, held to its checksums
+  ansible.builtin.pip:
+    requirements: "{{ pre_commit_unit_given }}/prek.txt"
+    extra_args: --require-hashes
+    virtualenv: "{{ pre_commit_unit_programs }}/prek"
+    virtualenv_command: "{{ ansible_playbook_python }} -m venv"
+  register: __pre_commit_common_prek
+  until: __pre_commit_common_prek is succeeded
+  retries: 3
+  delay: 15
+
+- name: install | Put prek on the path
+  ansible.builtin.file:
+    src: "{{ pre_commit_unit_programs }}/prek/bin/prek"
+    dest: "{{ pre_commit_unit_bin }}/prek"
+    state: link
+    owner: "{{ pre_commit_unit_owner }}"
+    group: "{{ pre_commit_unit_group }}"
+
+- name: install | Install each tool that a check needs
+  ansible.builtin.include_role:
+    name: get_sybers.pre_commit.pre_commit_unit
+    tasks_from: tool
+  loop: "{{ pre_commit_common_tools | selectattr('enabled') | map(attribute='tool') }}"
+  loop_control:
+    loop_var: pre_commit_unit_tool
+    label: "{{ pre_commit_unit_tool['name'] }}"

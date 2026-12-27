@@ -1,0 +1,8 @@
+---
+pre_commit_common_skipped_hooks: "{{ lookup('ansible.builtin.env', 'LINT_SKIP_HOOKS') | ansible.builtin.split(',') | reject('equalto', '') | list }}"
+pre_commit_common_markdown_enabled: "{{ lookup('ansible.builtin.env', 'LINT_MARKDOWN') | bool }}"
+pre_commit_common_links_enabled: "{{ lookup('ansible.builtin.env', 'LINT_LINKS') | bool }}"
+pre_commit_common_spelling_enabled: "{{ lookup('ansible.builtin.env', 'LINT_SPELLING') | bool }}"
+pre_commit_common_comment_budget: "{{ lookup('ansible.builtin.env', 'LINT_COMMENT_BUDGET') | int }}"
+pre_commit_common_comment_budget_total: "{{ lookup('ansible.builtin.env', 'LINT_COMMENT_BUDGET_TOTAL') | int }}"
+pre_commit_common_comment_budget_min_lines: "{{ lookup('ansible.builtin.env', 'LINT_COMMENT_BUDGET_MIN_LINES') | int }}"

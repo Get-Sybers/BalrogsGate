@@ -1,0 +1,9 @@
+---
+galaxy_info:
+  role_name: pull_request_plan
+  namespace: get_sybers
+  author: Get-Sybers
+  description: Compute and write the CI technology gate decision.
+  license: MIT
+  min_ansible_version: "2.19.0"
+dependencies: []

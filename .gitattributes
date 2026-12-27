@@ -1,0 +1,11 @@
+# Every text file is stored and checked out with LF, on every system.
+* text=auto eol=lf
+*.png binary
+
+# Written by .github/scripts/one-job.rb and gates.rb. GitHub folds them in a pull request.
+.github/workflows/reusable-checks.yml linguist-generated
+.github/workflows/reusable-gate-screen.yml linguist-generated
+ansible_collections/get_sybers/pre_commit/roles/pre_commit_common/files/* linguist-generated
+ansible_collections/get_sybers/pre_commit/roles/pre_commit_container/files/* linguist-generated
+ansible_collections/get_sybers/pre_commit/roles/pre_commit_go/files/* linguist-generated
+ansible_collections/get_sybers/pre_commit/roles/pre_commit_unit/vars/main.yml linguist-generated

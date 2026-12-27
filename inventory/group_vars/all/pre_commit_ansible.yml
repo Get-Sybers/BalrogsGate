@@ -1,0 +1,3 @@
+---
+pre_commit_ansible_core_version: "{{ lookup('ansible.builtin.env', 'LINT_ANSIBLE_CORE') }}"
+pre_commit_ansible_python_version: "{{ lookup('ansible.builtin.env', 'LINT_ANSIBLE_PYTHON') }}"

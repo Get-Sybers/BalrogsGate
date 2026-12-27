@@ -1,0 +1,10 @@
+---
+repos:
+  - repo: local
+    hooks:
+      - id: no-tabs
+        name: no tabs
+        language: pygrep
+        entry: "\t"
+        types:
+          - text

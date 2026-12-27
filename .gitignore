@@ -25,6 +25,8 @@ dist/
 *.sarif
 
 # --- Ansible ---
+.tox/
+*.tar.gz
 *.retry
 .ansible/
 tests/output/

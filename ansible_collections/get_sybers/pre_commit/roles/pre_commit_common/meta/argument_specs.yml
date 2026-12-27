@@ -1,0 +1,42 @@
+---
+argument_specs:
+  main:
+    short_description: Lint what every repository has, whatever its languages.
+    options:
+      pre_commit_common_tracked:
+        type: list
+        elements: str
+        description: The repository's own files.
+      pre_commit_common_hooks_file:
+        type: str
+        description: The hooks' file, or nothing.
+      pre_commit_common_hook_ids:
+        type: list
+        elements: str
+        description: The ids of the hooks in it.
+      pre_commit_common_languages:
+        type: list
+        elements: str
+        description: The lint roles that run for this repository.
+      pre_commit_common_skipped_hooks:
+        type: list
+        elements: str
+        description: Ids of hooks to leave out.
+      pre_commit_common_markdown_enabled:
+        type: bool
+        description: Run the hook markdownlint-cli2.
+      pre_commit_common_links_enabled:
+        type: bool
+        description: Check links and anchors inside the repository.
+      pre_commit_common_spelling_enabled:
+        type: bool
+        description: Check the spelling of the documentation.
+      pre_commit_common_comment_budget:
+        type: int
+        description: Most comment lines of a file, in per cent. 0 turns the check off.
+      pre_commit_common_comment_budget_total:
+        type: int
+        description: Most comment lines of the repository, in per cent.
+      pre_commit_common_comment_budget_min_lines:
+        type: int
+        description: Lines that a file needs before its own share is judged.

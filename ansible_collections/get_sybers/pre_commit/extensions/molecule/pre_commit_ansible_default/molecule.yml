@@ -1,0 +1,51 @@
+---
+# Runs on the machine itself, below the ephemeral folder of the scenario.
+prerun: false
+driver:
+  name: default
+platforms:
+  - name: collection
+provisioner:
+  name: ansible
+  env:
+    ANSIBLE_COLLECTIONS_PATH: ${MOLECULE_PROJECT_DIRECTORY}/../../..
+    ANSIBLE_INJECT_FACTS_AS_VARS: "false"
+    ANSIBLE_PIPELINING: "true"
+  inventory:
+    group_vars:
+      all:
+        ansible_connection: local
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+        pre_commit_source: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/run/source"
+        # Outside the home of the user of the run, which the account that lints cannot enter.
+        pre_commit_work: /var/tmp/molecule-pre_commit_ansible-default
+        # Git keeps the commit in the file that HEAD names.
+        pre_commit_commit: >-
+          {{ lookup('ansible.builtin.file', pre_commit_source ~ '/.git/refs/heads/'
+             ~ (lookup('ansible.builtin.file', pre_commit_source ~ '/.git/HEAD') | basename)) }}
+        pre_commit_tracked:
+          - ansible.cfg
+          - collection/CHANGELOG.md
+          - collection/README.md
+          - collection/galaxy.yml
+          - collection/meta/runtime.yml
+          - collection/playbooks/greet.yml
+          - collection/requirements.txt
+          - collection/requirements.yml
+        pre_commit_linters:
+          https://github.com/ansible/ansible-lint: v26.11.1
+        pre_commit_folder: collection
+        pre_commit_ansible_python_version: "3"
+        __pre_commit_ansible_path: "{{ pre_commit_work }}/reports/{{ inventory_hostname }} {{ item['check'] }}.log"
+# Without idempotence: these roles lint and deploy nothing, so no second run has anything to prove.
+scenario:
+  test_sequence:
+    - cleanup
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - converge
+    - verify
+    - cleanup
+    - destroy
