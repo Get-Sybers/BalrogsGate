@@ -31,6 +31,12 @@ argument_specs:
       pre_commit_common_spelling_enabled:
         type: bool
         description: Check the spelling of the documentation.
+      pre_commit_common_current_enabled:
+        type: bool
+        description: Check that the documents keep up with the files.
+      pre_commit_common_event:
+        type: str
+        description: The GitHub event. Only a pull request has a base that says what it takes away.
       pre_commit_common_comment_budget:
         type: int
         description: Most comment lines of a file, in per cent. 0 turns the check off.

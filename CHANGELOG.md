@@ -12,11 +12,17 @@ The versions up to v0.9.0 are described in their [releases](https://github.com/G
   `release`.
 - `get_sybers.pre_commit`, which drives the lint gate. It finds the languages of a repository by their
   own files and runs what the repository brings along as an account without rights.
+- A check that keeps documents up with the files, in `reusable-docs.yml`, `reusable-checks.yml` and the lint gate. Every
+  reusable workflow, role, Go command and page of `docs/` has to be named in a document, and nothing that a pull request
+  takes away. **It can turn a repository red that was green:** name what it lists, or set `current: false`.
 
 ### Fixed
 
 - The search for secrets reads the history of the commit it runs on. It read every branch, so a key in one branch failed
   the runs of all the others.
+- Ansible no longer warns that DSA is deprecated. `ansible-core` still imports it, so the Ansible gate, the lint gate and
+  the release of a template install `cryptography` below 51, where the caller does not pin it. The release hid the warning
+  until now. **A manifest in `.github/ci-deployment/` takes `cryptography==50.0.2` from the template.**
 
 ### Removed
 

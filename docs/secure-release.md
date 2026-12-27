@@ -24,7 +24,9 @@ availability.
 
 Before publishing the first BalrogsGate release, enable **Release immutability**
 in its settings. Publish each exact version from a reviewed commit on `main`
-after the CI run for that commit, which every push to `main` starts, has passed. Never move or reuse a published version; publish a new patch
+after the CI run for that commit, which every push to `main` starts, has passed, and after
+[every test case in BalrogsFurnace](testing.md#running-the-cases) was refused by its gate: they
+call that very `main`. Never move or reuse a published version; publish a new patch
 release for fixes.
 
 [GitHub reusable workflow access rules](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#access-to-reusable-workflows)

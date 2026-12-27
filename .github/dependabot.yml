@@ -35,6 +35,10 @@ updates:
         patterns:
           - "*"
     ignore:
+      # From 51 on it deprecates DSA, which ansible-core imports. tests/deprecations.rb says when this can go.
+      - dependency-name: cryptography
+        versions:
+          - ">=51"
       # 2.22 needs Python 3.13, and the planner runs on 3.12.
       - dependency-name: ansible-core
         update-types:

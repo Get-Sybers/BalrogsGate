@@ -11,7 +11,8 @@
 # that is put in, with its name under `needs` of what has to wait for it.
 #
 # It holds the linting. The gate of the tests is to follow: until it does, a
-# repository with tests keeps the ci-*.yml of its stack.
+# repository with tests keeps the ci-*.yml of its stack, or puts its technology gates
+# behind `lint` as docs/caller-implementation.md shows.
 # Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
 name: CI
 

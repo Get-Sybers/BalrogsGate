@@ -17,11 +17,11 @@ template is named after the workflow file it becomes.
 | Plan | `reusable-changes.yml` | Plan whether the technology gate is needed | All `ci-*.yml` |
 | Gate 1 | `reusable-gate-screen.yml` | What refuses a change by itself: the policy of the repository, secrets, workflows. [One gate opens the next](#one-gate-opens-the-next) | `ci.yml` |
 | Gate 2 | `reusable-gate-lint.yml` | All linting, in one job that Ansible drives: find the languages -> install what lints them -> lint everything side by side | `ci.yml` |
-| 1 Lint | `reusable-lint.yml` | Structure, hooks (prek) and that [the common ones](#the-hooks-that-every-repository-runs) are there, [Ansible from GitHub alone](#ansible-comes-from-github), secrets (gitleaks history), comment budget (scc), PR title; run in parallel | All `ci-*.yml` |
+| 1 Lint | `reusable-lint.yml` | Structure, hooks (prek) and that [the common ones](#the-hooks-that-every-repository-runs) are there, [Ansible from GitHub alone](#ansible-comes-from-github), secrets (gitleaks over the history of the commit), comment budget (scc), PR title; run in parallel | All `ci-*.yml` |
 | 1 Lint | `reusable-latest-release.yml` | Every pin of BalrogsGate names its latest release, and Dependabot looks for the next one | The lint tier calls it. A job in the CI of a repository [without that tier](caller-implementation.md#a-repository-with-a-ci-of-its-own) |
 | 1 Lint | `reusable-openssf.yml` | A security policy by which a vulnerability can be reported, private reports switched on, the OpenSSF scan in place | The lint tier calls it. A job in the CI of a repository [without that tier](caller-implementation.md#a-repository-with-a-ci-of-its-own) |
 | 1 Lint and docs | `reusable-checks.yml` | Every check of the two tiers in one job, for a [private repository](caller-implementation.md#a-private-repository) | `private-ci.yml` |
-| 1 Docs | `reusable-docs.yml` | Markdown (markdownlint-cli2 at the caller's pin), offline links and anchors (lychee), spelling (typos); run in parallel | All `ci-*.yml` |
+| 1 Docs | `reusable-docs.yml` | Markdown (markdownlint-cli2 at the caller's pin), offline links and anchors (lychee), spelling (typos), [documents that keep up](#documents-that-keep-up) with the files; run in parallel | All `ci-*.yml` |
 | 2 Go | `reusable-go.yml` | find every `go.mod` -> per module, natively: structure, gofmt, `go vet`, `go mod tidy -diff`, golangci-lint at the caller's pin -> build and test on each platform, then the build-tag sets and other platforms the caller asked for and the `go generate` check; every fuzz test for a while, where the caller asks for it; the module fetched as Go's proxy would serve it and built from outside; govulncheck | `ci-go.yml` |
 | 2 Shell | `reusable-shell.yml` | `make conform` (shfmt, shellcheck, bats) | `ci-shell.yml` |
 | 2 Ansible | `reusable-ansible.yml` | caller-pinned ansible-lint over the repository, then in the collection's directory: pins, changelog, build -> tox-ansible sanity/unit matrices from `tox-ansible.ini` -> molecule, integration matrix | `ci-ansible.yml` |
@@ -104,8 +104,8 @@ screen ─> lint ─> all_green
 
 `reusable-gate-lint.yml` checks out the play `get_sybers.pre_commit.lint_repository`
 from the very commit of BalrogsGate that the workflow is of. A caller installs nothing
-and has no second pin to raise. The collection holds what lints and nothing else: each stage has one of its own. The
-play has two steps:
+and has no second pin to raise. The collection holds what lints and nothing else: each
+stage has one of its own. The play has two steps:
 
 1. **Find.** `pre_commit_find` reads the tracked files and adds every language, and every
    folder of it, to the inventory.
@@ -116,7 +116,7 @@ play has two steps:
 
 | Role | Finds | Has to be there as well | Lints |
 | --- | --- | --- | --- |
-| `pre_commit_common` | Every repository | Nothing | The hooks that the screen has not run, Markdown among them, links, spelling, the comment budget |
+| `pre_commit_common` | Every repository | Nothing | The hooks that the screen has not run, Markdown among them, links, spelling, [documents that keep up](#documents-that-keep-up), the comment budget |
 | `pre_commit_go` | `go.mod` | `go.sum`, unless the module requires nothing; `.golangci.yml` in the module's folder, in one above it or under `.github/`; golangci-lint's version among the hooks | Structure, gofmt, `go vet`, `go mod tidy`, golangci-lint |
 | `pre_commit_ansible` | `galaxy.yml` | `ansible.cfg` and a `test-requirements.txt` or `requirements.txt`, beside it or at the root; `requirements.yml` beside it; ansible-lint's version among the hooks | ansible-lint, build, and where their files are there the pins, the changelog and sanity |
 | `pre_commit_container` | `Dockerfile` and `Containerfile`, also with a name before or behind | Nothing | hadolint, the version of a changed image |
@@ -136,18 +136,28 @@ play has two steps:
   `galaxy.yml` an `ansible.cfg` says so of Ansible.
 - **All checks report**, whichever failed. The last step of the job shows what each
   one said, the failed ones last.
-- **A new language is a role and a row.** The role is named `lint_<language>`, and the
-  row stands in the table of `pre_commit_find`. No workflow and no other role changes.
+- **A new language is a role and a row.** The role is named `pre_commit_<language>`,
+  and the row stands in the table of `pre_commit_find`. No workflow and no other role changes.
 - **Each check has one home.** A role runs a linter as a row of its table, and a test
-  holds the row to the flags of the step in the workflows above. The three checks that
+  holds the row to the flags of the step in the workflows above. The four checks that
   are programs of their own are copies, and `.github/scripts/gates.rb` writes them and
   every pinned version.
 - **What lies below** `testdata/`, `vendor/`, `third_party/` or `node_modules/` is not
   the repository's own and is not looked at.
 
-**It holds the linting and not yet the tests**, which get a gate of their own behind it
-([issue 68](https://github.com/Get-Sybers/BalrogsGate/issues/68)). Until then a
-repository with tests keeps the `ci-*.yml` of its stack.
+### The tests behind the linting
+
+A gate for the tests of every language, driven by Ansible like the linting, is
+[still to come](https://github.com/Get-Sybers/BalrogsGate/issues/68). Until then a repository
+with tests has two ways:
+
+- It keeps the `ci-*.yml` of its stack.
+- It takes `ci.yml` and [puts its technology gates behind `lint`](caller-implementation.md#technology-gates-behind-the-lint-gate).
+  No test then starts before all linting has passed, in every language. The price is that a
+  technology gate lints its own language once more.
+
+[BalrogsFurnace](testing.md#in-balrogsfurnace) goes the second way, with Go, Ansible, shell
+and an image, and shows for each gate what it refuses.
 
 ## Running only when needed
 
@@ -295,10 +305,34 @@ tried again: a download five times, an installation three times, the build of an
 image once more. The second build starts at the step that failed. A job that
 checks a repository out has at least ten minutes, because a checkout tries three
 times and waits up to 135 seconds for each connection. `tests/retries.rb` holds
-every workflow to this that BalrogsGate's own CI runs.
+every workflow to this.
 
 A runner that cannot reach GitHub at all fails its job all the same. **Re-run
 failed jobs** starts them on another one.
+
+## Documents that keep up
+
+A document goes out of date in silence: something is added and no document names it, or it is
+renamed and the document names the old one. The docs tier and the lint gate hold the documents
+to the files. Nobody has to write a list: what there is, is found by its own files.
+
+| Has to be named in a document | Found by |
+| --- | --- |
+| A reusable workflow | A file in `.github/workflows/` with `workflow_call` |
+| A role of a collection | A folder in `roles/` beside a `galaxy.yml` |
+| A command of a Go module | A folder in `cmd/` beside a `go.mod` |
+| A page of the documentation | A file right in `docs/` |
+
+- **Named** means that the name stands there as a whole word. What lies in the folder of the
+  role or command itself does not count, and neither does the page itself: nobody finds those
+  without the name.
+- **What a pull request deletes or renames** may not be named any more, in no document. Its
+  path counts, and its name alone where that is no plain word and nothing else here has it.
+- **A changelog is left alone**, because it tells of what was there. So is what lies below
+  `testdata/`, `vendor/`, `third_party/` or `node_modules/`.
+
+`current: false` turns the check off. It knows names and not meaning: that a sentence is still
+true is for whoever reviews the change.
 
 ## Comment budget
 
@@ -406,6 +440,13 @@ code, moving design notes into `docs/`, or splitting the file.
   and `tools.yml` fails every week that one is behind. The role
   `get_sybers.pull_request.tool_pins` does both the comparison and, in a clone,
   the raise. Dependabot raises the actions.
+- A deprecation warning is not hidden: it says what will stop working. What BalrogsGate
+  installs warns of none, and `tests/deprecations.rb` holds it to that. Where no release
+  leaves the old way out yet, the package that warns is held below the version that does,
+  with its reason, and the test fails once the reason is gone. One hold is in force:
+  `cryptography` below 51, because `ansible-core` still imports DSA keys. When DSA is removed,
+  Ansible's own SSH agent would switch itself off without a word. A caller that pins
+  `cryptography` itself keeps its version.
 - Linter versions come from the repository's `.pre-commit-config.yaml`; BalrogsGate
   pins only the runner-side tools. Callers keep that file and every other tool
   configuration in `.github/` or at the root (`.github/` wins); see
@@ -474,7 +515,8 @@ code, moving design notes into `docs/`, or splitting the file.
    Add the handbook's mandatory files (`repository/template/000-git` plus the
    stack template). Shell and other stacks also need a `Makefile` with
    `conform`; Go needs only its `go.mod` files and `.golangci.yml`.
-2. Copy the matching `ci-*.yml` and pin an exact release tag.
+2. Copy the matching `ci-*.yml`, or `ci.yml` for [the gates that open one another](#one-gate-opens-the-next),
+   and pin an exact release tag.
 3. Pilot a documentation-only PR (docs runs, gate skipped, `all_green` green),
    a code PR (gate runs after lint and docs), a failing lint PR (gate never
    starts, `all_green` red), and a PR whose gate is switched off by hand
@@ -483,21 +525,6 @@ code, moving design notes into `docs/`, or splitting the file.
 4. Add `links.yml`, `update.yml`, `rules.yml` and `scorecard.yml`; add a release
    template if the repository ships artifacts.
 
-BalrogsGate tests itself with the same shape (`.github/workflows/ci.yml`), and
-runs each gate it can on something of its own, so a change to one is run by
-the pull request that makes it:
-
-| Job | Runs | On |
-| --- | --- | --- |
-| `gate-screen`, `gate-lint` | the gates of `templates/ci.yml`, in their order | the whole repository with its stand-ins |
-| `molecule` | `make molecule`: every scenario of every lint role | the fixture of each scenario |
-| `test` | the conform gate, `make test` | the tests |
-| `ansible` | the Ansible gate with every part of it | the stand-in collection under `tests/collections/`; ansible-lint covers the whole repository |
-| `go`, `version`, `release-go` | the Go gate; the version release and the GoReleaser release, both without publishing | the stand-in module under `tests/gomodule/` |
-| `image`, `image-version` | the container gate; the version rule | the stand-in images under `tests/images/` |
-
-Run the checks locally with `make lint` (Go and shellcheck), `make test` (Ruby, Go,
-Git, Bash, `jq`, `yq`, the pinned Ansible and Docker; without Docker the one test that
-needs a registry says that it did not run) and `make molecule` (the pinned Ansible and
-Molecule, Go, `gh` and a token in `CI_GITHUB_TOKEN`), or all of them with
-`make conform`.
+BalrogsGate tests itself with the same shape, and
+[BalrogsFurnace](https://github.com/Get-Sybers/BalrogsFurnace) shows it from the side of a
+caller: see [How BalrogsGate is tested](testing.md).

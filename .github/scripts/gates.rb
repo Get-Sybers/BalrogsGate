@@ -125,9 +125,10 @@ ABOUT
 
 # ---- the lint gate: what its roles take over
 ROLES = "ansible_collections/get_sybers/pre_commit/roles"
-# A check is a command in the table of its role. These three are programs of their own, and no module does their work.
+# A check is a command in the table of its role. These four are programs of their own, and no module does their work.
 SCRIPTS = {
   "pre_commit_common/files/comment-budget.sh" => ["lint", "comments", "Hold every file and the repository to the budget"],
+  "pre_commit_common/files/documents.sh" => ["docs", "current", "The documents keep up with the files"],
   "pre_commit_go/files/structure.sh" => ["go", "lint", "Structure of the module"],
   "pre_commit_container/files/image-version.sh" => ["image-version", "version", "Hold every Dockerfile to its version"]
 }.freeze

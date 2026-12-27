@@ -11,8 +11,8 @@
 
     - name: Require one report to a check
       ansible.builtin.assert:
-        that: __pre_commit_common_reports['matched'] == 5
-        fail_msg: "Expected 5 reports, and found {{ __pre_commit_common_reports['files'] | map(attribute='path') | map('basename') | join(', ') }}."
+        that: __pre_commit_common_reports['matched'] == 6
+        fail_msg: "Expected 6 reports, and found {{ __pre_commit_common_reports['files'] | map(attribute='path') | map('basename') | join(', ') }}."
 
     - name: Require the ending of each check
       ansible.builtin.assert:
@@ -25,6 +25,8 @@
         - check: links
           ending: passed
         - check: spelling
+          ending: passed
+        - check: documents
           ending: passed
         - check: comment lines
           ending: passed

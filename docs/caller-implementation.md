@@ -28,7 +28,7 @@ token; it acts as the user and reaches every repository the user can reach.
 
 ## BalrogsGate is public
 
-Anyone can read BalrogsGate's workflows, Ansible collection, documentation
+Anyone can read BalrogsGate's workflows, Ansible collections, documentation
 and Actions logs. It therefore stores only CI definitions: no secrets,
 security reports, inventories or tool caches (`.gitignore` excludes Ansible
 and test caches and vault password files). Security reports are kept
@@ -62,7 +62,7 @@ which action it was.
 
 | Workflow | Actions from elsewhere |
 | --- | --- |
-| Every check: lint, docs, Ansible, Go, shell, conform, container | none |
+| Every check: the gates `screen` and `lint`, the tiers lint and docs, Ansible, Go, shell, conform, container | none |
 | `scorecard.yml` of a public repository | `ossf/scorecard-action` |
 | `reusable-release-image.yml` | `docker/login-action`, `docker/setup-buildx-action`, `docker/setup-qemu-action`, `sigstore/cosign-installer` |
 
@@ -279,7 +279,7 @@ reads `.lycheeignore` from the working directory only, so with
 | Optional: `.sccignore` | The repository | `reusable-lint.yml` comment budget: files exempted, one per line, each with a comment saying why |
 | Stack files: for Go, each module's `go.mod` and `.golangci.yml` (with golangci-lint pinned in `.pre-commit-config.yaml`); for shell and other stacks, a `Makefile` with `conform` | Handbook stack template | The technology gate |
 | `docker-bake.hcl` and `.hadolint.yaml` | The repository | Container images: the Bake file lists every image, the other file says which hadolint rules the images break on purpose, and why |
-| `.github/workflows/ci.yml` | `templates/ci-<stack>.yml`, or [`templates/private-ci.yml`](#a-private-repository) | Every repository |
+| `.github/workflows/ci.yml` | `templates/ci-<stack>.yml`; `templates/ci.yml` for [the gates that open one another](#technology-gates-behind-the-lint-gate); or [`templates/private-ci.yml`](#a-private-repository) | Every repository |
 | `.github/workflows/links.yml`, `update.yml` | `templates/` | Recommended for private and public callers |
 | `.github/workflows/rules.yml`, with the rules as `.github/rulesets/main.json` and `tags.json` and the [controller manifest](#ansible-deployment-controller) | `templates/rules.yml`; the rule files from the handbook template | Every repository that requires `all_green` |
 | `.github/workflows/scorecard.yml` | `templates/` | Every public repository: the [OpenSSF practices](ci-workflow-standard.md#openssf-practices) |
@@ -296,8 +296,9 @@ published `vX.Y.Z` release tag; see [How callers consume CI](secure-release.md#h
 
 The Ansible CI and staged release templates run plays of BalrogsGate's collections
 `get_sybers.pull_request` and `get_sybers.release`, and `rules.yml` one of `get_sybers.merge`.
-The collections are not vendored. Each caller keeps a two-file manifest in
-`.github/ci-deployment/`, copied from `templates/ci-deployment/`:
+The collections are not vendored. Each caller of these keeps a two-file manifest in
+`.github/ci-deployment/`, copied from `templates/ci-deployment/`. The lint gate of `ci.yml`
+needs none: it takes `get_sybers.pre_commit` from the commit of BalrogsGate that it is of itself.
 
 | File | Contents |
 | --- | --- |
@@ -399,6 +400,33 @@ that does not start on a pull request, and names each with its reason. A red
 request how it was proven. The caller templates do not carry the job, since
 the list is the caller's to write: add the job together with the first entry
 in `not-run`.
+
+### Technology gates behind the lint gate
+
+`templates/ci.yml` ends with the linting. A repository with tests puts the gate of its stack
+behind it, and names that gate in the `needs` of `all_green`:
+
+```yaml
+  go:
+    needs:
+      - lint
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-go.yml@vX.Y.Z
+    permissions:
+      contents: read
+
+  all_green:
+    needs:
+      - screen
+      - lint
+      - go
+```
+
+A gate that is missing there is not judged at all. There is no plan in this file, so every gate
+runs on every change, a change of the documentation among them. Several gates stand beside one
+another and each needs `lint`. The
+[`ci.yml` of BalrogsFurnace](https://github.com/Get-Sybers/BalrogsFurnace/blob/main/.github/workflows/ci.yml)
+has one each for Go, Ansible, shell and an image. It names BalrogsGate at `main`, which is for
+[trying BalrogsGate out](testing.md#in-balrogsfurnace) alone: yours names a release.
 
 ### More than one gate
 
@@ -645,8 +673,8 @@ not ask for a new version.
 ### A private repository
 
 GitHub bills each job of a private repository as a full minute at least. The
-lint and docs tiers are ten short jobs, and the plan, the verdict and `all_green`
-are three more: thirteen minutes for about two of work, on every run. So
+lint and docs tiers are eleven short jobs, and the plan, the verdict and `all_green`
+are three more: fourteen minutes for about two of work, on every run. So
 `templates/private-ci.yml` calls `reusable-checks.yml`, which runs every check of
 the two tiers in one job. That job and `all_green` come to about three.
 
@@ -739,6 +767,10 @@ their next release alone, so the run's summary lists it and goes on. The list
 of what is in a template is attached to its image.
 
 ## Verification checklist
+
+These show that the settings of *your* repository work. What a gate refuses, and that nothing
+behind it starts, is shown by the [test cases in BalrogsFurnace](testing.md#a-test-case-is-a-branch).
+`ci.yml` and `private-ci.yml` have no plan: leave out steps 1 and 4 with them.
 
 1. Open a documentation-only PR. Expected: lint and docs pass, the technology gate is
    skipped and `all_green` passes.

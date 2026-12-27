@@ -9,6 +9,9 @@ pre_commit_common_skipped_hooks: []
 pre_commit_common_markdown_enabled: true
 pre_commit_common_links_enabled: true
 pre_commit_common_spelling_enabled: true
+pre_commit_common_current_enabled: true
+# The GitHub event. Only a pull request has a base that says what it takes away.
+pre_commit_common_event: push
 # Most comment lines of a file, and of the repository, in per cent of its comment and code lines. 0 turns the check off.
 pre_commit_common_comment_budget: 40
 pre_commit_common_comment_budget_total: 25

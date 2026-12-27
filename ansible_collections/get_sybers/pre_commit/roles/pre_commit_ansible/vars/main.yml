@@ -1,6 +1,11 @@
 ---
 pre_commit_ansible_linter: https://github.com/ansible/ansible-lint
 pre_commit_ansible_linter_version: '^v?[0-9]+\.[0-9]+\.[0-9]+\Z'
+# ansible-core imports DSA, which cryptography deprecates from this version on. No ansible-core leaves it out yet:
+# ansible/ansible issue 88014. tests/deprecations.rb of BalrogsGate says when this can go.
+pre_commit_ansible_cryptography_below: 51
+__pre_commit_ansible_pinned: >-
+  {{ lookup('ansible.builtin.file', pre_commit_ansible_source ~ '/' ~ __pre_commit_ansible_toolchain) if __pre_commit_ansible_toolchain else '' }}
 # A home of its own, where Ansible keeps its collections, and the programs of its own toolchain first.
 pre_commit_ansible_home: "{{ pre_commit_unit_place }}/home"
 pre_commit_ansible_venv: "{{ pre_commit_unit_place }}/venv"

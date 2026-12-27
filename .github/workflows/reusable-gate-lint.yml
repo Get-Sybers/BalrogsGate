@@ -4,9 +4,9 @@
 # they are managed with, such as go.mod or galaxy.yml, installs what lints them, and lints
 # everything side by side. No caller names a language.
 #
-# A language is a role of that collection, lint_<language>, and a row in the table
-# of pre_commit_find. What every repository has is one of them, pre_commit_common: the hooks,
-# Markdown, links, spelling and the comment budget. All checks report, whichever
+# A language is a role of that collection, pre_commit_<language>, and a row in the
+# table of pre_commit_find. What every repository has is one of them, pre_commit_common: the hooks,
+# Markdown, links, spelling, documents that keep up and the comment budget. All checks report, whichever
 # failed, and a language that is only half there is told which files it lacks.
 #
 # What a repository brings along, its hooks, packages and linters, runs as an account
@@ -33,6 +33,10 @@ on:
         default: true
       spelling:
         description: Spell-check documentation with typos (reads _typos.toml, .typos.toml or typos.toml)
+        type: boolean
+        default: true
+      current:
+        description: Every reusable workflow, role, Go command and page of docs/ is named in a document, and nothing that a pull request takes away
         type: boolean
         default: true
       comment-budget:
@@ -150,6 +154,7 @@ jobs:
           LINT_MARKDOWN: ${{ inputs.markdown }}
           LINT_LINKS: ${{ inputs.links }}
           LINT_SPELLING: ${{ inputs.spelling }}
+          LINT_CURRENT: ${{ inputs.current }}
           LINT_COMMENT_BUDGET: ${{ inputs.comment-budget }}
           LINT_COMMENT_BUDGET_TOTAL: ${{ inputs.comment-budget-total }}
           LINT_COMMENT_BUDGET_MIN_LINES: ${{ inputs.comment-budget-min-lines }}

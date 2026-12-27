@@ -1,0 +1,3 @@
+---
+added:
+  - pre_commit_common - checks that the documents keep up with the files.
