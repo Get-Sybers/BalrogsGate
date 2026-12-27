@@ -1,0 +1,228 @@
+#!/usr/bin/env ruby
+# Writes .github/workflows/reusable-screen.yml: the first two stages of the staged gate, in one job. Each check is
+# taken over word for word from the workflow that holds it, so it is changed there alone, and only the stage it
+# belongs to stands here. Run it after such a change; tests/stages.rb holds the file to what this writes.
+require_relative "tiers"
+
+HOOKS = "Every hook over every file"
+PRESENT = "steps.modules.outputs.present || inputs.present"
+
+# Workflow, job, and the condition that switches its steps off. `only` names the steps that are taken, and
+# without it every step of the job is.
+Part = Struct.new(:workflow, :job, :condition, :only)
+def part(workflow, job, condition = nil, only: nil) = Part.new(workflow, job, condition, only)
+
+# What refuses a change by itself: the plan, the policy of the repository, secrets and workflows.
+SCREEN = [
+  part("changes", "plan", only: ["Name the modules that the change touches"]),
+  part("lint", "structure", "inputs.structure"),
+  part("lint", "hooks", only: ["Ansible takes its collections and roles from GitHub", "The hooks that every repository runs are there"]),
+  part("lint", "pr-title", "github.event_name == 'pull_request'"),
+  part("latest-release", "latest-release", "inputs.latest-release"),
+  part("openssf", "practices", "inputs.openssf"),
+  part("lint", "secrets")
+].freeze
+# What needs no toolchain of a language beyond gofmt.
+QUICK = [
+  part("docs", "markdown", "inputs.markdown"),
+  part("docs", "links", "inputs.links"),
+  part("docs", "spelling", "inputs.spelling"),
+  part("go", "lint", "contains(#{PRESENT}, '\"go\"')", only: ["gofmt"]),
+  part("container", "hadolint", "steps.dockerfiles.outputs.dockerfiles != '[]'"),
+  part("image-version", "version", "inputs.version-arg != ''"),
+  part("lint", "comments", "inputs.comment-budget > 0")
+].freeze
+ONCE = ["Cache hook environments", "Install prek"].freeze
+# These conditions belong to the workflow that a step comes from and say nothing here.
+THEIRS = ["${{ !inputs.ansible-plan }}", "inputs.stage != 'lint'"].freeze
+# The hooks of the screen. Every other one is a quick lint.
+EARLY = %w[
+  actionlint check-added-large-files check-case-conflict check-dependabot check-github-workflows
+  check-illegal-windows-names check-merge-conflict check-symlinks destroyed-symlinks detect-private-key
+  forbid-submodules pinact zizmor
+].freeze
+
+def on(terms) = "        if: ${{ #{['!cancelled()', *terms].compact.map { |term| term.match?(/[=>|]/) ? "(#{term})" : term }.join(' && ')} }}\n"
+
+# One step under its new condition, with what is named differently here.
+def placed(step, *terms)
+  own = step[/^        if: (.*)\n/, 1]
+  own = nil if THEIRS.include?(own)
+  step.sub(/^        if: .*\n/, "").sub("\n") { "\n#{on([*terms, own])}" }
+      .gsub("inputs.grace-days", "inputs.latest-release-grace-days")
+      .gsub("needs.images.outputs.dockerfiles", "steps.dockerfiles.outputs.dockerfiles")
+      .gsub("prek-${{ runner.os }}", "prek-${{ inputs.stage }}-${{ runner.os }}")
+end
+
+def taken(parts, *stage)
+  parts.flat_map do |part|
+    steps = Tiers.steps(part.workflow, part.job).reject { |step| Tiers.title(step).start_with?("Checkout") || ONCE.include?(Tiers.title(step)) }
+    if part.only
+      missing = part.only - steps.map { |step| Tiers.title(step) }
+      raise "reusable-#{part.workflow}.yml no longer has the steps #{missing}" unless missing.empty?
+      steps = steps.select { |step| part.only.include?(Tiers.title(step)) }
+    end
+    steps.map { |step| placed(step, *stage, part.condition) }
+  end
+end
+
+hook_steps = Tiers.steps("lint", "hooks").to_h { |step| [Tiers.title(step), step] }
+hooks = lambda do |name, list, stage|
+  step = hook_steps.fetch(HOOKS).sub(HOOKS, name).sub("${{ inputs.skip-hooks }}", "${{ steps.hooks.outputs.#{list} }}")
+  placed(step, stage)
+end
+setup_go = Tiers.source("go")[%r{uses: (actions/setup-go@.*)$}, 1]
+checkout = Tiers.source("lint")[%r{uses: (actions/checkout@.*)$}, 1]
+
+IN_SCREEN = "inputs.stage != 'quick'"
+AFTER_SCREEN = "steps.screened.outcome == 'success'"
+
+which_hooks = <<~STEP.gsub(/^(?=.)/, "      ").sub("\n") { "\n#{on([])}" }
+  - name: Which hook runs in which stage
+    id: hooks
+    env:
+      EARLY: >-
+        #{EARLY.each_slice(4).map { |ids| ids.join(' ') }.join("\n      ")}
+      LEFT_OUT: ${{ inputs.skip-hooks }}
+      PRESENT: ${{ #{PRESENT} }}
+    run: |
+      set -euo pipefail
+      config=.pre-commit-config.yaml
+      [[ -f .github/.pre-commit-config.yaml ]] && config=.github/.pre-commit-config.yaml
+      hooks="$(yq -r '.repos[].hooks[].id' "$config" | sort -u)"
+      # Each list names what its stage skips. The gitleaks hook reads staged files, and here none is:
+      # the search through the history is the check.
+      screen="gitleaks,$LEFT_OUT"
+      quick="gitleaks,$LEFT_OUT"
+      while IFS= read -r hook; do
+        if [[ " $EARLY " == *" $hook "* ]]; then quick+=",$hook"; else screen+=",$hook"; fi
+        # The third stage runs these over the module itself.
+        case "$hook" in
+          ansible-lint) [[ "$PRESENT" != *'"ansible"'* ]] || quick+=",$hook" ;;
+          golangci-lint*) [[ "$PRESENT" != *'"go"'* ]] || quick+=",$hook" ;;
+          *) ;;
+        esac
+      done <<< "$hooks"
+      {
+        echo "screen=$screen"
+        echo "quick=$quick"
+      } >> "$GITHUB_OUTPUT"
+STEP
+
+screened = <<~STEP.gsub(/^(?=.)/, "      ")
+  - name: The screen passed
+    # Without a status function a step waits for the success of all before it. In the
+    # stage `quick` those are the steps that prepare the hooks, and the screen was a job of its own.
+    id: screened
+    if: inputs.stage != 'screen'
+    run: echo "Nothing was refused. The quick lint follows."
+STEP
+
+go_toolchain = <<~STEP.gsub(/^(?=.)/, "      ")
+  - name: Set up Go for gofmt
+  #{on([AFTER_SCREEN, "contains(#{PRESENT}, '\"go\"')"]).delete_prefix('      ').chomp}
+    uses: #{setup_go}
+    with:
+      go-version: stable
+      cache: false
+STEP
+
+dockerfiles = <<~'STEP'.gsub(/^(?=.)/, "      ").sub("\n") { "\n#{on([AFTER_SCREEN])}" }
+  - name: Find the Dockerfiles
+    id: dockerfiles
+    run: |
+      found="$(git ls-files -z | jq -Rsc '
+        split("\u0000") | map(select(length > 0) | select(
+          (split("/")[-1] | test("^(Dockerfile|Containerfile)(\\.|$)|\\.(Dockerfile|Containerfile)$"))
+          and (test("\\.(j2|dockerignore)$|(^|/)(testdata|vendor|third_party|node_modules)/") | not)))')"
+      echo "dockerfiles=$found" >> "$GITHUB_OUTPUT"
+STEP
+
+quick = taken(QUICK, AFTER_SCREEN)
+# Each find stands before the first step that needs what it finds.
+before = ->(title, step) { quick.insert(quick.index { |item| Tiers.title(item).start_with?(title) }, step) }
+before.call("gofmt", go_toolchain)
+before.call("Install hadolint", dockerfiles)
+
+steps = [
+  *taken(SCREEN, IN_SCREEN),
+  which_hooks,
+  *ONCE.map { |title| placed(hook_steps.fetch(title)) },
+  hooks.call("The hooks of the screen over every file", "screen", IN_SCREEN),
+  screened,
+  hooks.call("Every other hook over every file", "quick", AFTER_SCREEN),
+  *quick
+]
+names = steps.map { |step| Tiers.title(step) }
+raise "two steps have the same name: #{names.tally.select { |_, count| count > 1 }.keys}" if names.uniq.size != names.size
+
+body = steps.join
+pins = Tiers.pins(%w[lint docs container]).select { |pin| body.include?("$#{pin[/\w+/]}") || body.include?("${#{pin[/\w+/]}}") }
+inputs = %w[lint docs].map { |name| Tiers.inputs(name) }.join("\n")
+
+Tiers.write("screen", <<~HEAD + inputs + "\n" + <<~MIDDLE + pins.join("\n") + "\n" + <<~TAIL + body)
+  ---
+  # Written by .github/scripts/stages.rb; do not edit. The checks are those of reusable-lint.yml, reusable-docs.yml
+  # and the gates, in the order of the staged gate, reusable-gate.yml, which calls this.
+  #
+  # Stage 1, the screen, is what refuses a change by itself: the plan, the policy of the repository, secrets and
+  # workflows. Stage 2, the quick lint, needs no toolchain of a language. All checks of a stage run and report,
+  # and the second stage starts only when the first has passed.
+  #
+  # The checks take seconds, and most of a job is its setup, so a stage is one job. A private repository, where
+  # GitHub bills each job as a full minute at least, runs both stages in one: `stage: both`.
+  name: Reusable | Screen and quick lint
+
+  on:
+    workflow_call:
+      inputs:
+        stage:
+          description: "`screen` for the first stage, `quick` for the second, `both` for one after the other in this job"
+          type: string
+          default: both
+        present:
+          description: For the stage `quick`, the output `present` of the stage `screen`; the other stages find it out
+          type: string
+          default: ""
+        version-arg:
+          description: >-
+            Build argument that holds an image's version in its Dockerfile, as in `ARG NAME=v1.2.3`. Set, a pull
+            request that changes such a Dockerfile has to raise it.
+          type: string
+          default: ""
+HEAD
+      outputs:
+        modules:
+          description: The modules the change touches, as a JSON list; empty in the stage `quick`
+          value: ${{ jobs.checks.outputs.modules }}
+        present:
+          description: The modules the repository holds, as a JSON list; empty in the stage `quick`
+          value: ${{ jobs.checks.outputs.present }}
+
+  permissions: {}
+
+  env:
+MIDDLE
+
+  defaults:
+    run:
+      shell: bash
+
+  jobs:
+    checks:
+      name: Checks
+      runs-on: ubuntu-24.04
+      timeout-minutes: 30
+      permissions:
+        contents: read
+      outputs:
+        modules: ${{ steps.modules.outputs.modules }}
+        present: ${{ steps.modules.outputs.present }}
+      steps:
+        - name: Checkout
+          uses: #{checkout}
+          with:
+            persist-credentials: false
+            # The search for secrets reads the whole history, and the quick lint a change and its base.
+            fetch-depth: ${{ inputs.stage == 'quick' && '2' || '0' }}
+TAIL

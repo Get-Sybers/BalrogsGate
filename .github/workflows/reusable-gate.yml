@@ -1,0 +1,235 @@
+---
+# The staged gate: every check in one order, cheapest first. A stage starts only
+# when the one before it has passed, so no expensive job runs on a change that a
+# cheap check refuses. The jobs of one stage run side by side, and all report.
+#
+#   1. screen   the plan, the policy of the repository, secrets, workflows
+#   2. quick    what needs no toolchain of a language
+#   3. lint-*   the linting of each language, for the modules the plan names
+#   4. verdict  holds every job to what the plan asked of it
+#
+# The tests of a language are still in its own gate, and come behind stage 3 here
+# next. Until then a caller that runs this beside those gates lints twice.
+#
+# The plan reads the modules from the files: a repository with a go.mod is held to
+# the Go linting without having asked for it. What the files do not say is an
+# input. `go-*` and `ansible-*` are those of reusable-go.yml and
+# reusable-ansible.yml, the others those of reusable-screen.yml.
+#
+# GitHub bills each job of a private repository as a full minute at least, so
+# there the first two stages are one job, and `quick` is skipped.
+name: Reusable | Staged gate
+
+on:
+  workflow_call:
+    inputs:
+      one-job:
+        description: Run the first two stages in one job, as in a private repository
+        type: boolean
+        default: false
+      must-have:
+        description: Space-separated files required in addition to the common set (each may also sit under .github/)
+        type: string
+        default: ""
+      skip-hooks:
+        description: Comma-separated prek hook ids to skip (for hooks a later tier runs; reusable-docs.yml runs markdownlint-cli2)
+        type: string
+        default: no-commit-to-branch,markdownlint-cli2
+      structure:
+        description: Require the common mandatory files and a CHANGELOG [Unreleased] section
+        type: boolean
+        default: true
+      common-hooks:
+        description: Require the hooks that every repository runs in the caller's .pre-commit-config.yaml
+        type: boolean
+        default: true
+      comment-budget:
+        description: Most comment lines a file may hold, as a percentage of its comment and code lines; 0 turns the check off
+        type: number
+        default: 40
+      comment-budget-total:
+        description: Most comment lines the repository may hold, as a percentage of its comment and code lines
+        type: number
+        default: 25
+      comment-budget-min-lines:
+        description: Comment and code lines a file needs before its own share is judged (it always counts towards the total)
+        type: number
+        default: 50
+      latest-release:
+        description: Hold every pin of BalrogsGate to its latest release, and Dependabot to look for the next one
+        type: boolean
+        default: true
+      latest-release-grace-days:
+        description: Days a new BalrogsGate release may be out before a pin behind it fails; until then it is a warning
+        type: number
+        default: 3
+      openssf:
+        description: Hold the repository to a security policy that works and to the OpenSSF scan
+        type: boolean
+        default: true
+      markdown:
+        description: Lint Markdown with the markdownlint-cli2 hook pinned in .pre-commit-config.yaml
+        type: boolean
+        default: true
+      links:
+        description: Check repository-internal links and anchors offline with lychee
+        type: boolean
+        default: true
+      spelling:
+        description: Spell-check documentation with typos (reads _typos.toml, .typos.toml or typos.toml)
+        type: boolean
+        default: true
+      version-arg:
+        description: >-
+          Build argument that holds an image's version in its Dockerfile, as in `ARG NAME=v1.2.3`. Set, a pull
+          request that changes such a Dockerfile has to raise it.
+        type: string
+        default: ""
+      go-vet-flags:
+        description: Extra flags for go vet, separated by spaces
+        type: string
+        default: ""
+      go-tags:
+        description: >-
+          Build-tag sets, separated by spaces; every module is also linted, vetted,
+          built and tested with each. A comma joins the tags of one set.
+        type: string
+        default: ""
+      go-get-accessors:
+        description: Accept exported Get names, for a module that mirrors a foreign API
+        type: boolean
+        default: false
+      ansible-collection:
+        description: Directory of the collection
+        type: string
+        default: "."
+      ansible-requirements:
+        description: pip requirements file of the toolchain, from the repository's root
+        type: string
+        default: test-requirements.txt
+      ansible-core:
+        description: ansible-core version shared by every job; empty, the requirements file pins it
+        type: string
+        default: "2.21.5"
+      ansible-python:
+        description: Python version for workflow tooling and tox-ansible matrix generation
+        type: string
+        default: "3.13"
+      ansible-pins:
+        description: Hold the pins of requirements.yml to galaxy.yml with the caller's scripts/check_pins.py
+        type: boolean
+        default: true
+      ansible-changelog:
+        description: Lint the changelog fragments
+        type: boolean
+        default: true
+      ansible-tox:
+        description: Run the sanity and unit environments that tox-ansible finds
+        type: boolean
+        default: true
+
+permissions:
+  contents: none
+
+jobs:
+  screen:
+    name: Screen
+    uses: ./.github/workflows/reusable-screen.yml
+    permissions:
+      contents: read
+    with:
+      stage: ${{ (inputs.one-job || github.event.repository.private) && 'both' || 'screen' }}
+      must-have: ${{ inputs.must-have }}
+      skip-hooks: ${{ inputs.skip-hooks }}
+      structure: ${{ inputs.structure }}
+      common-hooks: ${{ inputs.common-hooks }}
+      comment-budget: ${{ inputs.comment-budget }}
+      comment-budget-total: ${{ inputs.comment-budget-total }}
+      comment-budget-min-lines: ${{ inputs.comment-budget-min-lines }}
+      latest-release: ${{ inputs.latest-release }}
+      latest-release-grace-days: ${{ inputs.latest-release-grace-days }}
+      openssf: ${{ inputs.openssf }}
+      markdown: ${{ inputs.markdown }}
+      links: ${{ inputs.links }}
+      spelling: ${{ inputs.spelling }}
+      version-arg: ${{ inputs.version-arg }}
+
+  quick:
+    name: Quick lint
+    needs:
+      - screen
+    if: ${{ !inputs.one-job && !github.event.repository.private }}
+    uses: ./.github/workflows/reusable-screen.yml
+    permissions:
+      contents: read
+    with:
+      stage: quick
+      present: ${{ needs.screen.outputs.present }}
+      skip-hooks: ${{ inputs.skip-hooks }}
+      comment-budget: ${{ inputs.comment-budget }}
+      comment-budget-total: ${{ inputs.comment-budget-total }}
+      comment-budget-min-lines: ${{ inputs.comment-budget-min-lines }}
+      markdown: ${{ inputs.markdown }}
+      links: ${{ inputs.links }}
+      spelling: ${{ inputs.spelling }}
+      version-arg: ${{ inputs.version-arg }}
+
+  # `quick` is skipped where `screen` has run both stages, and a job that waits for a skipped one says so itself.
+  lint-go:
+    name: Go lint
+    needs:
+      - screen
+      - quick
+    if: >-
+      ${{ !cancelled() && needs.screen.result == 'success' &&
+      (needs.quick.result == 'success' || needs.quick.result == 'skipped') &&
+      contains(needs.screen.outputs.modules, '"go"') }}
+    uses: ./.github/workflows/reusable-go.yml
+    permissions:
+      contents: read
+    with:
+      stage: lint
+      vet-flags: ${{ inputs.go-vet-flags }}
+      tags: ${{ inputs.go-tags }}
+      get-accessors: ${{ inputs.go-get-accessors }}
+
+  lint-ansible:
+    name: Ansible lint
+    needs:
+      - screen
+      - quick
+    if: >-
+      ${{ !cancelled() && needs.screen.result == 'success' &&
+      (needs.quick.result == 'success' || needs.quick.result == 'skipped') &&
+      contains(needs.screen.outputs.modules, '"ansible"') }}
+    uses: ./.github/workflows/reusable-ansible.yml
+    permissions:
+      contents: read
+    with:
+      stage: lint
+      collection: ${{ inputs.ansible-collection }}
+      requirements: ${{ inputs.ansible-requirements }}
+      ansible-core: ${{ inputs.ansible-core }}
+      python: ${{ inputs.ansible-python }}
+      pins: ${{ inputs.ansible-pins }}
+      changelog: ${{ inputs.ansible-changelog }}
+      tox: ${{ inputs.ansible-tox }}
+
+  verdict:
+    name: Verdict
+    if: ${{ always() }}
+    needs:
+      - screen
+      - quick
+      - lint-go
+      - lint-ansible
+    uses: ./.github/workflows/reusable-all-green.yml
+    permissions:
+      contents: none
+    with:
+      results: ${{ toJSON(needs) }}
+      # A plan that gave no list lets no job off: only a list that lacks the module does.
+      not-needed: >-
+        ${{ (inputs.one-job || github.event.repository.private) && 'quick' || '' }}
+        ${{ startsWith(needs.screen.outputs.modules, '[') && !contains(needs.screen.outputs.modules, '"go"') && 'lint-go' || '' }}
+        ${{ startsWith(needs.screen.outputs.modules, '[') && !contains(needs.screen.outputs.modules, '"ansible"') && 'lint-ansible' || '' }}

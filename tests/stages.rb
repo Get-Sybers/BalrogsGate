@@ -1,0 +1,230 @@
+# The staged gate (reusable-gate.yml) and its first two stages (reusable-screen.yml): no check of the tiers is lost,
+# each runs in one stage, and no stage starts before the one in front of it has passed. The conditions are read as
+# GitHub reads them and the scripts are run, for a public and a private repository, whatever ends how.
+require "fileutils"
+require "json"
+require "open3"
+require "tmpdir"
+require "yaml"
+require_relative "support/expression"
+
+ROOT = File.expand_path("..", __dir__)
+def load(name) = YAML.safe_load_file(File.join(ROOT, ".github/workflows/#{name}"))
+def inputs(workflow) = (workflow["on"] || workflow[true]).dig("workflow_call", "inputs")
+def fail!(message) = raise(message)
+def checkout?(step) = step["uses"].to_s.start_with?("actions/checkout@")
+
+def bash(script, env, dir)
+  out, status = Open3.capture2e(env, "bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script, chdir: dir)
+  [status.success?, out]
+end
+
+# ---- the file is what the generator writes, and every check of the tiers is in it word for word
+written, status = Open3.capture2("ruby", File.join(ROOT, ".github/scripts/stages.rb"), "--print")
+fail!("the generator fails") unless status.success?
+fail!("a check was changed in its own workflow alone: run .github/scripts/stages.rb") unless written == File.read(File.join(ROOT, ".github/workflows/reusable-screen.yml"))
+SCREEN = load("reusable-screen.yml")
+JOB = SCREEN["jobs"].values.first
+STEPS = JOB["steps"]
+fail!("the first two stages are one job each, and it may only read") unless SCREEN["jobs"].size == 1 && JOB["permissions"] == { "contents" => "read" } && SCREEN["permissions"] == {}
+def step(name) = STEPS.find { |item| item["name"] == name } || fail!("no step #{name}")
+
+HOOKS = "Every hook over every file"
+EARLY_HOOKS, LATER_HOOKS = "The hooks of the screen over every file", "Every other hook over every file"
+theirs = %w[lint docs latest-release openssf].flat_map { |name| load("reusable-#{name}.yml")["jobs"].values.flat_map { |job| Array(job["steps"]) } }
+theirs += [["go", "lint", "gofmt"], ["container", "hadolint", nil], ["image-version", "version", nil], ["changes", "plan", "Name the modules that the change touches"]]
+          .flat_map { |name, job, only| load("reusable-#{name}.yml").dig("jobs", job, "steps").select { |item| only.nil? || item["name"] == only } }
+theirs.reject { |item| checkout?(item) || item["name"] == HOOKS }.each do |item|
+  mine = step(item["name"])
+  env = (item["env"] || {}).transform_values { |value| value.to_s.gsub("inputs.grace-days", "inputs.latest-release-grace-days").gsub("needs.images.", "steps.dockerfiles.") }
+  fail!("#{item['name']}: another check than that of its own workflow") unless mine["run"] == item["run"] && mine["uses"] == item["uses"] && (mine["env"] || {}).transform_values(&:to_s) == env
+end
+run = theirs.find { |item| item["name"] == HOOKS }["run"]
+fail!("the hooks run as in the lint tier") unless [EARLY_HOOKS, LATER_HOOKS].all? { |name| step(name)["run"] == run }
+
+# ---- which step runs in which stage
+DEFAULTS = inputs(SCREEN).transform_values { |input| input["default"] }.freeze
+OFTEN = ["Checkout", "Which hook runs in which stage", "Cache hook environments", "Install prek"].freeze
+
+# The steps that run, in order; `failing` names the ones that end in a failure.
+def steps_run(stage, failing: [], given: {}, event: "pull_request", present: '["go"]')
+  outputs = { "modules" => { "outputs" => stage == "quick" ? {} : { "present" => present } }, "repository" => { "outputs" => { "private" => "false" } }, "dockerfiles" => { "outputs" => { "dockerfiles" => '["Dockerfile"]' } } }
+  context = { "inputs" => DEFAULTS.merge("stage" => stage, "present" => stage == "quick" ? present : "", "version-arg" => "V").merge(given), "github" => { "event_name" => event }, "steps" => outputs }
+  failed = false
+  STEPS.select do |item|
+    runs = Expression.new(context, "success" => !failed, "failure" => failed).runs?(item["if"])
+    failed ||= runs && failing.include?(item["name"])
+    (outputs[item["id"]] ||= {})["outcome"] = runs ? (failing.include?(item["name"]) ? "failure" : "success") : "skipped" if item["id"]
+    runs
+  end.map { |item| item["name"] }
+end
+
+screen, quick, both = %w[screen quick both].map { |stage| steps_run(stage) }
+fail!("a step runs in no stage: #{STEPS.map { |item| item['name'] } - both}") unless both == STEPS.map { |item| item["name"] }
+fail!("both stages at once are the two after each other") unless (screen + quick).uniq.sort == both.sort
+twice = (screen & quick) - OFTEN
+fail!("these run in both stages: #{twice}") unless twice.empty?
+fail!("secrets, workflows and policy are the screen") unless (["Scan every commit", "Must-have files", "Conventional Commit title", "Every pin names the latest release", "A vulnerability can be reported", EARLY_HOOKS] - screen).empty?
+fail!("the rest is quick lint") unless (["Markdown style", "Relative links and anchors", "Spelling in documentation", "gofmt", "Lint the Dockerfile of every image", "Hold every Dockerfile to its version", "Hold every file and the repository to the budget", LATER_HOOKS] - quick).empty?
+
+# A check that fails keeps none of its own stage from reporting, and all of the next from starting.
+checks = ->(names) { names - OFTEN - ["The screen passed"] }
+checks.call(screen).each do |name|
+  fail!("screen: after #{name} failed the others still report") unless steps_run("screen", failing: [name]) == screen
+  fail!("both: #{name} failed, and the quick lint started: #{steps_run('both', failing: [name]) - screen}") unless steps_run("both", failing: [name]) == screen
+end
+checks.call(quick).each do |name|
+  fail!("quick: after #{name} failed the others still report") unless steps_run("quick", failing: [name]) == quick
+  fail!("both: after #{name} failed the others still report") unless steps_run("both", failing: [name]) == both
+end
+fail!("without its hooks prepared the quick lint has not run") unless (steps_run("quick", failing: ["Install prek"]) & checks.call(quick)).empty?
+
+# Each switch of the tiers switches off its own checks, and what a repository lacks is not looked for.
+{ { "structure" => false } => ["Must-have files"], { "common-hooks" => false } => ["The hooks that every repository runs are there"],
+  { "latest-release" => false } => ["Every pin names the latest release", "Dependabot looks for the next one"],
+  { "markdown" => false } => ["Require the markdownlint-cli2 hook in .pre-commit-config.yaml", "Markdown style"],
+  { "links" => false } => ["Install lychee (checksum pinned)", "Relative links and anchors"], { "version-arg" => "" } => ["Hold every Dockerfile to its version"],
+  { "comment-budget" => 0 } => ["Install scc (checksum pinned)", "Count comment and code lines", "Hold every file and the repository to the budget"] }.each do |given, gone|
+  fail!("#{given}: #{both - steps_run('both', given: given)}") unless both - steps_run("both", given: given) == gone
+end
+fail!("a title is a pull request's") unless both - steps_run("both", event: "push") == ["Conventional Commit title"]
+%w[quick both].each { |stage| fail!("#{stage}: without a Go module there is nothing for gofmt") unless steps_run("both") - steps_run("both", present: "[]") == ["Set up Go for gofmt", "gofmt"] }
+
+# The environments of the hooks are kept for each stage: the first to save would leave the other with half of them.
+fail!("each stage has a cache of its own") unless step("Cache hook environments").dig("with", "key").start_with?("prek-${{ inputs.stage }}-")
+# The search for secrets needs the whole history, and so does a push that is compared with what was there before.
+depth = ->(stage) { Expression.new({ "inputs" => { "stage" => stage } }).fill(STEPS.first.dig("with", "fetch-depth")) }
+fail!("the depth of the checkout: #{%w[screen quick both].map(&depth)}") unless %w[screen quick both].map(&depth) == %w[0 2 0]
+
+# ---- which hook runs in which stage
+WHICH = step("Which hook runs in which stage")
+def hooks(ids, present: "[]", left_out: DEFAULTS["skip-hooks"], file: ".github/.pre-commit-config.yaml")
+  Dir.mktmpdir("hooks-") do |dir|
+    FileUtils.mkdir_p(File.join(dir, File.dirname(file)))
+    File.write(File.join(dir, file), YAML.dump("repos" => ids.map { |id| { "repo" => "local", "hooks" => [{ "id" => id }] } }))
+    env = WHICH["env"].merge("LEFT_OUT" => left_out, "PRESENT" => present, "GITHUB_OUTPUT" => File.join(dir, "output"))
+    ok, out = bash(WHICH["run"], env, dir)
+    fail!("which hook: #{out}") unless ok
+    skipped = File.readlines(File.join(dir, "output"), chomp: true).to_h { |line| line.split("=", 2) }.transform_values { |list| list.split(",") }
+    [ids - skipped["screen"], ids - skipped["quick"]]
+  end
+end
+OWN = YAML.safe_load_file(File.join(ROOT, ".github/.pre-commit-config.yaml"))["repos"].flat_map { |repo| repo["hooks"].map { |hook| hook["id"] } }.freeze
+early = WHICH.dig("env", "EARLY").split(" ")
+fail!("the list of the screen has a line of its own in it, and names are told apart by a space") unless WHICH.dig("env", "EARLY").match?(/\A\S+( \S+)*\z/)
+first, second = hooks(OWN)
+fail!("a hook runs in two stages: #{first & second}") unless (first & second).empty?
+fail!("a hook runs in none: #{OWN - first - second}") unless (OWN - first - second).sort == %w[gitleaks markdownlint-cli2 no-commit-to-branch]
+fail!("the screen: #{first}") unless first.sort == early.sort
+_, second = hooks(OWN, present: '["go","ansible"]')
+fail!("the linting of a module runs with the module") unless (second & %w[ansible-lint golangci-lint-config-verify]).empty?
+_, second = hooks(OWN, present: '["go"]')
+fail!("a hook without a third stage of its own stays") unless second.include?("ansible-lint") && !second.include?("golangci-lint-config-verify")
+first, second = hooks(%w[zizmor yamllint mine], left_out: "zizmor,mine", file: ".pre-commit-config.yaml")
+fail!("what the caller leaves out runs in no stage: #{[first, second]}") unless first == [] && second == %w[yamllint]
+{ EARLY_HOOKS => "screen", LATER_HOOKS => "quick" }.each { |name, list| fail!("#{name}: another list") unless step(name)["env"] == { "SKIP" => "${{ steps.hooks.outputs.#{list} }}" } }
+
+# ---- the Dockerfiles that hadolint reads
+Dir.mktmpdir("dockerfiles-") do |dir|
+  wanted = ["Dockerfile", "a/Dockerfile.debug", "a/b.Dockerfile", "c d/Containerfile"]
+  (wanted + %w[a/Dockerfile.j2 Dockerfile.dockerignore testdata/Dockerfile x/vendor/Dockerfile MyDockerfile docs/Dockerfiles.md]).each do |file|
+    FileUtils.mkdir_p(File.join(dir, File.dirname(file)))
+    File.write(File.join(dir, file), "FROM scratch\n")
+  end
+  find = lambda do
+    ok, out = bash("git add -A && #{step('Find the Dockerfiles')['run']}", { "GITHUB_OUTPUT" => File.join(dir, ".git/output") }, dir)
+    fail!("find: #{out}") unless ok
+    JSON.parse(File.readlines(File.join(dir, ".git/output")).last.split("=", 2).last)
+  end
+  system("git", "init", "-q", dir, exception: true)
+  fail!("the Dockerfiles: #{find.call}") unless find.call.sort == wanted.sort
+  FileUtils.rm_rf(Dir[File.join(dir, "*")])
+  fail!("none is an empty list") unless find.call == []
+end
+
+# ---- the gate: what it takes it hands on, as the workflows it calls take it
+GATE = load("reusable-gate.yml")
+JOBS = GATE["jobs"]
+own = inputs(GATE)
+# The inputs of the called workflow that the gate decides itself, or leaves to the stages to come.
+KEPT = { "screen" => %w[stage present], "quick" => %w[stage present must-have structure common-hooks latest-release latest-release-grace-days openssf],
+         "lint-go" => %w[stage platforms vuln cross fuzz-seconds fuzz-seconds-scheduled], "lint-ansible" => %w[stage molecule integration] }.freeze
+handed = JOBS.slice(*KEPT.keys).flat_map do |id, job|
+  called = inputs(load(File.basename(job["uses"])))
+  prefix = { "lint-go" => "go-", "lint-ansible" => "ansible-" }.fetch(id, "")
+  names = (called.keys - KEPT[id]).to_h { |name| [name, own.key?(prefix + name) ? prefix + name : name] }
+  names.each do |name, mine|
+    fail!("#{id}: the input #{name} is not handed on") unless job.dig("with", name) == "${{ inputs.#{mine} }}"
+    fail!("#{mine}: another input than #{name} of #{job['uses']}") unless own[mine] == called[name]
+  end
+  names.values
+end
+fail!("the gate takes what nothing reads: #{own.keys - handed - ['one-job']}") unless (own.keys - handed - ["one-job"]).empty?
+fail!("the gate may read and nothing more") unless GATE["permissions"] == { "contents" => "none" } && JOBS.values.all? { |job| [{ "contents" => "read" }, { "contents" => "none" }].include?(job["permissions"]) }
+fail!("the verdict waits for every job") unless JOBS.dig("verdict", "needs").sort == (JOBS.keys - ["verdict"]).sort
+
+# ---- the gate as GitHub would run it. `ends` says how a job ends that runs; every other one succeeds.
+VERDICT = load("reusable-all-green.yml").dig("jobs", "verdict", "steps").first["run"]
+def gate(modules, ends: {}, private: false, one_job: false)
+  context = { "inputs" => { "one-job" => one_job }, "github" => { "event" => { "repository" => { "private" => private } } }, "needs" => {} }
+  done = {}
+  stages = {}
+  JOBS.each do |id, job|
+    waits = Array(job["needs"])
+    fail!("#{id} stands before a job it waits for") unless (waits - done.keys).empty?
+    context["needs"] = done.slice(*waits)
+    results = waits.map { |name| done[name]["result"] }
+    asked = Expression.new(context, "success" => results.all?("success"), "failure" => results.include?("failure"))
+    runs = asked.runs?(job["if"])
+    done[id] = { "result" => runs ? ends.fetch(id, "success") : "skipped", "outputs" => runs && id == "screen" ? { "modules" => modules, "present" => modules } : {} }
+    stages[id] = asked.fill(job.dig("with", "stage")) if runs && job.dig("with", "stage")
+    next unless id == "verdict"
+    env = { "RESULTS" => asked.fill(job.dig("with", "results")), "NOT_NEEDED" => asked.fill(job.dig("with", "not-needed")) }
+    good, said = bash(VERDICT, env, ROOT)
+    return [stages, good, said]
+  end
+end
+
+ALL, ONLY_GO, NONE = '["go","ansible"]', '["go"]', "[]"
+START = { "screen" => "screen", "quick" => "quick" }.freeze
+LINT = { "lint-go" => "lint", "lint-ansible" => "lint" }.freeze
+together = { "screen" => "both" }
+[
+  ["both languages", [ALL], START.merge(LINT), true],
+  ["one language", [ONLY_GO], START.merge("lint-go" => "lint"), true],
+  ["no language", [NONE], START, true],
+  ["a private repository", [ALL, { private: true }], together.merge(LINT), true],
+  ["one job, as asked", [ONLY_GO, { one_job: true }], together.merge("lint-go" => "lint"), true],
+  ["the screen fails", [ALL, { ends: { "screen" => "failure" } }], { "screen" => "screen" }, false],
+  ["the screen runs out of time", [ALL, { ends: { "screen" => "cancelled" } }], { "screen" => "screen" }, false],
+  ["both stages in one job fail", [ALL, { private: true, ends: { "screen" => "failure" } }], together, false],
+  ["the quick lint fails", [ALL, { ends: { "quick" => "failure" } }], START, false],
+  ["the quick lint runs out of time", [ALL, { ends: { "quick" => "cancelled" } }], START, false],
+  ["one language fails and the other still reports", [ALL, { ends: { "lint-go" => "failure" } }], START.merge(LINT), false],
+  ["the last language fails", [ALL, { ends: { "lint-ansible" => "failure" } }], START.merge(LINT), false],
+  # A plan that names nothing at all has not said that a language is not needed.
+  ["a plan without an answer", [""], START, false]
+].each do |what, (modules, more), stages, good|
+  ran, passed, said = gate(modules, **(more || {}))
+  fail!("#{what}: #{ran} ran, and not #{stages}\n#{said}") unless ran == stages
+  fail!("#{what}: the verdict was #{passed}\n#{said}") unless passed == good
+end
+_, _, said = gate("")
+LINT.each_key { |id| fail!("a plan without an answer let #{id} off:\n#{said}") unless said.include?("::#{id} was skipped, and nothing said it is not needed.") }
+
+# The gates run their linting alone where they are asked to, and everything where they are not.
+{ "reusable-go.yml" => %w[modules lint], "reusable-ansible.yml" => %w[collection sanity] }.each do |file, linting|
+  workflow = load(file)
+  fail!("#{file}: a caller that says nothing gets the whole gate") unless inputs(workflow).dig("stage", "default") == "all"
+  on = { "tox" => true, "molecule" => true, "integration" => true, "vuln" => true, "fuzz-seconds" => 30 }
+  { "lint" => linting, "all" => workflow["jobs"].keys - ["fuzz-issues"] }.each do |stage, expected|
+    results = {}
+    workflow["jobs"].each do |id, job|
+      waits = Array(job["needs"]).map { |name| results.fetch(name) }
+      asked = Expression.new({ "inputs" => on.merge("stage" => stage), "needs" => {} }, "success" => waits.all?("success"))
+      results[id] = asked.runs?(job["if"]) ? "success" : "skipped"
+    end
+    fail!("#{file}: #{stage}: #{results}") unless results.select { |_, result| result == "success" }.keys.sort == expected.sort
+  end
+end
+puts "stages: ok"

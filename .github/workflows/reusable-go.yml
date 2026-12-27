@@ -12,6 +12,9 @@
 # .pre-commit-config.yaml; the two configuration files sit under .github/ or at
 # the root (.github/ wins).
 #
+# With `stage: lint` the job `lint` runs and nothing after it: reusable-gate.yml
+# puts the linting of every language before the first test of any.
+#
 # This file takes no permission away at the top: `fuzz-issues` holds what the
 # caller grants, `issues: write` or nothing. Every other job names its own.
 name: Reusable | Go
@@ -19,6 +22,12 @@ name: Reusable | Go
 on:
   workflow_call:
     inputs:
+      stage:
+        description: >-
+          `lint` runs the linting alone, without gofmt, which the quick lint of
+          the staged gate has run; `all`, the default, runs the whole gate
+        type: string
+        default: all
       platforms:
         description: JSON list of runners every module is built and tested on
         type: string
@@ -291,6 +300,7 @@ jobs:
           [[ -z "$untested" ]] || backlog "packages without tests: $untested"
           exit "$status"
       - name: gofmt
+        if: inputs.stage != 'lint'
         run: |
           unformatted="$(git ls-files -z -- '*.go' ':(exclude,glob)**/testdata/**' ':(exclude,glob)**/vendor/**' | xargs -0 -r gofmt -l)"
           if [[ -n "$unformatted" ]]; then
@@ -329,6 +339,7 @@ jobs:
     needs:
       - modules
       - lint
+    if: inputs.stage != 'lint'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     permissions:
@@ -423,6 +434,7 @@ jobs:
     needs:
       - modules
       - lint
+    if: inputs.stage != 'lint'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -548,7 +560,7 @@ jobs:
     needs:
       - modules
       - lint
-    if: inputs.fuzz-seconds > 0
+    if: inputs.stage != 'lint' && inputs.fuzz-seconds > 0
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     permissions:
@@ -801,7 +813,7 @@ jobs:
     needs:
       - modules
       - lint
-    if: inputs.vuln
+    if: inputs.stage != 'lint' && inputs.vuln
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

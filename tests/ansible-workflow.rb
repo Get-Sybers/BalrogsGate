@@ -36,17 +36,20 @@ end
 
 raise "unit: must wait for collection and sanity" unless jobs.fetch("unit").fetch("needs").sort == %w[collection sanity]
 raise "integration: must wait for collection and unit" unless jobs.fetch("integration").fetch("needs").sort == %w[collection unit]
+# The stage `lint` ends before the tests. tests/stages.rb holds what runs in it.
+TESTS = " && inputs.stage != 'lint'"
 # Integration is skipped only when the caller switched it off: an empty matrix fails in `collection`.
-raise "integration: only the caller's input may skip it" unless jobs.dig("integration", "if") == "inputs.integration"
-raise "collection: the shaping step must know whether integration was asked for" unless shape.dig("env", "WANT_INTEGRATION") == "${{ inputs.integration }}"
+raise "integration: only the caller's input may skip it" unless jobs.dig("integration", "if") == "inputs.integration#{TESTS}"
+raise "collection: the shaping step must know which tests were asked for" unless
+  shape.dig("env", "WANT_INTEGRATION") == "${{ inputs.integration#{TESTS} }}" && shape.dig("env", "WANT_UNIT") == "${{ inputs.stage != 'lint' }}"
 
 # The matrices as tox-ansible writes them, shaped into one name and one Python to an entry.
 def tox(*names) = JSON.generate(names.map { |name| { "description" => name, "factors" => name.split("-"), "name" => name, "python" => name[/py(\d\.\d+)/, 1] } })
 
-def matrices(script, sanity:, unit:, integration: "", want: "false")
+def matrices(script, sanity:, unit:, integration: "", want: "false", want_unit: "true")
   Dir.mktmpdir("ansible-matrices-") do |dir|
     output = File.join(dir, "output")
-    env = { "SANITY" => sanity, "UNIT" => unit, "INTEGRATION" => integration, "WANT_INTEGRATION" => want, "GITHUB_OUTPUT" => output }
+    env = { "SANITY" => sanity, "UNIT" => unit, "INTEGRATION" => integration, "WANT_INTEGRATION" => want, "WANT_UNIT" => want_unit, "GITHUB_OUTPUT" => output }
     out, err, status = Open3.capture3(env, "bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script)
     written = File.exist?(output) ? File.read(output).lines.to_h { |line| line.chomp.split("=", 2) } : {}
     [status.success?, written.transform_values { |value| JSON.parse(value) }, out + err]
@@ -63,6 +66,9 @@ raise "the matrices were not shaped:\n#{out}" unless ok && written == {
 }
 ok, written, out = matrices(script, sanity: sanity, unit: unit, integration: tox("integration-py3.13-2.21"), want: "true")
 raise "the integration matrix was not shaped:\n#{out}" unless ok && written["integration"] == [{ "env" => "integration-py3.13-2.21", "python" => "3.13" }]
+# In the stage `lint` nobody asks for the unit tests, and a collection without any is linted all the same.
+ok, written, out = matrices(script, sanity: sanity, unit: "", want_unit: "false")
+raise "the linting alone asked for unit tests:\n#{out}" unless ok && written["unit"] == [] && written["sanity"].size == 2
 # Asked for and not there: a failure, never a skipped job.
 ["[]", ""].each do |empty|
   ok, written, out = matrices(script, sanity: sanity, unit: unit, integration: empty, want: "true")
@@ -96,17 +102,17 @@ in_collection = lambda do |job, name|
   found
 end
 { "Pin discipline" => "inputs.pins", "Changelog fragments" => "inputs.changelog", "Build artifact" => nil,
-  "Generate supported sanity environments" => "inputs.tox", "Generate supported unit environments" => "inputs.tox" }.each do |name, condition|
+  "Generate supported sanity environments" => "inputs.tox", "Generate supported unit environments" => "inputs.tox#{TESTS}" }.each do |name, condition|
   raise "collection: #{name}: only the caller's input may leave it out" unless in_collection.call("collection", name)["if"] == condition
 end
 in_collection.call("sanity", "Run tox-ansible sanity environment")
 in_collection.call("unit", "Run tox-ansible unit environment")
 in_collection.call("integration", "Run tox-ansible integration environment")
 in_collection.call("molecule", "Converge, idempotence, verify and negative scenarios")
-%w[sanity unit].each { |job| raise "#{job}: only the caller's input may skip it" unless jobs.dig(job, "if") == "inputs.tox" }
+{ "sanity" => "inputs.tox", "unit" => "inputs.tox#{TESTS}" }.each { |job, condition| raise "#{job}: only the caller's input may skip it" unless jobs.dig(job, "if") == condition }
 # Without tox the unit job is skipped, and a job that waits for a skipped one is skipped with it unless it says otherwise.
 raise "molecule: must run whenever it was asked for and nothing before it failed" unless
-  jobs.dig("molecule", "if") == "${{ !failure() && !cancelled() && inputs.molecule }}" && jobs.dig("molecule", "needs") == %w[collection unit]
+  jobs.dig("molecule", "if") == "${{ !failure() && !cancelled() && inputs.molecule#{TESTS} }}" && jobs.dig("molecule", "needs") == %w[collection unit]
 
 def step_run(body, env: {}, files: {}, tools: {})
   Dir.mktmpdir("ansible-gate-") do |dir|

@@ -1,6 +1,6 @@
 # A caller template holds no logic of its own: triggers, an order, and calls. What breaks one is a call that no
 # longer fits the workflow it names, and GitHub then starts no job at all and says so to nobody but the caller.
-# This holds every call, in the templates and in BalrogsGate's own ci.yml, to what GitHub checks before a run
+# This holds every call, in the templates and in BalrogsGate's own workflows, to what GitHub checks before a run
 # starts: the workflow is there and may be called, each input is one it takes and of its type, each required
 # input and secret is given, each output read is one it has, and the call grants every permission that a job
 # of the workflow asks for, whether or not that job will run.
@@ -60,7 +60,7 @@ end
 real = ->(name) { (path = File.join(ROOT, ".github/workflows", name)) && File.exist?(path) ? YAML.safe_load_file(path) : nil }
 files = Dir[File.join(ROOT, "templates/*.yml")].map { |path| path.delete_prefix("#{ROOT}/") }
 raise "no templates" if files.empty?
-own = Dir[File.join(ROOT, ".github/workflows/*.yml")].map { |path| path.delete_prefix("#{ROOT}/") }.reject { |path| File.basename(path).start_with?("reusable-") }
+own = Dir[File.join(ROOT, ".github/workflows/*.yml")].map { |path| path.delete_prefix("#{ROOT}/") }
 calls = 0
 (files + own).each do |path|
   workflow = load(path)

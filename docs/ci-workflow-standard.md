@@ -15,6 +15,8 @@ template is named after the workflow file it becomes.
 | Tier | Reusable workflow | Jobs, in order | Caller template |
 | --- | --- | --- | --- |
 | Plan | `reusable-changes.yml` | Plan whether the technology gate is needed | All `ci-*.yml` |
+| Staged | `reusable-gate.yml` | Screen -> quick lint -> the linting of each language that the change touches -> verdict; [in the making](#the-staged-gate), its tests are to come | None yet |
+| Staged | `reusable-screen.yml` | The first two stages of the staged gate: the plan, the policy of the repository, secrets and workflows, then every lint that needs no toolchain of a language | `reusable-gate.yml` calls it |
 | 1 Lint | `reusable-lint.yml` | Structure, hooks (prek) and that [the common ones](#the-hooks-that-every-repository-runs) are there, [Ansible from GitHub alone](#ansible-comes-from-github), secrets (gitleaks history), comment budget (scc), PR title; run in parallel | All `ci-*.yml` |
 | 1 Lint | `reusable-latest-release.yml` | Every pin of BalrogsGate names its latest release, and Dependabot looks for the next one | The lint tier calls it. A job in the CI of a repository [without that tier](caller-implementation.md#a-repository-with-a-ci-of-its-own) |
 | 1 Lint | `reusable-openssf.yml` | A security policy by which a vulnerability can be reported, private reports switched on, the OpenSSF scan in place | The lint tier calls it. A job in the CI of a repository [without that tier](caller-implementation.md#a-repository-with-a-ci-of-its-own) |
@@ -77,6 +79,46 @@ docs ────┘
   them a test CI can run. Do not require it in a ruleset.
 - Releases repeat the order: lint, test and build, then promotion through
   `staging` and `production`.
+
+## The staged gate
+
+In the hierarchy above every gate starts at once, with its own linting and tests
+inside, so the tests of one language run on although the linting of another has
+failed. `reusable-gate.yml` puts every check in one order instead, cheapest first:
+
+```text
+screen ─> quick ─┬─> lint-go ──────┬─> verdict
+                 └─> lint-ansible ─┘
+```
+
+| Stage | Holds | Runs |
+| --- | --- | --- |
+| 1 `screen` | The plan, required files and hooks, the pull request's title, BalrogsGate's latest release, the OpenSSF practices, secrets in the whole history, and the hooks for workflows, private keys, merge conflicts, large files, symlinks and file names | Always |
+| 2 `quick` | Every other hook, Markdown, links, spelling, gofmt, hadolint, the version of a changed image, the comment budget | Always |
+| 3 `lint-go`, `lint-ansible` | The module's structure, `go vet`, `go mod tidy`, golangci-lint; ansible-lint, pins, changelog, build, sanity | For the modules the plan names |
+
+- **A stage starts only when the one before it has passed.** The jobs of one stage
+  run side by side, and all checks of a stage report, whichever failed first.
+- **A stage of short checks is one job.** Most of such a job is its setup, so a
+  job to a linter would cost more than it saves. A private repository runs the
+  first two stages in one job, because GitHub bills each as a full minute.
+- **Each check has one home.** `.github/scripts/stages.rb` writes
+  `reusable-screen.yml` from the lint and docs tiers and the gates, word for word,
+  and a test holds it to them. The two gates run their linting alone with
+  `stage: lint`. ansible-lint and golangci-lint run in stage 3 and no more as
+  hooks, and the gitleaks hook, which reads staged files alone, leaves the search
+  to the history scan.
+- **The plan finds the modules** from the files, and nobody declares them. A
+  `go.mod` makes a Go module of its folder and a `galaxy.yml` a collection. A
+  changed file touches the module it lies in, and YAML anywhere touches Ansible,
+  because ansible-lint reads the whole repository. Documentation and the
+  configuration of the first two stages touch none, unless a Go file embeds
+  files. A workflow, the hooks' file, a file that no rule knows, and a run without
+  a comparison touch every module.
+
+**It holds the linting and not yet the tests**, which come behind stage 3 next
+([issue 68](https://github.com/Get-Sybers/BalrogsGate/issues/68)). Until then the
+templates stay as they are, and a caller that adds it beside its gates lints twice.
 
 ## Running only when needed
 
@@ -418,6 +460,7 @@ the pull request that makes it:
 
 | Job | Runs | On |
 | --- | --- | --- |
+| `gate`, `one-job` | the staged gate; its first two stages as a private repository has them | the whole repository with its stand-ins |
 | `test` | the conform gate, `make test` | the tests |
 | `ansible` | the Ansible gate with every part of it | the stand-in collection under `tests/collections/`; ansible-lint covers the whole repository |
 | `go`, `version`, `release-go` | the Go gate; the version release and the GoReleaser release, both without publishing | the stand-in module under `tests/gomodule/` |

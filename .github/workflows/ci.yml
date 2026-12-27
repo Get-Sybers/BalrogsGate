@@ -3,13 +3,14 @@
 # changes, docs -> lint -> every gate that can be run on something here -> verdict
 # -> all_green. Documentation runs only the docs tier; any workflow change runs
 # everything. `lint-tier` runs the lint tier on this repository and `checks` both
-# tiers in one job, `test` runs the tests through the conform gate, `ansible` the
-# Ansible gate on the stand-in collection under tests/collections/, `go`,
-# `version` and `release-go` the Go gate and the two release workflows on the
-# stand-in module under tests/gomodule/, `image` and `image-version` the
-# container gate and the version rule on the stand-in images under tests/images/,
-# `shell` the shell gate with this repository's lint, and `links` the link check
-# without its report, so a change to any of them is run here.
+# tiers in one job, `gate` runs the staged gate on this repository and `one-job`
+# its first two stages as a private repository has them, `test` runs the tests
+# through the conform gate, `ansible` the Ansible gate on the stand-in collection
+# under tests/collections/, `go`, `version` and `release-go` the Go gate and the
+# two release workflows on the stand-in module under tests/gomodule/, `image` and
+# `image-version` the container gate and the version rule on the stand-in images
+# under tests/images/, `shell` the shell gate with this repository's lint, and
+# `links` the link check without its report, so a change to any of them is run here.
 #
 # It runs on every pull request and on every push to main, so that the commit a
 # release is cut from is a commit a run has judged.
@@ -131,6 +132,38 @@ jobs:
       contents: read
     with:
       structure: false
+
+  # The staged gate, on this repository and the stand-ins in it.
+  gate:
+    needs:
+      - changes
+      - lint
+      - docs
+    if: needs.changes.outputs.run != 'false'
+    uses: ./.github/workflows/reusable-gate.yml
+    permissions:
+      contents: read
+    with:
+      structure: false
+      version-arg: IMAGE_VERSION
+      go-tags: slow
+      ansible-collection: tests/collections/ansible_collections/get_sybers/standin
+      ansible-requirements: tests/collections/ansible_collections/get_sybers/standin/test-requirements.txt
+
+  # Its first two stages in one job, as it calls them for a private repository.
+  one-job:
+    needs:
+      - changes
+      - lint
+      - docs
+    if: needs.changes.outputs.run != 'false'
+    uses: ./.github/workflows/reusable-screen.yml
+    permissions:
+      contents: read
+    with:
+      stage: both
+      structure: false
+      version-arg: IMAGE_VERSION
 
   # The tests, run through the conform gate with every input it takes.
   test:
@@ -290,6 +323,8 @@ jobs:
       - lint
       - lint-tier
       - checks
+      - gate
+      - one-job
       - test
       - ansible
       - go
@@ -305,7 +340,7 @@ jobs:
     with:
       results: ${{ toJSON(needs) }}
       # Only a plan that said `false` lets the planned jobs off.
-      not-needed: ${{ needs.changes.outputs.run == 'false' && 'lint lint-tier checks test ansible go version release-go image image-version shell links' || '' }}
+      not-needed: ${{ needs.changes.outputs.run == 'false' && 'lint lint-tier checks gate one-job test ansible go version release-go image image-version shell links' || '' }}
 
   all_green:
     name: all_green

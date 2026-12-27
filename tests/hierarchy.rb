@@ -83,6 +83,7 @@ end
 
 # Reusable workflows: within each, every job after the first waits for an earlier one.
 ORDER = {
+  "reusable-gate.yml" => { "quick" => "screen", "lint-go" => %w[screen quick], "lint-ansible" => %w[screen quick], "verdict" => %w[screen quick lint-go lint-ansible] },
   "reusable-go.yml" => { "lint" => "modules", "test" => %w[modules lint], "fuzz" => %w[modules lint], "fuzz-issues" => "fuzz", "vuln" => %w[modules lint] },
   "reusable-ansible.yml" => { "sanity" => "collection", "unit" => %w[collection sanity], "molecule" => %w[collection unit], "integration" => %w[collection unit] },
   "reusable-container.yml" => { "hadolint" => "images", "scan" => %w[images hadolint] },
