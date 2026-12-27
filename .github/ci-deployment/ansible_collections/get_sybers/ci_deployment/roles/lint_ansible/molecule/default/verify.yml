@@ -31,12 +31,12 @@
     - name: lint_ansible-verify | ask pip for its settings on such a machine
       ansible.builtin.command:
         argv:
-          - "{{ ci_deployment_lint_work }}/units/{{ inventory_hostname }}/venv/bin/pip"
+          - "{{ ci_deployment_lint_work }}/account/units/{{ inventory_hostname }}/venv/bin/pip"
           - config
           - get
           - install.compile
       environment:
-        HOME: "{{ ci_deployment_lint_work }}/units/{{ inventory_hostname }}/home"
+        HOME: "{{ ci_deployment_lint_work }}/account/units/{{ inventory_hostname }}/home"
         XDG_CONFIG_DIRS: "{{ ci_deployment_lint_source }}/machine"
       register: __lint_ansible_compile
       changed_when: false
@@ -48,7 +48,7 @@
 
     - name: lint_ansible-verify | read the versions that were installed
       ansible.builtin.slurp:
-        src: "{{ ci_deployment_lint_work }}/units/{{ inventory_hostname }}/temp/toolchain.txt"
+        src: "{{ ci_deployment_lint_work }}/given/{{ inventory_hostname }}/toolchain.txt"
       register: __lint_ansible_pins
 
     - name: lint_ansible-verify | require the collection's own ansible-core to count

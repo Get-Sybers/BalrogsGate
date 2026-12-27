@@ -5,8 +5,10 @@
       - lint_unit_source is match('^/')
       - lint_unit_source is directory
       - lint_unit_work is match('^/')
+      - lint_unit_account is match('^[a-z_][a-z0-9_-]*\Z')
+      - lint_unit_account_group is match('^[a-z_][a-z0-9_-]*\Z')
       - lint_unit_commit is match('^([0-9a-f]{40}|[0-9a-f]{64})\Z')
     fail_msg: >-
-      lint_unit_source has to be the absolute path of a checkout, lint_unit_commit a full commit of it, and lint_unit_work the
-      absolute path of a folder to work in.
+      lint_unit_source has to be the absolute path of a checkout, lint_unit_commit a full commit of it, lint_unit_work the
+      absolute path of a folder to work in, and lint_unit_account the name of an account.
     quiet: true

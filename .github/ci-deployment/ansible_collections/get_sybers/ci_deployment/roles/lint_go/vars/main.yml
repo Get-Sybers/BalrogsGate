@@ -38,7 +38,7 @@ lint_go_checks:
     silent: false
     timing: ""
     folder: "{{ lint_go_folder }}"
-    argv: "{{ ['bash', '--noprofile', '--norc', '-eo', 'pipefail', role_path ~ '/files/structure.sh'] }}"
+    argv: "{{ ['bash', '--noprofile', '--norc', '-eo', 'pipefail', lint_unit_given ~ '/structure.sh'] }}"
     environment: "{{ lint_go_environment }}"
   # gofmt names the files that it would change and ends well.
   - name: gofmt

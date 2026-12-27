@@ -8,6 +8,15 @@
   tags:
     - install
 
+- name: lint_container-main | hand over the check that is a program of its own
+  ansible.builtin.copy:
+    src: image-version.sh
+    dest: "{{ lint_unit_given }}/image-version.sh"
+    owner: "{{ lint_unit_owner }}"
+    group: "{{ lint_unit_group }}"
+    mode: "0644"
+  when: not ansible_check_mode
+
 - name: lint_container-main | run every check that is enabled
   ansible.builtin.include_role:
     name: get_sybers.ci_deployment.lint_unit

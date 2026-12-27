@@ -6,9 +6,10 @@ lint_ansible_home: "{{ lint_unit_place }}/home"
 lint_ansible_venv: "{{ lint_unit_place }}/venv"
 lint_ansible_environment:
   HOME: "{{ lint_ansible_home }}"
-  PIP_CACHE_DIR: "{{ lookup('ansible.builtin.env', 'HOME') }}/.cache/pip"
   PATH: "{{ lint_ansible_venv }}/bin:{{ lookup('ansible.builtin.env', 'PATH') }}"
   GITHUB_OUTPUT: "{{ lint_unit_temp }}/environments"
+# The same for a task that is no check.
+lint_ansible_surroundings: "{{ lint_unit_surroundings | combine(lint_ansible_environment) }}"
 lint_ansible_settings: "{{ ['.github/.ansible-lint'] | select('in', lint_ansible_tracked) | list }}"
 
 # The files that Ansible is managed with. __lint_ansible_* is what tasks/inspect.yml has read.

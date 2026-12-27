@@ -10,13 +10,15 @@ provisioner:
   env:
     ANSIBLE_COLLECTIONS_PATH: ${MOLECULE_PROJECT_DIRECTORY}/../../../../..
     ANSIBLE_INJECT_FACTS_AS_VARS: "false"
+    ANSIBLE_PIPELINING: "true"
   inventory:
     group_vars:
       all:
         ansible_connection: local
         ansible_python_interpreter: "{{ ansible_playbook_python }}"
         ci_deployment_lint_source: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/run/source"
-        ci_deployment_lint_work: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/run/work"
+        # Outside the home of the user of the run, which the account that lints cannot enter.
+        ci_deployment_lint_work: /var/tmp/molecule-lint_ansible-default
         # Git keeps the commit in the file that HEAD names.
         ci_deployment_lint_commit: >-
           {{ lookup('ansible.builtin.file', ci_deployment_lint_source ~ '/.git/refs/heads/'

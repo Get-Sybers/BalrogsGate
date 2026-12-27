@@ -8,6 +8,23 @@
   roles:
     - role: get_sybers.ci_deployment.lint_find
 
+# Once, before the hosts run side by side.
+- name: Make the account that runs what a repository brings along
+  hosts: localhost
+  gather_facts: true
+  gather_subset:
+    - "!all"
+    - "!min"
+    - user
+  any_errors_fatal: true
+  tags:
+    - always
+  tasks:
+    - name: lint_repository-account | make the account and its folder
+      ansible.builtin.import_role:
+        name: get_sybers.ci_deployment.lint_unit
+        tasks_from: account
+
 - name: Lint everything that was found, side by side
   hosts: lint_units
   gather_facts: true

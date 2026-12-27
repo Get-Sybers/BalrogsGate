@@ -21,6 +21,14 @@
         loop_var: lint_unit_tool
         label: "{{ lint_unit_tool['name'] }}"
 
+    - name: lint_unit-converge | keep a secret as the user of the run
+      ansible.builtin.copy:
+        content: a secret
+        dest: "{{ ci_deployment_lint_work }}/secret"
+        owner: "{{ ansible_facts['user_id'] }}"
+        group: "{{ ansible_facts['user_gid'] }}"
+        mode: "0600"
+
     - name: lint_unit-converge | run the checks
       ansible.builtin.include_role:
         name: get_sybers.ci_deployment.lint_unit
@@ -49,6 +57,65 @@
           argv:
             - cat
             - README.md
+          environment: {}
+        - name: becomes root
+          silent: false
+          timing: ""
+          folder: .
+          argv:
+            - sudo
+            - --non-interactive
+            - true
+          environment: {}
+        - name: reads the checkout
+          silent: false
+          timing: ""
+          folder: .
+          argv:
+            - ls
+            - "{{ ci_deployment_lint_source }}"
+          environment: {}
+        - name: reads a secret of the run
+          silent: false
+          timing: ""
+          folder: .
+          argv:
+            - cat
+            - "{{ ci_deployment_lint_work }}/secret"
+          environment: {}
+        - name: forges a report
+          silent: false
+          timing: ""
+          folder: .
+          argv:
+            - touch
+            - "{{ lint_unit_reports }}/forged.log"
+          environment: {}
+        - name: replaces the reports
+          silent: false
+          timing: ""
+          folder: .
+          argv:
+            - mv
+            - "{{ lint_unit_reports }}"
+            - "{{ lint_unit_reports }}.old"
+          environment: {}
+        - name: changes a tool
+          silent: false
+          timing: ""
+          folder: .
+          argv:
+            - touch
+            - "{{ lint_unit_bin }}/scc"
+          environment: {}
+        - name: replaces the tools
+          silent: false
+          timing: ""
+          folder: .
+          argv:
+            - mv
+            - "{{ lint_unit_given }}"
+            - "{{ lint_unit_given }}.old"
           environment: {}
       loop_control:
         loop_var: lint_unit_check

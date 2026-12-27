@@ -29,7 +29,7 @@ or `requirements.txt`, beside it or at the root. Where that file pins ansible-co
 | Idempotent | Yes. A second run changes nothing, and no check ends in another way than in the first. The report of the sanity tests is the one file that may differ: ansible-test lists what it installs, and the second time there is nothing. |
 | Dry run | Names every file that is missing, installs nothing and runs no linter. |
 | Rollback | None is needed: it writes only below `ci_deployment_lint_work`, and that folder can be deleted. |
-| Privileges | None. It never escalates. |
+| Privileges | It never becomes root itself. It becomes `lint_unit_account` for whatever the repository has a say in, for which it needs `sudo`; `lint_unit` makes that account. |
 | Dependencies | `lint_unit`. |
 
 `molecule test --all` runs its scenarios.

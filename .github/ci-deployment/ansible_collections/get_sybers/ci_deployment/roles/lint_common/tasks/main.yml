@@ -8,6 +8,15 @@
   tags:
     - install
 
+- name: lint_common-main | hand over the check that is a program of its own
+  ansible.builtin.copy:
+    src: comment-budget.sh
+    dest: "{{ lint_unit_given }}/comment-budget.sh"
+    owner: "{{ lint_unit_owner }}"
+    group: "{{ lint_unit_group }}"
+    mode: "0644"
+  when: not ansible_check_mode
+
 - name: lint_common-main | run every check that is enabled
   ansible.builtin.include_role:
     name: get_sybers.ci_deployment.lint_unit

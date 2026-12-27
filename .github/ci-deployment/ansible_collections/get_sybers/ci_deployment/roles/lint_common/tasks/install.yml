@@ -2,14 +2,14 @@
 - name: lint_common-install | copy the pins of prek
   ansible.builtin.copy:
     src: prek.txt
-    dest: "{{ lint_unit_temp }}/prek.txt"
+    dest: "{{ lint_unit_given }}/prek.txt"
     owner: "{{ lint_unit_owner }}"
     group: "{{ lint_unit_group }}"
     mode: "0644"
 
 - name: lint_common-install | install prek, held to its checksums
   ansible.builtin.pip:
-    requirements: "{{ lint_unit_temp }}/prek.txt"
+    requirements: "{{ lint_unit_given }}/prek.txt"
     extra_args: --require-hashes
     virtualenv: "{{ lint_unit_programs }}/prek"
     virtualenv_command: "{{ ansible_playbook_python }} -m venv"

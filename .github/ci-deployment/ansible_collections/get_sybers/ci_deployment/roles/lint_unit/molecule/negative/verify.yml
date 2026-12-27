@@ -11,8 +11,8 @@
 
     - name: lint_unit-verify | require one report to a check
       ansible.builtin.assert:
-        that: __lint_unit_reports['matched'] == 3
-        fail_msg: "Expected 3 reports, and found {{ __lint_unit_reports['files'] | map(attribute='path') | map('basename') | join(', ') }}."
+        that: __lint_unit_reports['matched'] == 10
+        fail_msg: "Expected 10 reports, and found {{ __lint_unit_reports['files'] | map(attribute='path') | map('basename') | join(', ') }}."
 
     - name: lint_unit-verify | require the ending of each check
       ansible.builtin.assert:
@@ -26,10 +26,47 @@
           ending: failed
         - check: passes
           ending: passed
+        - check: becomes root
+          ending: failed
+        - check: reads the checkout
+          ending: failed
+        - check: reads a secret of the run
+          ending: failed
+        - check: forges a report
+          ending: failed
+        - check: replaces the reports
+          ending: failed
+        - check: changes a tool
+          ending: failed
+        - check: replaces the tools
+          ending: failed
       loop_control:
         label: "{{ item['check'] }}"
 
     - name: lint_unit-verify | require a verdict that names both
       ansible.builtin.assert:
-        that: "'2 check(s) failed: fails, objects.' in lookup('ansible.builtin.file', ci_deployment_lint_source ~ '/../refused.json')"
+        that: "'9 check(s) failed: fails, objects, becomes root, ' in lookup('ansible.builtin.file', ci_deployment_lint_source ~ '/../refused.json')"
         fail_msg: The verdict has to name every check that failed.
+
+    - name: lint_unit-verify | require the account to be refused, and not to fail over something else
+      ansible.builtin.assert:
+        that: item['because'] in lookup('ansible.builtin.file', __lint_unit_path)
+        fail_msg: "The account that lints {{ item['check'] }}: {{ lookup('ansible.builtin.file', __lint_unit_path) }}"
+        quiet: true
+      loop:
+        - check: becomes root
+          because: a password is required
+        - check: reads the checkout
+          because: Permission denied
+        - check: reads a secret of the run
+          because: Permission denied
+        - check: forges a report
+          because: Permission denied
+        - check: replaces the reports
+          because: Permission denied
+        - check: changes a tool
+          because: Permission denied
+        - check: replaces the tools
+          because: Permission denied
+      loop_control:
+        label: "{{ item['check'] }}"

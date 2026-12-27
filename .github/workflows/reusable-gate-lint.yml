@@ -87,7 +87,8 @@ jobs:
       contents: read
     env:
       CI_SOURCE: ${{ github.workspace }}/source
-      CI_WORK: ${{ github.workspace }}/lint
+      # Outside the home of the runner, which the account that lints cannot enter.
+      CI_WORK: /var/tmp/balrogsgate-lint
     steps:
       - name: Checkout the change and its base
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -114,11 +115,14 @@ jobs:
       - name: Take up what an earlier run installed
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
+          # The play hands them to the account that lints. What else that account keeps is closed to the runner.
           path: |
-            ~/.cache/prek
-            ~/.cache/pip
-            ~/.cache/go-build
-            ~/go/pkg/mod
+            /var/tmp/balrogsgate-lint/account/cache/go-build
+            /var/tmp/balrogsgate-lint/account/cache/go-mod
+            /var/tmp/balrogsgate-lint/account/cache/pip
+            /var/tmp/balrogsgate-lint/account/cache/prek/hooks
+            /var/tmp/balrogsgate-lint/account/cache/prek/repos
+            /var/tmp/balrogsgate-lint/account/cache/prek/tools
           key: gate-lint-${{ runner.os }}-${{ hashFiles('source/.github/.pre-commit-config.yaml', 'source/.pre-commit-config.yaml', 'source/**/go.sum', 'source/**/*requirements*.txt') }}
           restore-keys: |
             gate-lint-${{ runner.os }}-

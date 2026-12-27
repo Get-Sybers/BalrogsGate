@@ -7,7 +7,9 @@
       - env
       - GOROOT
     chdir: "{{ lint_unit_checkout }}/{{ lint_go_folder }}"
-  environment: "{{ lint_go_environment }}"
+  become: true
+  become_user: "{{ lint_unit_account }}"
+  environment: "{{ lint_unit_surroundings | combine(lint_go_environment) }}"
   register: __lint_go_root
   until: __lint_go_root['rc'] == 0
   retries: 3

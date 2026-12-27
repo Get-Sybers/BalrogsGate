@@ -84,7 +84,7 @@ lint_common_checks:
     silent: false
     timing: ""
     folder: .
-    argv: "{{ ['bash', '--noprofile', '--norc', '-eo', 'pipefail', role_path ~ '/files/comment-budget.sh'] }}"
+    argv: "{{ ['bash', '--noprofile', '--norc', '-eo', 'pipefail', lint_unit_given ~ '/comment-budget.sh'] }}"
     environment:
       FILE_BUDGET: "{{ lint_common_comment_budget | string }}"
       TOTAL_BUDGET: "{{ lint_common_comment_budget_total | string }}"

@@ -163,6 +163,10 @@ Tiers.put("#{ROLES}/lint_unit/vars/main.yml", <<~HEAD + tools.join)
   # Written by .github/scripts/gates.rb from the tiers and .github/tool-pins.yml; do not edit.
   # The checks of this unit that failed. tasks/check.yml adds to it.
   __lint_unit_refused: []
+  # The whole environment of the account that lints.
+  lint_unit_surroundings: >-
+    {{ dict(lint_unit_passed_on | zip(query('ansible.builtin.env', *lint_unit_passed_on))) | dict2items
+       | rejectattr('value', 'equalto', '') | items2dict | combine(lint_unit_environment) }}
   # The releases that more than one repository is linted with, each held to its checksum.
   lint_unit_tools:
 HEAD

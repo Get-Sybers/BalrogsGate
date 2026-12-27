@@ -12,6 +12,27 @@ argument_specs:
       lint_unit_work:
         type: str
         description: Absolute path of a folder to work in.
+      lint_unit_account:
+        type: str
+        description: The account that runs what a repository brings along. It is made where it is missing.
+      lint_unit_account_group:
+        type: str
+        description: The group of that account.
+      lint_unit_account_folder:
+        type: str
+        description: The folder of that account, the only one that it can write.
+      lint_unit_home:
+        type: str
+        description: The home that its programs are told.
+      lint_unit_cache:
+        type: str
+        description: What it keeps from one run to the next.
+      lint_unit_given:
+        type: str
+        description: The folder of what this host is given to read.
+      lint_unit_mirror:
+        type: str
+        description: The copy of the checkout that the account clones.
       lint_unit_place:
         type: str
         description: The folder of this host alone.
@@ -43,9 +64,25 @@ argument_specs:
         type: list
         elements: str
         description: What stands in front of every check.
+      lint_unit_passed_on:
+        type: list
+        elements: str
+        description: Variables of the run's environment that the account is told, where they are set.
       lint_unit_environment:
         type: dict
         description: The environment of every check.
+  account:
+    short_description: Make the folder to work in, and the account that lints with a folder of its own in it.
+    options:
+      lint_unit_work:
+        type: str
+        description: Absolute path of a folder to work in.
+      lint_unit_account:
+        type: str
+        description: The account that runs what a repository brings along.
+      lint_unit_account_group:
+        type: str
+        description: The group of that account.
   check:
     short_description: Run one linter and keep a report of what it said.
     options:

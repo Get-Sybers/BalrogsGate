@@ -7,5 +7,10 @@
   tasks:
     - name: molecule-cleanup | remove what a scenario has written
       ansible.builtin.file:
-        path: "{{ ci_deployment_lint_source | dirname }}"
+        path: "{{ item }}"
         state: absent
+      # Some of it belongs to the account that lints. The account stays: scenarios that run beside this one use it too.
+      become: true
+      loop:
+        - "{{ ci_deployment_lint_source | dirname }}"
+        - "{{ ci_deployment_lint_work }}"

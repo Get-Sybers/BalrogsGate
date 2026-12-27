@@ -16,7 +16,6 @@
     owner: "{{ lint_unit_owner }}"
     group: "{{ lint_unit_group }}"
   when: lint_unit_tool['packed']
-  throttle: 1
 
 - name: lint_unit-program | copy {{ lint_unit_tool['name'] }}
   ansible.builtin.copy:
@@ -27,7 +26,6 @@
     group: "{{ lint_unit_group }}"
     mode: "0755"
   when: not lint_unit_tool['packed']
-  throttle: 1
 
 - name: lint_unit-program | put on the path {{ lint_unit_tool['name'] }}
   ansible.builtin.file:
@@ -36,4 +34,3 @@
     state: link
     owner: "{{ lint_unit_owner }}"
     group: "{{ lint_unit_group }}"
-  throttle: 1

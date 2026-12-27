@@ -2,5 +2,8 @@
 - name: lint_unit-main | validate the inputs
   ansible.builtin.import_tasks: validate.yml
 
+- name: lint_unit-main | make the account that lints
+  ansible.builtin.import_tasks: account.yml
+
 - name: lint_unit-main | prepare a place for this host
   ansible.builtin.import_tasks: place.yml

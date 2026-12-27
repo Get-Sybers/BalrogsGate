@@ -14,7 +14,7 @@ lint_container_checks:
     silent: false
     timing: ""
     folder: .
-    argv: "{{ ['bash', '--noprofile', '--norc', '-eo', 'pipefail', role_path ~ '/files/image-version.sh'] }}"
+    argv: "{{ ['bash', '--noprofile', '--norc', '-eo', 'pipefail', lint_unit_given ~ '/image-version.sh'] }}"
     environment:
       EVENT: "{{ lint_container_event }}"
       VERSION_ARG: "{{ lint_container_version_argument }}"

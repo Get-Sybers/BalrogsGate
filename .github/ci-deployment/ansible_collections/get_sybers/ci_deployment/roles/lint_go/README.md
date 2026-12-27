@@ -31,7 +31,7 @@ the root or under `.github/`.
 | Idempotent | Yes. A second run changes nothing. |
 | Dry run | Names every file that is missing, installs nothing and runs no linter. |
 | Rollback | None is needed: it writes only below `ci_deployment_lint_work`, and that folder can be deleted. |
-| Privileges | None. It never escalates. |
+| Privileges | It never becomes root itself. It becomes `lint_unit_account` for whatever the repository has a say in, for which it needs `sudo`; `lint_unit` makes that account. |
 | Dependencies | `lint_unit`. |
 
 `molecule test --all` runs its scenarios.

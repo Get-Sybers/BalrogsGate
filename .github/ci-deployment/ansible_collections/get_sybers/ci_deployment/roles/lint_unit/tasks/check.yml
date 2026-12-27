@@ -9,7 +9,9 @@
       ansible.builtin.command:
         argv: "{{ lint_unit_command + lint_unit_check['argv'] }}"
         chdir: "{{ lint_unit_checkout }}/{{ lint_unit_check['folder'] }}"
-      environment: "{{ lint_unit_environment | combine(lint_unit_check['environment']) }}"
+      become: true
+      become_user: "{{ lint_unit_account }}"
+      environment: "{{ lint_unit_surroundings | combine(lint_unit_check['environment']) }}"
       register: __lint_unit_result
       changed_when: false
       failed_when: __lint_unit_result['rc'] != 0 or (lint_unit_check['silent'] and __lint_unit_result['stdout'] | length > 0)

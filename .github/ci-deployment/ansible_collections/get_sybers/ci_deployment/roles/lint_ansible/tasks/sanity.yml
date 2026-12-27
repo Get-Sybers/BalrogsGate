@@ -4,12 +4,17 @@
   ansible.builtin.command:
     argv: "{{ lint_unit_command + ['tox', '--ansible', '--conf', 'tox-ansible.ini', '--gh-matrix', '--matrix-scope', 'sanity'] }}"
     chdir: "{{ lint_unit_checkout }}/{{ lint_ansible_folder }}"
-  environment: "{{ lint_ansible_environment }}"
+  become: true
+  become_user: "{{ lint_unit_account }}"
+  environment: "{{ lint_ansible_surroundings }}"
   changed_when: false
 
 - name: lint_ansible-sanity | read the environments
   ansible.builtin.slurp:
     src: "{{ lint_unit_temp }}/environments"
+  become: true
+  become_user: "{{ lint_unit_account }}"
+  environment: "{{ lint_ansible_surroundings }}"
   register: __lint_ansible_listed
 
 - name: lint_ansible-sanity | take their names

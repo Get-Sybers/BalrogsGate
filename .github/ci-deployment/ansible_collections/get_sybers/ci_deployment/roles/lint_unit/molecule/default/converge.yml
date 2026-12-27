@@ -44,6 +44,23 @@
             - --verify
             - HEAD
           environment: {}
+        - name: account
+          silent: false
+          timing: ""
+          folder: .
+          argv:
+            - id
+            - --user
+            - --name
+          environment: {}
+        - name: writes its clone
+          silent: false
+          timing: ""
+          folder: .
+          argv:
+            - touch
+            - written
+          environment: {}
       loop_control:
         loop_var: lint_unit_check
         label: "{{ lint_unit_check['name'] }}"

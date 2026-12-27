@@ -3,32 +3,49 @@
   ansible.builtin.file:
     path: "{{ lint_ansible_home }}/.config/pip"
     state: directory
-    owner: "{{ lint_unit_owner }}"
-    group: "{{ lint_unit_group }}"
+    owner: "{{ lint_unit_account }}"
+    group: "{{ lint_unit_account_group }}"
     mode: "0755"
+  become: true
+  become_user: "{{ lint_unit_account }}"
+  environment: "{{ lint_ansible_surroundings }}"
 
 - name: lint_ansible-install | settle how pip installs, whatever the machine says
   ansible.builtin.template:
     src: pip.conf.j2
-    dest: "{{ lint_ansible_home }}/.config/pip/pip.conf"
+    dest: "{{ lint_unit_given }}/pip.conf"
     owner: "{{ lint_unit_owner }}"
     group: "{{ lint_unit_group }}"
     mode: "0644"
 
+- name: lint_ansible-install | put that into the home
+  ansible.builtin.file:
+    src: "{{ lint_unit_given }}/pip.conf"
+    dest: "{{ lint_ansible_home }}/.config/pip/pip.conf"
+    state: link
+    owner: "{{ lint_unit_account }}"
+    group: "{{ lint_unit_account_group }}"
+    follow: false
+  become: true
+  become_user: "{{ lint_unit_account }}"
+  environment: "{{ lint_ansible_surroundings }}"
+
 - name: lint_ansible-install | write the pins of the toolchain
   ansible.builtin.template:
     src: toolchain.txt.j2
-    dest: "{{ lint_unit_temp }}/toolchain.txt"
+    dest: "{{ lint_unit_given }}/toolchain.txt"
     owner: "{{ lint_unit_owner }}"
     group: "{{ lint_unit_group }}"
     mode: "0644"
 
 - name: lint_ansible-install | install the toolchain
   ansible.builtin.pip:
-    requirements: "{{ lint_unit_temp }}/toolchain.txt"
+    requirements: "{{ lint_unit_given }}/toolchain.txt"
     virtualenv: "{{ lint_ansible_venv }}"
     virtualenv_command: "python{{ lint_ansible_python_version }} -m venv"
-  environment: "{{ lint_ansible_environment }}"
+  become: true
+  become_user: "{{ lint_unit_account }}"
+  environment: "{{ lint_ansible_surroundings }}"
   register: __lint_ansible_installed
   until: __lint_ansible_installed is succeeded
   retries: 3
@@ -47,7 +64,9 @@
       - "{{ lint_ansible_folder }}/requirements.yml"
     chdir: "{{ lint_unit_checkout }}"
     creates: "{{ lint_unit_temp }}/collections-{{ __lint_ansible_stamp }}"
-  environment: "{{ lint_ansible_environment }}"
+  become: true
+  become_user: "{{ lint_unit_account }}"
+  environment: "{{ lint_ansible_surroundings }}"
   register: __lint_ansible_collections
   until: __lint_ansible_collections['rc'] == 0
   retries: 3
@@ -55,9 +74,14 @@
   changed_when: "'was installed successfully' in __lint_ansible_collections['stdout']"
 
 - name: lint_ansible-install | stamp what was installed
-  ansible.builtin.copy:
-    content: ""
-    dest: "{{ lint_unit_temp }}/collections-{{ __lint_ansible_stamp }}"
-    owner: "{{ lint_unit_owner }}"
-    group: "{{ lint_unit_group }}"
+  ansible.builtin.file:
+    path: "{{ lint_unit_temp }}/collections-{{ __lint_ansible_stamp }}"
+    state: touch
+    access_time: preserve
+    modification_time: preserve
+    owner: "{{ lint_unit_account }}"
+    group: "{{ lint_unit_account_group }}"
     mode: "0644"
+  become: true
+  become_user: "{{ lint_unit_account }}"
+  environment: "{{ lint_ansible_surroundings }}"

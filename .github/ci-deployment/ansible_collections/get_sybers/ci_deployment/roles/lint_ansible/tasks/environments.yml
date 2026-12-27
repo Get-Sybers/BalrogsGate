@@ -5,7 +5,9 @@
   ansible.builtin.command:
     argv: "{{ lint_unit_command + ['tox', '--ansible', '--conf', 'tox-ansible.ini', '--notest', '-e', __lint_ansible_environments | join(',')] }}"
     chdir: "{{ lint_unit_checkout }}/{{ lint_ansible_folder }}"
-  environment: "{{ lint_ansible_environment }}"
+  become: true
+  become_user: "{{ lint_unit_account }}"
+  environment: "{{ lint_ansible_surroundings }}"
   register: __lint_ansible_made
   until: __lint_ansible_made['rc'] == 0
   retries: 3
@@ -20,6 +22,9 @@
     recurse: true
     depth: 4
     hidden: true
+  become: true
+  become_user: "{{ lint_unit_account }}"
+  environment: "{{ lint_ansible_surroundings }}"
   register: __lint_ansible_packages
 
 - name: lint_ansible-environments | install the pinned collections into each
@@ -35,7 +40,9 @@
       - "{{ item['path'] }}"
     chdir: "{{ lint_unit_checkout }}"
     creates: "{{ item['path'] }}-{{ __lint_ansible_stamp }}"
-  environment: "{{ lint_ansible_environment }}"
+  become: true
+  become_user: "{{ lint_unit_account }}"
+  environment: "{{ lint_ansible_surroundings }}"
   loop: "{{ __lint_ansible_packages['files'] }}"
   loop_control:
     label: "{{ item['path'] | relpath(lint_unit_checkout) }}"
@@ -46,12 +53,17 @@
   changed_when: "'was installed successfully' in __lint_ansible_given['stdout']"
 
 - name: lint_ansible-environments | stamp what was installed
-  ansible.builtin.copy:
-    content: ""
-    dest: "{{ item['path'] }}-{{ __lint_ansible_stamp }}"
-    owner: "{{ lint_unit_owner }}"
-    group: "{{ lint_unit_group }}"
+  ansible.builtin.file:
+    path: "{{ item['path'] }}-{{ __lint_ansible_stamp }}"
+    state: touch
+    access_time: preserve
+    modification_time: preserve
+    owner: "{{ lint_unit_account }}"
+    group: "{{ lint_unit_account_group }}"
     mode: "0644"
+  become: true
+  become_user: "{{ lint_unit_account }}"
+  environment: "{{ lint_ansible_surroundings }}"
   loop: "{{ __lint_ansible_packages['files'] }}"
   loop_control:
     label: "{{ item['path'] | relpath(lint_unit_checkout) }}"

@@ -11,8 +11,8 @@
 
     - name: lint_unit-verify | require one report to a check
       ansible.builtin.assert:
-        that: __lint_unit_reports['matched'] == 2
-        fail_msg: "Expected 2 reports, and found {{ __lint_unit_reports['files'] | map(attribute='path') | map('basename') | join(', ') }}."
+        that: __lint_unit_reports['matched'] == 4
+        fail_msg: "Expected 4 reports, and found {{ __lint_unit_reports['files'] | map(attribute='path') | map('basename') | join(', ') }}."
 
     - name: lint_unit-verify | require the ending of each check
       ansible.builtin.assert:
@@ -24,15 +24,24 @@
           ending: passed
         - check: clone
           ending: passed
+        - check: account
+          ending: passed
+        - check: writes its clone
+          ending: passed
       loop_control:
         label: "{{ item['check'] }}"
 
     - name: lint_unit-verify | read the clone
       ansible.builtin.slurp:
-        src: "{{ ci_deployment_lint_work }}/units/{{ inventory_hostname }}/checkout/README.md"
+        src: "{{ ci_deployment_lint_work }}/account/units/{{ inventory_hostname }}/checkout/README.md"
       register: __lint_unit_readme
 
     - name: lint_unit-verify | require a clone of the fixture
       ansible.builtin.assert:
         that: __lint_unit_readme['content'] | ansible.builtin.b64decode == '# A repository to clone\n'
         fail_msg: The clone does not hold the file of the fixture.
+
+    - name: lint_unit-verify | require the checks to have run as the account
+      ansible.builtin.assert:
+        that: lookup('ansible.builtin.file', ci_deployment_lint_work ~ '/reports/' ~ inventory_hostname ~ ' account.log').splitlines() == ['passed', 'balrogsgate-lint']
+        fail_msg: A check runs as another account than balrogsgate-lint.
