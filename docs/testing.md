@@ -40,7 +40,7 @@ A case that is green, or red somewhere else, shows a fault of BalrogsGate.
 | Gate | The mistakes there is a case for |
 | --- | --- |
 | `screen` | A key among the settings, an action that is not pinned, a mandatory file that is gone, a collection from Ansible Galaxy |
-| `lint` | A link that leads nowhere, Go without gofmt, a `go.sum` or a `requirements.yml` that is missing, an image from `latest`, a shell variable without quotes, a hook that asks for the rights of root |
+| `lint` | A link that leads nowhere, Go without gofmt, a `go.sum` or a `requirements.yml` that is missing, an image from `latest`, a shell variable without quotes, a command that no document names, a hook that asks for the rights of root |
 | `go`, `ansible`, `shell`, `image` | One each: a test that fails |
 
 ### Running the cases
@@ -163,7 +163,7 @@ On your own machine:
 | --- | --- |
 | `make lint` | Go and shellcheck |
 | `make test` | Ruby, Go, Git, Bash, `jq`, `yq`, the pinned Ansible and Docker. Without Docker the one test that needs a registry says that it did not run |
-| `make molecule` | The pinned Ansible and Molecule, Go, `sudo`, `gh` and a token in `CI_GITHUB_TOKEN`. It makes the account `balrogsgate-lint` on the machine |
+| `make molecule` | Linux, the pinned Ansible and Molecule, Go, `sudo`, `gh` and a token in `CI_GITHUB_TOKEN`. It makes the account `balrogsgate-lint` on the machine. On a Mac, leave it to CI |
 | `make conform` | All of that, for all three |
 
 The pinned versions are in `requirements.txt` and `test-requirements.txt` of
