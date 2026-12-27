@@ -211,19 +211,24 @@ code, moving design notes into `docs/`, or splitting the file.
 
 - Third-party actions are pinned to a full commit SHA with a `# vX.Y.Z`
   comment. Tools from outside the Actions allowlist (gitleaks, lychee, typos,
-  shellcheck, shfmt, bats, hadolint, trivy, scc) are installed from release archives
-  checked against a SHA-256 pinned in the reusable workflow. Go tools (govulncheck,
-  golangci-lint, goreleaser) use
-  `go install`, which verifies them against the Go checksum database; only
-  those installation steps allow automatic Go toolchain downloads. Build,
+  shellcheck, shfmt, bats, hadolint, trivy, scc, goreleaser) are installed from
+  release archives checked against a SHA-256 pinned in the reusable workflow.
+  golangci-lint comes from its release, too. Its version is the caller's, so
+  instead of a checksum the workflow holds the archive to GitHub's record of who
+  built it: the project's own release workflow, for the very tag that is pinned.
+  Releases since v2.10 have that record. A release refuses a module that asks for
+  a newer minor version of Go than it was built with, so golangci-lint is raised
+  first. govulncheck has no release archive: `go install` verifies it against the
+  Go checksum database, and only that step allows an automatic download of a Go
+  toolchain. Build,
   test and release commands use the Go version installed by setup-go. The Go
   gate runs the Go toolchain natively, as DX_DFIR's checks do: it needs no
   `Makefile` or `go.work`. Every tracked `go.mod` outside `testdata/`,
   `vendor/` and `third_party/` is a module; each is linted, built and tested in
   its own directory with `GOWORK=off`, on the Go version its `go.mod` names.
 - A check starts from what an earlier run left in GitHub's cache of the
-  calling repository: hook environments, Python packages, collections,
-  golangci-lint, and Go's modules and builds. The jobs of the pipeline
+  calling repository: hook environments, Python packages, collections, and Go's
+  modules and builds. The jobs of the pipeline
   save it themselves; no job is there to fill a cache. A key names what its
   cache holds, so another version of a tool, of Go or of a requirement makes a
   new one. GitHub gives a cache to the later runs of the pull request that
