@@ -2,49 +2,21 @@
 # Written by .github/scripts/stages.rb; do not edit. The checks are those of reusable-lint.yml, reusable-docs.yml
 # and the gates, in the order of the staged gate, reusable-gate.yml, which calls this.
 #
-# Stage 1, the screen, is what refuses a change by itself: a language without its own files, the policy of the
-# repository, secrets and workflows. Stage 2, the quick lint, needs no toolchain of a language. All checks of a
+# Stage 1, the screen, is what refuses a change by itself: a language that is only half there, the policy of the
+# repository, secrets and workflows. Stage 2, the lint, needs no toolchain of a language. All checks of a
 # stage run and report, and the second stage starts only when the first has passed.
 #
 # The checks take seconds, and most of a job is its setup, so a stage is one job. A private repository, where
 # GitHub bills each job as a full minute at least, runs both stages in one: `stage: both`.
-name: Reusable | Screen and quick lint
+name: Reusable | Screen and lint
 
 on:
   workflow_call:
     inputs:
       stage:
-        description: "`screen` for the first stage, `quick` for the second, `both` for one after the other in this job"
+        description: "`screen` for the first stage, `lint` for the second, `both` for one after the other in this job"
         type: string
         default: both
-      go:
-        description: "Check Go: the repository has a go.mod, a go.sum where a module requires another, and a .golangci.yml"
-        type: boolean
-        default: false
-      ansible:
-        description: "Check Ansible: the repository has an ansible.cfg, and a collection with its galaxy.yml and requirements.yml"
-        type: boolean
-        default: false
-      ansible-collection:
-        description: Directory of the collection
-        type: string
-        default: "."
-      ansible-requirements:
-        description: pip requirements file of the toolchain, from the repository's root
-        type: string
-        default: test-requirements.txt
-      ansible-pins:
-        description: Hold the pins of requirements.yml to galaxy.yml with the caller's scripts/check_pins.py
-        type: boolean
-        default: true
-      ansible-changelog:
-        description: Lint the changelog fragments
-        type: boolean
-        default: true
-      ansible-tox:
-        description: Run the sanity and unit environments that tox-ansible finds
-        type: boolean
-        default: true
       version-arg:
         description: >-
           Build argument that holds an image's version in its Dockerfile, as in `ARG NAME=v1.2.3`. Set, a pull
@@ -103,6 +75,16 @@ on:
         description: Spell-check documentation with typos (reads _typos.toml, .typos.toml or typos.toml)
         type: boolean
         default: true
+    outputs:
+      go:
+        description: Whether the repository holds a Go module, `true` or `false`
+        value: ${{ jobs.checks.outputs.go }}
+      collections:
+        description: The folder of each Ansible collection, as a JSON list
+        value: ${{ jobs.checks.outputs.collections }}
+      ansible:
+        description: What each of those collections has, as a JSON object by its folder
+        value: ${{ jobs.checks.outputs.ansible }}
 
 permissions: {}
 
@@ -130,30 +112,40 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    outputs:
+      go: ${{ steps.languages.outputs.go }}
+      collections: ${{ steps.languages.outputs.collections }}
+      ansible: ${{ steps.languages.outputs.ansible }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The search for secrets reads the whole history, and the quick lint a change and its base.
-          fetch-depth: ${{ inputs.stage == 'quick' && '2' || '0' }}
-      - name: Each language brings what it is managed with
-        if: ${{ !cancelled() && (inputs.stage != 'quick') && (inputs.go || inputs.ansible) }}
-        env:
-          GO: ${{ inputs.go }}
-          ANSIBLE: ${{ inputs.ansible }}
-          COLLECTION: ${{ inputs.ansible-collection }}
-          REQUIREMENTS: ${{ inputs.ansible-requirements }}
-          PINS: ${{ inputs.ansible-pins }}
-          CHANGELOG: ${{ inputs.ansible-changelog }}
-          TOX: ${{ inputs.ansible-tox }}
+          # The search for secrets reads the whole history, and the lint a change and its base.
+          fetch-depth: ${{ inputs.stage == 'lint' && '2' || '0' }}
+      - name: Find the languages by their own files
+        if: ${{ !cancelled() }}
+        id: languages
         run: |
           set -euo pipefail
           status=0
           # File names come from the change under test: %q keeps each on its line.
           missing() {
-            printf '::error title=%s::%s is on, and %q is missing. %s\n' "$1" "$1" "${2#./}" "$3"
+            printf '::error title=%s::%s is here, and %q is missing. %s\n' "$1" "$1" "${2#./}" "$3"
             status=1
+          }
+          say() { printf '%s\n' "$1" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"; }
+          # The folders that hold a file of one of these names. Test data and other people's code are not the repository's.
+          # shellcheck disable=SC2034 # `into` stands for the array that the caller names
+          folders() {
+            local -n into="$1"
+            local name file
+            shift
+            for name in "$@"; do
+              while IFS= read -r -d '' file; do
+                if [[ ! "/$file" =~ /(testdata|vendor|third_party|node_modules)/ ]]; then into["$(dirname -- "$file")"]=1; fi
+              done < <(git ls-files -z -- ":(glob)**/$name")
+            done
           }
           config=.pre-commit-config.yaml
           [[ -f .github/.pre-commit-config.yaml ]] && config=.github/.pre-commit-config.yaml
@@ -162,45 +154,82 @@ jobs:
             rev="$(REPO="$2" yq -r '.repos[] | select(.repo == strenv(REPO)) | .rev' "$config" || true)"
             [[ -n "$rev" ]] || missing "$1" "$2" "The hooks' file names the version of the linter."
           }
-          if [[ "$GO" == true ]]; then
-            modules=0
-            while IFS= read -r -d '' file; do
-              if [[ "/$file" =~ /(testdata|vendor|third_party|node_modules)/ ]]; then continue; fi
-              modules=$((modules + 1))
-              folder="$(dirname -- "$file")"
-              # A module that requires nothing has no go.sum, and Go writes none.
-              if grep -qE '^require[[:space:](]' -- "$file" && [[ ! -f "$folder/go.sum" ]]; then
-                missing Go "$folder/go.sum" "Commit what 'go mod tidy' writes."
-              fi
-              # golangci-lint looks in the module's folder and in each above it.
-              at="$folder"
-              until compgen -G "$at/.golangci.*" > /dev/null || compgen -G ".github/.golangci.*" > /dev/null; do
-                if [[ "$at" == . ]]; then
-                  missing Go "$folder/.golangci.yml" "It may also stand at the root or under .github/."
-                  break
-                fi
-                at="$(dirname -- "$at")"
-              done
-            done < <(git ls-files -z -- ':(glob)**/go.mod')
-            if (( modules == 0 )); then missing Go go.mod "'go mod init' writes it."; fi
+
+          declare -A modules=() collections=() settings=()
+          folders modules go.mod go.sum
+          folders collections galaxy.yml
+          folders settings ansible.cfg
+
+          go=false
+          if (( ${#modules[@]} )); then
+            go=true
             pinned Go https://github.com/golangci/golangci-lint
           fi
-          if [[ "$ANSIBLE" == true ]]; then
-            if [[ ! -f ansible.cfg && ! -f "$COLLECTION/ansible.cfg" ]]; then
-              missing Ansible ansible.cfg "It stands at the root or in the collection's folder."
+          for folder in "${!modules[@]}"; do
+            say "Go: $(printf '%q' "$folder")"
+            if [[ ! -f "$folder/go.mod" ]]; then
+              missing Go "$folder/go.mod" "'go mod init' writes it."
+            # A module that requires nothing has no go.sum, and Go writes none.
+            elif grep -qE '^require[[:space:](]' -- "$folder/go.mod" && [[ ! -f "$folder/go.sum" ]]; then
+              missing Go "$folder/go.sum" "Commit what 'go mod tidy' writes."
             fi
-            needed=("$COLLECTION/galaxy.yml" "$COLLECTION/requirements.yml" "$REQUIREMENTS")
-            if [[ "$TOX" == true ]]; then needed+=("$COLLECTION/tox-ansible.ini"); fi
-            if [[ "$CHANGELOG" == true ]]; then needed+=("$COLLECTION/changelogs/config.yaml"); fi
-            if [[ "$PINS" == true ]]; then needed+=("$COLLECTION/scripts/check_pins.py"); fi
-            for file in "${needed[@]}"; do
-              if [[ ! -f "$file" ]]; then missing Ansible "$file" "An input of the gate names another place, or switches the part off."; fi
+            # golangci-lint looks in the module's folder and in each above it.
+            at="$folder"
+            until compgen -G "$at/.golangci.*" > /dev/null || compgen -G ".github/.golangci.*" > /dev/null; do
+              if [[ "$at" == . ]]; then
+                missing Go "$folder/.golangci.yml" "It may also stand at the root or under .github/."
+                break
+              fi
+              at="$(dirname -- "$at")"
             done
+          done
+
+          # What each collection has, by its folder. A part whose file is not there does not run, and that is said.
+          ansible='{}'
+          if (( ${#collections[@]} + ${#settings[@]} )); then
             pinned Ansible https://github.com/ansible/ansible-lint
+            if (( ${#collections[@]} == 0 )); then missing Ansible galaxy.yml "The Ansible gate checks a collection."; fi
           fi
+          for folder in "${!collections[@]}"; do
+            if [[ ! -f ansible.cfg && ! -f "$folder/ansible.cfg" ]]; then
+              missing Ansible "$folder/ansible.cfg" "It may also stand at the root."
+            fi
+            if [[ ! -f "$folder/requirements.yml" ]]; then
+              missing Ansible "$folder/requirements.yml" "It lists the collections that this one needs."
+            fi
+            toolchain=""
+            for file in "$folder/test-requirements.txt" "$folder/requirements.txt" test-requirements.txt requirements.txt; do
+              if [[ -f "$file" ]]; then
+                toolchain="${file#./}"
+                break
+              fi
+            done
+            [[ -n "$toolchain" ]] || missing Ansible "$folder/test-requirements.txt" "It pins the toolchain, and may also be called requirements.txt or stand at the root."
+            # Two pins of ansible-core that differ cannot be installed: the repository's own counts.
+            core=false
+            if [[ -n "$toolchain" ]] && grep -qiE '^ansible-core[[:space:]]*==' -- "$toolchain"; then core=true; fi
+            has=()
+            lacks=()
+            for part in tox:tox-ansible.ini changelog:changelogs/config.yaml pins:scripts/check_pins.py; do
+              if [[ -f "$folder/${part#*:}" ]]; then has+=("${part%%:*}"); else lacks+=("${part#*:}"); fi
+            done
+            say "Ansible: $(printf '%q' "$folder"), with ansible-lint, build${has[*]:+, ${has[*]}}${lacks[*]:+; not there: ${lacks[*]}}"
+            ansible="$(jq -c --arg folder "$folder" --arg requirements "$toolchain" --argjson core "$core" '
+              . + {($folder): {requirements: $requirements, core: $core,
+                tox: ($ARGS.positional | contains(["tox"])), changelog: ($ARGS.positional | contains(["changelog"])),
+                pins: ($ARGS.positional | contains(["pins"]))}}' --args "${has[@]}" <<< "$ansible")"
+          done
+          if (( ${#modules[@]} + ${#collections[@]} + ${#settings[@]} == 0 )); then
+            say "No language with a gate of its own is here. Every other check runs."
+          fi
+          {
+            echo "go=$go"
+            echo "collections=$(jq -c keys <<< "$ansible")"
+            echo "ansible=$ansible"
+          } >> "$GITHUB_OUTPUT"
           exit "$status"
       - name: Must-have files
-        if: ${{ !cancelled() && (inputs.stage != 'quick') && inputs.structure }}
+        if: ${{ !cancelled() && (inputs.stage != 'lint') && inputs.structure }}
         env:
           EXTRA: ${{ inputs.must-have }}
         run: |
@@ -227,7 +256,7 @@ jobs:
           fi
           exit "$missing"
       - name: Ansible takes its collections and roles from GitHub
-        if: ${{ !cancelled() && (inputs.stage != 'quick') }}
+        if: ${{ !cancelled() && (inputs.stage != 'lint') }}
         # Never from Ansible Galaxy, so nothing switches this off. The lists come first. Then the commands:
         # without the flag, ansible-galaxy asks Galaxy for whatever a list forgets.
         run: |
@@ -290,7 +319,7 @@ jobs:
           ' "${callers[@]}")
           exit "$status"
       - name: The hooks that every repository runs are there
-        if: ${{ !cancelled() && (inputs.stage != 'quick') && inputs.common-hooks }}
+        if: ${{ !cancelled() && (inputs.stage != 'lint') && inputs.common-hooks }}
         # The tier runs the hooks a caller lists, so one that is left out would
         # go unnoticed. A hook whose files a repository lacks costs nothing.
         env:
@@ -315,7 +344,7 @@ jobs:
             exit 1
           fi
       - name: Conventional Commit title
-        if: ${{ !cancelled() && (inputs.stage != 'quick') && (github.event_name == 'pull_request') }}
+        if: ${{ !cancelled() && (inputs.stage != 'lint') && (github.event_name == 'pull_request') }}
         env:
           TITLE: ${{ github.event.pull_request.title }}
         run: |
@@ -325,7 +354,7 @@ jobs:
             exit 1
           fi
       - name: Every pin names the latest release
-        if: ${{ !cancelled() && (inputs.stage != 'quick') && inputs.latest-release }}
+        if: ${{ !cancelled() && (inputs.stage != 'lint') && inputs.latest-release }}
         env:
           GH_TOKEN: ${{ github.token }}
           GRACE_DAYS: ${{ inputs.latest-release-grace-days }}
@@ -375,7 +404,7 @@ jobs:
             | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
           exit "$status"
       - name: Dependabot looks for the next one
-        if: ${{ !cancelled() && (inputs.stage != 'quick') && inputs.latest-release }}
+        if: ${{ !cancelled() && (inputs.stage != 'lint') && inputs.latest-release }}
         run: |
           set -euo pipefail
           if ! git grep -qiE '^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*["'"'"']?get-sybers/balrogsgate/' -- .github/workflows .github/actions; then
@@ -400,7 +429,7 @@ jobs:
           fi
           echo "Dependabot looks for new releases of BalrogsGate."
       - name: Public or private
-        if: ${{ !cancelled() && (inputs.stage != 'quick') && inputs.openssf }}
+        if: ${{ !cancelled() && (inputs.stage != 'lint') && inputs.openssf }}
         id: repository
         env:
           GH_TOKEN: ${{ github.token }}
@@ -412,7 +441,7 @@ jobs:
           fi
           echo "private=$private" >> "$GITHUB_OUTPUT"
       - name: A vulnerability can be reported
-        if: ${{ !cancelled() && (inputs.stage != 'quick') && inputs.openssf }}
+        if: ${{ !cancelled() && (inputs.stage != 'lint') && inputs.openssf }}
         env:
           GH_TOKEN: ${{ github.token }}
           PRIVATE: ${{ steps.repository.outputs.private }}
@@ -447,14 +476,14 @@ jobs:
           fi
           exit "$status"
       - name: The OpenSSF scan is there
-        if: ${{ !cancelled() && (inputs.stage != 'quick') && inputs.openssf && (steps.repository.outputs.private == 'false') }}
+        if: ${{ !cancelled() && (inputs.stage != 'lint') && inputs.openssf && (steps.repository.outputs.private == 'false') }}
         run: |
           if ! grep -rqE '^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*ossf/scorecard-action@' .github/workflows; then
             echo "::error::No workflow runs the OpenSSF Scorecard. Copy templates/scorecard.yml of BalrogsGate as .github/workflows/scorecard.yml."
             exit 1
           fi
       - name: The OpenSSF scan sees every file
-        if: ${{ !cancelled() && (inputs.stage != 'quick') && inputs.openssf && (steps.repository.outputs.private == 'false') }}
+        if: ${{ !cancelled() && (inputs.stage != 'lint') && inputs.openssf && (steps.repository.outputs.private == 'false') }}
         run: |
           # The scan reads GitHub's archive of the repository unless it is told to clone it. What
           # .gitattributes marks export-ignore is not in an archive, and the scan does not say so:
@@ -478,7 +507,7 @@ jobs:
           done
           exit "$status"
       - name: Install gitleaks (checksum pinned)
-        if: ${{ !cancelled() && (inputs.stage != 'quick') }}
+        if: ${{ !cancelled() && (inputs.stage != 'lint') }}
         working-directory: ${{ runner.temp }}
         run: |
           tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
@@ -487,7 +516,7 @@ jobs:
           tar xzf "$tarball" gitleaks
           sudo install gitleaks /usr/local/bin/gitleaks
       - name: Scan every commit
-        if: ${{ !cancelled() && (inputs.stage != 'quick') }}
+        if: ${{ !cancelled() && (inputs.stage != 'lint') }}
         run: |
           config=()
           for file in .github/.gitleaks.toml .gitleaks.toml; do
@@ -504,8 +533,8 @@ jobs:
             destroyed-symlinks detect-private-key forbid-submodules pinact
             zizmor
           LEFT_OUT: ${{ inputs.skip-hooks }}
-          GO: ${{ inputs.go }}
-          ANSIBLE: ${{ inputs.ansible }}
+          GO: ${{ steps.languages.outputs.go }}
+          COLLECTIONS: ${{ steps.languages.outputs.collections }}
         run: |
           set -euo pipefail
           config=.pre-commit-config.yaml
@@ -514,19 +543,19 @@ jobs:
           # Each list names what its stage skips. The gitleaks hook reads staged files, and here none is:
           # the search through the history is the check.
           screen="gitleaks,$LEFT_OUT"
-          quick="gitleaks,$LEFT_OUT"
+          lint="gitleaks,$LEFT_OUT"
           while IFS= read -r hook; do
-            if [[ " $EARLY " == *" $hook "* ]]; then quick+=",$hook"; else screen+=",$hook"; fi
+            if [[ " $EARLY " == *" $hook "* ]]; then lint+=",$hook"; else screen+=",$hook"; fi
             # The third stage runs these over the language itself.
             case "$hook" in
-              ansible-lint) [[ "$ANSIBLE" != true ]] || quick+=",$hook" ;;
-              golangci-lint*) [[ "$GO" != true ]] || quick+=",$hook" ;;
+              ansible-lint) [[ "$COLLECTIONS" == '[]' ]] || lint+=",$hook" ;;
+              golangci-lint*) [[ "$GO" != true ]] || lint+=",$hook" ;;
               *) ;;
             esac
           done <<< "$hooks"
           {
             echo "screen=$screen"
-            echo "quick=$quick"
+            echo "lint=$lint"
           } >> "$GITHUB_OUTPUT"
       - name: Cache hook environments
         if: ${{ !cancelled() }}
@@ -556,7 +585,7 @@ jobs:
             -r "$RUNNER_TEMP/prek-requirements.txt"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: The hooks of the screen over every file
-        if: ${{ !cancelled() && (inputs.stage != 'quick') }}
+        if: ${{ !cancelled() && (inputs.stage != 'lint') }}
         env:
           SKIP: ${{ steps.hooks.outputs.screen }}
         run: |
@@ -565,14 +594,14 @@ jobs:
           prek run --config "$config" --all-files --show-diff-on-failure
       - name: The screen passed
         # Without a status function a step waits for the success of all before it. In the
-        # stage `quick` those are the steps that prepare the hooks, and the screen was a job of its own.
+        # stage `lint` those are the steps that prepare the hooks, and the screen was a job of its own.
         id: screened
         if: inputs.stage != 'screen'
-        run: echo "Nothing was refused. The quick lint follows."
+        run: echo "Nothing was refused. The lint follows."
       - name: Every other hook over every file
         if: ${{ !cancelled() && (steps.screened.outcome == 'success') }}
         env:
-          SKIP: ${{ steps.hooks.outputs.quick }}
+          SKIP: ${{ steps.hooks.outputs.lint }}
         run: |
           config=.pre-commit-config.yaml
           [[ -f .github/.pre-commit-config.yaml ]] && config=.github/.pre-commit-config.yaml
@@ -627,13 +656,13 @@ jobs:
           git ls-files -z -- '*.md' '*.markdown' '*.rst' '*.adoc' \
             | xargs -0 -r typos --format brief --force-exclude "${config[@]}" --
       - name: Set up Go for gofmt
-        if: ${{ !cancelled() && (steps.screened.outcome == 'success') && inputs.go }}
+        if: ${{ !cancelled() && (steps.screened.outcome == 'success') && (steps.languages.outputs.go == 'true') }}
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: stable
           cache: false
       - name: gofmt
-        if: ${{ !cancelled() && (steps.screened.outcome == 'success') && inputs.go }}
+        if: ${{ !cancelled() && (steps.screened.outcome == 'success') && (steps.languages.outputs.go == 'true') }}
         run: |
           unformatted="$(git ls-files -z -- '*.go' ':(exclude,glob)**/testdata/**' ':(exclude,glob)**/vendor/**' | xargs -0 -r gofmt -l)"
           if [[ -n "$unformatted" ]]; then

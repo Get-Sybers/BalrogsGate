@@ -133,7 +133,7 @@ jobs:
     with:
       structure: false
 
-  # The staged gate, on this repository and the stand-ins in it.
+  # The staged gate. It finds the stand-in module and both collections by itself.
   gate:
     needs:
       - changes
@@ -146,11 +146,7 @@ jobs:
     with:
       structure: false
       version-arg: IMAGE_VERSION
-      go: true
       go-tags: slow
-      ansible: true
-      ansible-collection: tests/collections/ansible_collections/get_sybers/standin
-      ansible-requirements: tests/collections/ansible_collections/get_sybers/standin/test-requirements.txt
 
   # Its first two stages in one job, as it calls them for a private repository.
   one-job:
@@ -166,10 +162,6 @@ jobs:
       stage: both
       structure: false
       version-arg: IMAGE_VERSION
-      go: true
-      ansible: true
-      ansible-collection: tests/collections/ansible_collections/get_sybers/standin
-      ansible-requirements: tests/collections/ansible_collections/get_sybers/standin/test-requirements.txt
 
   # The tests, run through the conform gate with every input it takes.
   test:

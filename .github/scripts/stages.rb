@@ -5,6 +5,7 @@
 require_relative "tiers"
 
 HOOKS = "Every hook over every file"
+GO_IS_HERE = "steps.languages.outputs.go == 'true'"
 
 # Workflow, job, and the condition that switches its steps off. `only` names the steps that are taken, and
 # without it every step of the job is.
@@ -21,11 +22,11 @@ SCREEN = [
   part("lint", "secrets")
 ].freeze
 # What needs no toolchain of a language beyond gofmt.
-QUICK = [
+LINT = [
   part("docs", "markdown", "inputs.markdown"),
   part("docs", "links", "inputs.links"),
   part("docs", "spelling", "inputs.spelling"),
-  part("go", "lint", "inputs.go", only: ["gofmt"]),
+  part("go", "lint", GO_IS_HERE, only: ["gofmt"]),
   part("container", "hadolint", "steps.dockerfiles.outputs.dockerfiles != '[]'"),
   part("image-version", "version", "inputs.version-arg != ''"),
   part("lint", "comments", "inputs.comment-budget > 0")
@@ -33,7 +34,7 @@ QUICK = [
 ONCE = ["Cache hook environments", "Install prek"].freeze
 # This condition belongs to the workflow that the step comes from and says nothing here.
 THEIRS = ["inputs.stage != 'lint'"].freeze
-# The hooks of the screen. Every other one is a quick lint.
+# The hooks of the screen. Every other one belongs to the lint.
 EARLY = %w[
   actionlint check-added-large-files check-case-conflict check-dependabot check-github-workflows
   check-illegal-windows-names check-merge-conflict check-symlinks destroyed-symlinks detect-private-key
@@ -72,7 +73,7 @@ end
 setup_go = Tiers.source("go")[%r{uses: (actions/setup-go@.*)$}, 1]
 checkout = Tiers.source("lint")[%r{uses: (actions/checkout@.*)$}, 1]
 
-IN_SCREEN = "inputs.stage != 'quick'"
+IN_SCREEN = "inputs.stage != 'lint'"
 AFTER_SCREEN = "steps.screened.outcome == 'success'"
 
 which_hooks = <<~STEP.gsub(/^(?=.)/, "      ").sub("\n") { "\n#{on([])}" }
@@ -82,8 +83,8 @@ which_hooks = <<~STEP.gsub(/^(?=.)/, "      ").sub("\n") { "\n#{on([])}" }
       EARLY: >-
         #{EARLY.each_slice(4).map { |ids| ids.join(' ') }.join("\n      ")}
       LEFT_OUT: ${{ inputs.skip-hooks }}
-      GO: ${{ inputs.go }}
-      ANSIBLE: ${{ inputs.ansible }}
+      GO: ${{ steps.languages.outputs.go }}
+      COLLECTIONS: ${{ steps.languages.outputs.collections }}
     run: |
       set -euo pipefail
       config=.pre-commit-config.yaml
@@ -92,41 +93,47 @@ which_hooks = <<~STEP.gsub(/^(?=.)/, "      ").sub("\n") { "\n#{on([])}" }
       # Each list names what its stage skips. The gitleaks hook reads staged files, and here none is:
       # the search through the history is the check.
       screen="gitleaks,$LEFT_OUT"
-      quick="gitleaks,$LEFT_OUT"
+      lint="gitleaks,$LEFT_OUT"
       while IFS= read -r hook; do
-        if [[ " $EARLY " == *" $hook "* ]]; then quick+=",$hook"; else screen+=",$hook"; fi
+        if [[ " $EARLY " == *" $hook "* ]]; then lint+=",$hook"; else screen+=",$hook"; fi
         # The third stage runs these over the language itself.
         case "$hook" in
-          ansible-lint) [[ "$ANSIBLE" != true ]] || quick+=",$hook" ;;
-          golangci-lint*) [[ "$GO" != true ]] || quick+=",$hook" ;;
+          ansible-lint) [[ "$COLLECTIONS" == '[]' ]] || lint+=",$hook" ;;
+          golangci-lint*) [[ "$GO" != true ]] || lint+=",$hook" ;;
           *) ;;
         esac
       done <<< "$hooks"
       {
         echo "screen=$screen"
-        echo "quick=$quick"
+        echo "lint=$lint"
       } >> "$GITHUB_OUTPUT"
 STEP
 
-# What a language manages itself with in a repository. Whoever switches it on has agreed to have it there, so what is
-# missing is said here, in seconds, and not by a tool of the third stage.
-prerequisites = <<~'STEP'.gsub(/^(?=.)/, "      ").sub("\n") { "\n#{on([IN_SCREEN, 'inputs.go || inputs.ansible'])}" }
-  - name: Each language brings what it is managed with
-    env:
-      GO: ${{ inputs.go }}
-      ANSIBLE: ${{ inputs.ansible }}
-      COLLECTION: ${{ inputs.ansible-collection }}
-      REQUIREMENTS: ${{ inputs.ansible-requirements }}
-      PINS: ${{ inputs.ansible-pins }}
-      CHANGELOG: ${{ inputs.ansible-changelog }}
-      TOX: ${{ inputs.ansible-tox }}
+# A repository says which languages it holds by the files that it manages them with. The search takes no time, so each
+# stage does it for itself, and it is where a language that is only half there is refused.
+languages = <<~'STEP'.gsub(/^(?=.)/, "      ").sub("\n") { "\n#{on([])}" }
+  - name: Find the languages by their own files
+    id: languages
     run: |
       set -euo pipefail
       status=0
       # File names come from the change under test: %q keeps each on its line.
       missing() {
-        printf '::error title=%s::%s is on, and %q is missing. %s\n' "$1" "$1" "${2#./}" "$3"
+        printf '::error title=%s::%s is here, and %q is missing. %s\n' "$1" "$1" "${2#./}" "$3"
         status=1
+      }
+      say() { printf '%s\n' "$1" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"; }
+      # The folders that hold a file of one of these names. Test data and other people's code are not the repository's.
+      # shellcheck disable=SC2034 # `into` stands for the array that the caller names
+      folders() {
+        local -n into="$1"
+        local name file
+        shift
+        for name in "$@"; do
+          while IFS= read -r -d '' file; do
+            if [[ ! "/$file" =~ /(testdata|vendor|third_party|node_modules)/ ]]; then into["$(dirname -- "$file")"]=1; fi
+          done < <(git ls-files -z -- ":(glob)**/$name")
+        done
       }
       config=.pre-commit-config.yaml
       [[ -f .github/.pre-commit-config.yaml ]] && config=.github/.pre-commit-config.yaml
@@ -135,57 +142,94 @@ prerequisites = <<~'STEP'.gsub(/^(?=.)/, "      ").sub("\n") { "\n#{on([IN_SCREE
         rev="$(REPO="$2" yq -r '.repos[] | select(.repo == strenv(REPO)) | .rev' "$config" || true)"
         [[ -n "$rev" ]] || missing "$1" "$2" "The hooks' file names the version of the linter."
       }
-      if [[ "$GO" == true ]]; then
-        modules=0
-        while IFS= read -r -d '' file; do
-          if [[ "/$file" =~ /(testdata|vendor|third_party|node_modules)/ ]]; then continue; fi
-          modules=$((modules + 1))
-          folder="$(dirname -- "$file")"
-          # A module that requires nothing has no go.sum, and Go writes none.
-          if grep -qE '^require[[:space:](]' -- "$file" && [[ ! -f "$folder/go.sum" ]]; then
-            missing Go "$folder/go.sum" "Commit what 'go mod tidy' writes."
-          fi
-          # golangci-lint looks in the module's folder and in each above it.
-          at="$folder"
-          until compgen -G "$at/.golangci.*" > /dev/null || compgen -G ".github/.golangci.*" > /dev/null; do
-            if [[ "$at" == . ]]; then
-              missing Go "$folder/.golangci.yml" "It may also stand at the root or under .github/."
-              break
-            fi
-            at="$(dirname -- "$at")"
-          done
-        done < <(git ls-files -z -- ':(glob)**/go.mod')
-        if (( modules == 0 )); then missing Go go.mod "'go mod init' writes it."; fi
+
+      declare -A modules=() collections=() settings=()
+      folders modules go.mod go.sum
+      folders collections galaxy.yml
+      folders settings ansible.cfg
+
+      go=false
+      if (( ${#modules[@]} )); then
+        go=true
         pinned Go https://github.com/golangci/golangci-lint
       fi
-      if [[ "$ANSIBLE" == true ]]; then
-        if [[ ! -f ansible.cfg && ! -f "$COLLECTION/ansible.cfg" ]]; then
-          missing Ansible ansible.cfg "It stands at the root or in the collection's folder."
+      for folder in "${!modules[@]}"; do
+        say "Go: $(printf '%q' "$folder")"
+        if [[ ! -f "$folder/go.mod" ]]; then
+          missing Go "$folder/go.mod" "'go mod init' writes it."
+        # A module that requires nothing has no go.sum, and Go writes none.
+        elif grep -qE '^require[[:space:](]' -- "$folder/go.mod" && [[ ! -f "$folder/go.sum" ]]; then
+          missing Go "$folder/go.sum" "Commit what 'go mod tidy' writes."
         fi
-        needed=("$COLLECTION/galaxy.yml" "$COLLECTION/requirements.yml" "$REQUIREMENTS")
-        if [[ "$TOX" == true ]]; then needed+=("$COLLECTION/tox-ansible.ini"); fi
-        if [[ "$CHANGELOG" == true ]]; then needed+=("$COLLECTION/changelogs/config.yaml"); fi
-        if [[ "$PINS" == true ]]; then needed+=("$COLLECTION/scripts/check_pins.py"); fi
-        for file in "${needed[@]}"; do
-          if [[ ! -f "$file" ]]; then missing Ansible "$file" "An input of the gate names another place, or switches the part off."; fi
+        # golangci-lint looks in the module's folder and in each above it.
+        at="$folder"
+        until compgen -G "$at/.golangci.*" > /dev/null || compgen -G ".github/.golangci.*" > /dev/null; do
+          if [[ "$at" == . ]]; then
+            missing Go "$folder/.golangci.yml" "It may also stand at the root or under .github/."
+            break
+          fi
+          at="$(dirname -- "$at")"
         done
+      done
+
+      # What each collection has, by its folder. A part whose file is not there does not run, and that is said.
+      ansible='{}'
+      if (( ${#collections[@]} + ${#settings[@]} )); then
         pinned Ansible https://github.com/ansible/ansible-lint
+        if (( ${#collections[@]} == 0 )); then missing Ansible galaxy.yml "The Ansible gate checks a collection."; fi
       fi
+      for folder in "${!collections[@]}"; do
+        if [[ ! -f ansible.cfg && ! -f "$folder/ansible.cfg" ]]; then
+          missing Ansible "$folder/ansible.cfg" "It may also stand at the root."
+        fi
+        if [[ ! -f "$folder/requirements.yml" ]]; then
+          missing Ansible "$folder/requirements.yml" "It lists the collections that this one needs."
+        fi
+        toolchain=""
+        for file in "$folder/test-requirements.txt" "$folder/requirements.txt" test-requirements.txt requirements.txt; do
+          if [[ -f "$file" ]]; then
+            toolchain="${file#./}"
+            break
+          fi
+        done
+        [[ -n "$toolchain" ]] || missing Ansible "$folder/test-requirements.txt" "It pins the toolchain, and may also be called requirements.txt or stand at the root."
+        # Two pins of ansible-core that differ cannot be installed: the repository's own counts.
+        core=false
+        if [[ -n "$toolchain" ]] && grep -qiE '^ansible-core[[:space:]]*==' -- "$toolchain"; then core=true; fi
+        has=()
+        lacks=()
+        for part in tox:tox-ansible.ini changelog:changelogs/config.yaml pins:scripts/check_pins.py; do
+          if [[ -f "$folder/${part#*:}" ]]; then has+=("${part%%:*}"); else lacks+=("${part#*:}"); fi
+        done
+        say "Ansible: $(printf '%q' "$folder"), with ansible-lint, build${has[*]:+, ${has[*]}}${lacks[*]:+; not there: ${lacks[*]}}"
+        ansible="$(jq -c --arg folder "$folder" --arg requirements "$toolchain" --argjson core "$core" '
+          . + {($folder): {requirements: $requirements, core: $core,
+            tox: ($ARGS.positional | contains(["tox"])), changelog: ($ARGS.positional | contains(["changelog"])),
+            pins: ($ARGS.positional | contains(["pins"]))}}' --args "${has[@]}" <<< "$ansible")"
+      done
+      if (( ${#modules[@]} + ${#collections[@]} + ${#settings[@]} == 0 )); then
+        say "No language with a gate of its own is here. Every other check runs."
+      fi
+      {
+        echo "go=$go"
+        echo "collections=$(jq -c keys <<< "$ansible")"
+        echo "ansible=$ansible"
+      } >> "$GITHUB_OUTPUT"
       exit "$status"
 STEP
 
 screened = <<~STEP.gsub(/^(?=.)/, "      ")
   - name: The screen passed
     # Without a status function a step waits for the success of all before it. In the
-    # stage `quick` those are the steps that prepare the hooks, and the screen was a job of its own.
+    # stage `lint` those are the steps that prepare the hooks, and the screen was a job of its own.
     id: screened
     if: inputs.stage != 'screen'
-    run: echo "Nothing was refused. The quick lint follows."
+    run: echo "Nothing was refused. The lint follows."
 STEP
 
 go_toolchain = <<~STEP.gsub(/^(?=.)/, "      ")
   - name: Set up Go for gofmt
-  #{on([AFTER_SCREEN, "inputs.go"]).delete_prefix('      ').chomp}
+  #{on([AFTER_SCREEN, GO_IS_HERE]).delete_prefix('      ').chomp}
     uses: #{setup_go}
     with:
       go-version: stable
@@ -203,21 +247,21 @@ dockerfiles = <<~'STEP'.gsub(/^(?=.)/, "      ").sub("\n") { "\n#{on([AFTER_SCRE
       echo "dockerfiles=$found" >> "$GITHUB_OUTPUT"
 STEP
 
-quick = taken(QUICK, AFTER_SCREEN)
+lint = taken(LINT, AFTER_SCREEN)
 # Each find stands before the first step that needs what it finds.
-before = ->(title, step) { quick.insert(quick.index { |item| Tiers.title(item).start_with?(title) }, step) }
+before = ->(title, step) { lint.insert(lint.index { |item| Tiers.title(item).start_with?(title) }, step) }
 before.call("gofmt", go_toolchain)
 before.call("Install hadolint", dockerfiles)
 
 steps = [
-  prerequisites,
+  languages,
   *taken(SCREEN, IN_SCREEN),
   which_hooks,
   *ONCE.map { |title| placed(hook_steps.fetch(title)) },
   hooks.call("The hooks of the screen over every file", "screen", IN_SCREEN),
   screened,
-  hooks.call("Every other hook over every file", "quick", AFTER_SCREEN),
-  *quick
+  hooks.call("Every other hook over every file", "lint", AFTER_SCREEN),
+  *lint
 ]
 names = steps.map { |step| Tiers.title(step) }
 raise "two steps have the same name: #{names.tally.select { |_, count| count > 1 }.keys}" if names.uniq.size != names.size
@@ -226,40 +270,26 @@ body = steps.join
 pins = Tiers.pins(%w[lint docs container]).select { |pin| body.include?("$#{pin[/\w+/]}") || body.include?("${#{pin[/\w+/]}}") }
 inputs = %w[lint docs].map { |name| Tiers.inputs(name) }.join("\n")
 
-# The languages, and the inputs of the Ansible gate that say where its files are. Those are taken over as they stand.
-theirs = Tiers.inputs("ansible").split(/^(?=      [a-z])/).to_h { |text| [text[/\w[\w-]*/], text] }
-LANGUAGES = <<~INPUTS + %w[collection requirements pins changelog tox].map { |name| theirs.fetch(name).sub(name, "ansible-#{name}").gsub(/^ {6}/, "").sub(/\n*\z/, "\n") }.join
-  go:
-    description: "Check Go: the repository has a go.mod, a go.sum where a module requires another, and a .golangci.yml"
-    type: boolean
-    default: false
-  ansible:
-    description: "Check Ansible: the repository has an ansible.cfg, and a collection with its galaxy.yml and requirements.yml"
-    type: boolean
-    default: false
-INPUTS
-
 Tiers.write("screen", <<~HEAD + inputs + "\n" + <<~MIDDLE + pins.join("\n") + "\n" + <<~TAIL + body)
   ---
   # Written by .github/scripts/stages.rb; do not edit. The checks are those of reusable-lint.yml, reusable-docs.yml
   # and the gates, in the order of the staged gate, reusable-gate.yml, which calls this.
   #
-  # Stage 1, the screen, is what refuses a change by itself: a language without its own files, the policy of the
-  # repository, secrets and workflows. Stage 2, the quick lint, needs no toolchain of a language. All checks of a
+  # Stage 1, the screen, is what refuses a change by itself: a language that is only half there, the policy of the
+  # repository, secrets and workflows. Stage 2, the lint, needs no toolchain of a language. All checks of a
   # stage run and report, and the second stage starts only when the first has passed.
   #
   # The checks take seconds, and most of a job is its setup, so a stage is one job. A private repository, where
   # GitHub bills each job as a full minute at least, runs both stages in one: `stage: both`.
-  name: Reusable | Screen and quick lint
+  name: Reusable | Screen and lint
 
   on:
     workflow_call:
       inputs:
         stage:
-          description: "`screen` for the first stage, `quick` for the second, `both` for one after the other in this job"
+          description: "`screen` for the first stage, `lint` for the second, `both` for one after the other in this job"
           type: string
           default: both
-        #{LANGUAGES.gsub(/^(?=.)/, '      ').strip}
         version-arg:
           description: >-
             Build argument that holds an image's version in its Dockerfile, as in `ARG NAME=v1.2.3`. Set, a pull
@@ -267,6 +297,16 @@ Tiers.write("screen", <<~HEAD + inputs + "\n" + <<~MIDDLE + pins.join("\n") + "\
           type: string
           default: ""
 HEAD
+      outputs:
+        go:
+          description: Whether the repository holds a Go module, `true` or `false`
+          value: ${{ jobs.checks.outputs.go }}
+        collections:
+          description: The folder of each Ansible collection, as a JSON list
+          value: ${{ jobs.checks.outputs.collections }}
+        ansible:
+          description: What each of those collections has, as a JSON object by its folder
+          value: ${{ jobs.checks.outputs.ansible }}
 
   permissions: {}
 
@@ -284,11 +324,15 @@ MIDDLE
       timeout-minutes: 30
       permissions:
         contents: read
+      outputs:
+        go: ${{ steps.languages.outputs.go }}
+        collections: ${{ steps.languages.outputs.collections }}
+        ansible: ${{ steps.languages.outputs.ansible }}
       steps:
         - name: Checkout
           uses: #{checkout}
           with:
             persist-credentials: false
-            # The search for secrets reads the whole history, and the quick lint a change and its base.
-            fetch-depth: ${{ inputs.stage == 'quick' && '2' || '0' }}
+            # The search for secrets reads the whole history, and the lint a change and its base.
+            fetch-depth: ${{ inputs.stage == 'lint' && '2' || '0' }}
 TAIL

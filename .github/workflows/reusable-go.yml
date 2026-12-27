@@ -24,8 +24,8 @@ on:
     inputs:
       stage:
         description: >-
-          `lint` runs the linting alone, without gofmt, which the quick lint of
-          the staged gate has run; `all`, the default, runs the whole gate
+          `lint` runs the linting alone, without gofmt, which the staged gate has
+          run before it; `all`, the default, runs the whole gate
         type: string
         default: all
       platforms:

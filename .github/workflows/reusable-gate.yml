@@ -3,26 +3,25 @@
 # when the one before it has passed, so no expensive job runs on a change that a
 # cheap check refuses. The jobs of one stage run side by side, and all report.
 #
-#   1. screen   each language's own files, policy, secrets, workflows
-#   2. quick    what needs no toolchain of a language
-#   3. lint-*   the linting of each language that the caller switched on
+#   1. screen   which languages are here, policy, secrets, workflows
+#   2. lint     everything that needs no toolchain of a language
+#   3. lint-*   the linting of each language that is here
 #   4. verdict  holds every job to having run, and to having passed
 #
-# A repository calls this because its owner wants it, and says which languages it
-# holds: `go: true`, `ansible: true`. With that the owner agrees to what the
-# language is managed with being there, such as go.mod and go.sum or ansible.cfg
-# and galaxy.yml. Nothing is guessed from the files and nothing left out for what
-# a change touches: a language that is on is checked on every run, and one whose
-# files are missing fails in the first stage, which names them.
+# A repository says which languages it holds by the files that it manages them
+# with, and no caller has to repeat it: go.mod and go.sum, or galaxy.yml and
+# ansible.cfg. The first stage searches for them. A language that is found is
+# checked on every run, whatever changed, and one that is only half there fails
+# in that stage, which names each file that is missing.
 #
 # The tests of a language are still in its own gate, and come behind stage 3 here
 # next. Until then a caller that runs this beside those gates lints twice.
 #
-# `go-*` and `ansible-*` are the inputs of reusable-go.yml and
-# reusable-ansible.yml, the others those of reusable-screen.yml.
+# An input is what no file says. `go-*` and `ansible-*` are those of
+# reusable-go.yml and reusable-ansible.yml, the others of reusable-screen.yml.
 #
 # GitHub bills each job of a private repository as a full minute at least, so
-# there the first two stages are one job, and `quick` is skipped.
+# there the first two stages are one job, and `lint` is skipped.
 name: Reusable | Staged gate
 
 on:
@@ -30,14 +29,6 @@ on:
     inputs:
       one-job:
         description: Run the first two stages in one job, as in a private repository
-        type: boolean
-        default: false
-      go:
-        description: "Check Go: the repository has a go.mod, a go.sum where a module requires another, and a .golangci.yml"
-        type: boolean
-        default: false
-      ansible:
-        description: "Check Ansible: the repository has an ansible.cfg, and a collection with its galaxy.yml and requirements.yml"
         type: boolean
         default: false
       must-have:
@@ -112,34 +103,14 @@ on:
         description: Accept exported Get names, for a module that mirrors a foreign API
         type: boolean
         default: false
-      ansible-collection:
-        description: Directory of the collection
-        type: string
-        default: "."
-      ansible-requirements:
-        description: pip requirements file of the toolchain, from the repository's root
-        type: string
-        default: test-requirements.txt
       ansible-core:
-        description: ansible-core version shared by every job; empty, the requirements file pins it
+        description: ansible-core version for a collection whose requirements file pins none
         type: string
         default: "2.21.5"
       ansible-python:
         description: Python version for workflow tooling and tox-ansible matrix generation
         type: string
         default: "3.13"
-      ansible-pins:
-        description: Hold the pins of requirements.yml to galaxy.yml with the caller's scripts/check_pins.py
-        type: boolean
-        default: true
-      ansible-changelog:
-        description: Lint the changelog fragments
-        type: boolean
-        default: true
-      ansible-tox:
-        description: Run the sanity and unit environments that tox-ansible finds
-        type: boolean
-        default: true
 
 permissions:
   contents: none
@@ -152,13 +123,6 @@ jobs:
       contents: read
     with:
       stage: ${{ (inputs.one-job || github.event.repository.private) && 'both' || 'screen' }}
-      go: ${{ inputs.go }}
-      ansible: ${{ inputs.ansible }}
-      ansible-collection: ${{ inputs.ansible-collection }}
-      ansible-requirements: ${{ inputs.ansible-requirements }}
-      ansible-pins: ${{ inputs.ansible-pins }}
-      ansible-changelog: ${{ inputs.ansible-changelog }}
-      ansible-tox: ${{ inputs.ansible-tox }}
       must-have: ${{ inputs.must-have }}
       skip-hooks: ${{ inputs.skip-hooks }}
       structure: ${{ inputs.structure }}
@@ -174,8 +138,8 @@ jobs:
       spelling: ${{ inputs.spelling }}
       version-arg: ${{ inputs.version-arg }}
 
-  quick:
-    name: Quick lint
+  lint:
+    name: Lint
     needs:
       - screen
     if: ${{ !inputs.one-job && !github.event.repository.private }}
@@ -183,9 +147,7 @@ jobs:
     permissions:
       contents: read
     with:
-      stage: quick
-      go: ${{ inputs.go }}
-      ansible: ${{ inputs.ansible }}
+      stage: lint
       skip-hooks: ${{ inputs.skip-hooks }}
       comment-budget: ${{ inputs.comment-budget }}
       comment-budget-total: ${{ inputs.comment-budget-total }}
@@ -195,16 +157,16 @@ jobs:
       spelling: ${{ inputs.spelling }}
       version-arg: ${{ inputs.version-arg }}
 
-  # `quick` is skipped where `screen` has run both stages, and a job that waits for a skipped one says so itself.
+  # `lint` is skipped where `screen` has run both stages, and a job that waits for a skipped one says so itself.
   lint-go:
     name: Go lint
     needs:
       - screen
-      - quick
+      - lint
     if: >-
       ${{ !cancelled() && needs.screen.result == 'success' &&
-      (needs.quick.result == 'success' || needs.quick.result == 'skipped') &&
-      inputs.go }}
+      (needs.lint.result == 'success' || needs.lint.result == 'skipped') &&
+      needs.screen.outputs.go == 'true' }}
     uses: ./.github/workflows/reusable-go.yml
     permissions:
       contents: read
@@ -215,33 +177,37 @@ jobs:
       get-accessors: ${{ inputs.go-get-accessors }}
 
   lint-ansible:
-    name: Ansible lint
+    # One run to a collection. No name of its own: GitHub lists each after its folder.
     needs:
       - screen
-      - quick
+      - lint
     if: >-
       ${{ !cancelled() && needs.screen.result == 'success' &&
-      (needs.quick.result == 'success' || needs.quick.result == 'skipped') &&
-      inputs.ansible }}
+      (needs.lint.result == 'success' || needs.lint.result == 'skipped') &&
+      needs.screen.outputs.collections != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        collection: ${{ fromJSON(needs.screen.outputs.collections) }}
     uses: ./.github/workflows/reusable-ansible.yml
     permissions:
       contents: read
     with:
       stage: lint
-      collection: ${{ inputs.ansible-collection }}
-      requirements: ${{ inputs.ansible-requirements }}
-      ansible-core: ${{ inputs.ansible-core }}
+      collection: ${{ matrix.collection }}
+      requirements: ${{ fromJSON(needs.screen.outputs.ansible)[matrix.collection].requirements }}
+      ansible-core: ${{ !fromJSON(needs.screen.outputs.ansible)[matrix.collection].core && inputs.ansible-core || '' }}
       python: ${{ inputs.ansible-python }}
-      pins: ${{ inputs.ansible-pins }}
-      changelog: ${{ inputs.ansible-changelog }}
-      tox: ${{ inputs.ansible-tox }}
+      pins: ${{ fromJSON(needs.screen.outputs.ansible)[matrix.collection].pins }}
+      changelog: ${{ fromJSON(needs.screen.outputs.ansible)[matrix.collection].changelog }}
+      tox: ${{ fromJSON(needs.screen.outputs.ansible)[matrix.collection].tox }}
 
   verdict:
     name: Verdict
     if: ${{ always() }}
     needs:
       - screen
-      - quick
+      - lint
       - lint-go
       - lint-ansible
     uses: ./.github/workflows/reusable-all-green.yml
@@ -249,8 +215,8 @@ jobs:
       contents: none
     with:
       results: ${{ toJSON(needs) }}
-      # Only what the caller did not switch on is let off.
+      # Only a language that was searched for and is not here is let off.
       not-needed: >-
-        ${{ (inputs.one-job || github.event.repository.private) && 'quick' || '' }}
-        ${{ !inputs.go && 'lint-go' || '' }}
-        ${{ !inputs.ansible && 'lint-ansible' || '' }}
+        ${{ (inputs.one-job || github.event.repository.private) && 'lint' || '' }}
+        ${{ needs.screen.outputs.go == 'false' && 'lint-go' || '' }}
+        ${{ needs.screen.outputs.collections == '[]' && 'lint-ansible' || '' }}

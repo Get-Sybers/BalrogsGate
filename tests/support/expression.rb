@@ -3,9 +3,9 @@
 require "json"
 
 class Expression
-  TOKEN = /\s*(?:('(?:[^']|'')*')|(\d+(?:\.\d+)?)|(&&|\|\||==|!=|[!(),<>])|([A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z_][A-Za-z0-9_-]*)*))/
+  TOKEN = /\s*(?:('(?:[^']|'')*')|(\d+(?:\.\d+)?)|(&&|\|\||==|!=|[!(),<>\[\].])|([A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z_][A-Za-z0-9_-]*)*))/
 
-  # `context` holds inputs, github, needs, steps; `status` is what success(), failure() and cancelled() say.
+  # `context` holds inputs, github, needs, steps, matrix; `status` is what success(), failure() and cancelled() say.
   def initialize(context, status = {})
     @context = context
     @status = { "success" => true, "failure" => false, "cancelled" => false, "always" => true }.merge(status)
@@ -65,8 +65,24 @@ class Expression
     left
   end
 
+  # What stands behind a value takes one thing out of it: `[key]` or `.key`.
   def single
     return !truth(single) if sign?("!")
+    value = plain
+    loop do
+      if sign?("[")
+        key = either
+        sign?("]") or raise "a bracket is not closed"
+      elsif sign?(".")
+        key = @tokens.shift.last
+      else
+        return value
+      end
+      value = value.is_a?(Hash) ? value[key] : nil
+    end
+  end
+
+  def plain
     if sign?("(")
       inside = either
       sign?(")") or raise "a bracket is not closed"
