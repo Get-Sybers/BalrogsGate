@@ -1,0 +1,26 @@
+{# Every file, and the repository, against its share of comment lines. The comparison is exact, and what is shown is rounded down. #}
+{% macro share(comment, code) %}{{ '%g' | format((1000 * comment // (comment + code)) / 10 if comment + code else 0) }}{% endmacro %}
+{% set total = namespace(files=0, code=0, comment=0, over=0) %}
+{% set lines = 'comment lines' %}
+name: comment budget
+title: Comment budget
+problems: [
+{% for language in __pre_commit_common_counts if language['Name'] not in pre_commit_common_uncounted %}
+{%   for file in language['Files'] %}
+{%     set code, comment = file['Code'], file['Comment'] %}
+{%     set total.files, total.code, total.comment = total.files + 1, total.code + code, total.comment + comment %}
+{%     if code + comment >= pre_commit_common_comment_budget_min_lines and 100 * comment > pre_commit_common_comment_budget * (code + comment) %}
+{%       set total.over = total.over + 1 %}
+{{ {'file': file['Location'], 'line': 0, 'text': file['Location'] ~ ' is ' ~ share(comment, code) ~ '% comments (' ~ comment ~ ' comment and ' ~ code
+      ~ ' code lines); the budget is ' ~ pre_commit_common_comment_budget ~ '%'} | ansible.builtin.to_json }},
+{%     endif %}
+{%   endfor %}
+{% endfor %}
+{% if 100 * total.comment > pre_commit_common_comment_budget_total * (total.code + total.comment) %}
+{{ {'file': '', 'line': 0, 'text': 'the repository is ' ~ share(total.comment, total.code) ~ '% comments; the budget is '
+      ~ pre_commit_common_comment_budget_total ~ '%'} | ansible.builtin.to_json }},
+{% endif %}
+]
+notes:
+  - {{ (share(total.comment, total.code) ~ '% of ' ~ total.files ~ ' files is comments (budget ' ~ pre_commit_common_comment_budget_total ~ '%); '
+        ~ total.over ~ ' file(s) over ' ~ pre_commit_common_comment_budget ~ '%') | ansible.builtin.to_json }}

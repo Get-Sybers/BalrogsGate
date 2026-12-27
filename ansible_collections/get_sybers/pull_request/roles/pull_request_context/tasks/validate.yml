@@ -1,0 +1,22 @@
+---
+- name: validate | Require the event and the checkout
+  ansible.builtin.assert:
+    that:
+      - pull_request_context_event in pull_request_context_events
+      - pull_request_context_source is match('^/')
+      - pull_request_context_ref is match('^refs/')
+      - pull_request_context_sha is match(pull_request_context_commit_id)
+      - pull_request_context_vault_file == '' or pull_request_context_vault_file is match('^/')
+      - pull_request_context_before == '' or pull_request_context_before is match(pull_request_context_commit_id)
+      - pull_request_context_group is match('^[A-Za-z_][A-Za-z0-9_]*\Z')
+    fail_msg: Missing or invalid GitHub event metadata or candidate checkout path.
+
+- name: validate | Require the number and the parents of a pull request
+  ansible.builtin.assert:
+    that:
+      - pull_request_context_pr_number is match('^[1-9][0-9]*\Z')
+      - pull_request_context_ref == 'refs/pull/' ~ pull_request_context_pr_number ~ '/merge'
+      - pull_request_context_pr_base is match(pull_request_context_commit_id)
+      - pull_request_context_pr_head is match(pull_request_context_commit_id)
+    fail_msg: Missing or invalid pull request merge ref or parent metadata.
+  when: pull_request_context_event == 'pull_request'

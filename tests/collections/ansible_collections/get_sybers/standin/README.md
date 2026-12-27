@@ -11,7 +11,7 @@ give every job something to do:
 | Sanity | `plugins/filter/greet.py` and its documentation |
 | Unit | `tests/unit/` |
 | Integration | `tests/integration/`, a play that uses the filter |
-| Molecule | `extensions/molecule/default/`, which runs the role on the runner itself |
+| Molecule | `extensions/molecule/`, whose two scenarios run the role on the runner itself |
 
 The collection names `ansible.posix` in `galaxy.yml` and uses nothing of it: every
 job has to get it from GitHub, because the gate keeps Ansible Galaxy out of reach.
@@ -19,3 +19,6 @@ job has to get it from GitHub, because the gate keeps Ansible Galaxy out of reac
 `tox-ansible.ini` leaves one ansible-core and one Python, because the gate is
 what is tested here and not the collection. Nothing uses it and nothing is
 released from it.
+
+The role `standin_greeting` writes the greeting of the filter `greet` to a file. One of its scenarios
+passes, and in the other one the role has to refuse what it is given.

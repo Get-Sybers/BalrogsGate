@@ -1,6 +1,6 @@
 # get_sybers.release
 
-Checks what a staged release needs before any privilege is granted. The play `release_preflight` checks the event, the
+Checks what a staged release needs before any privilege is granted. The play `check_release` checks the event, the
 tag, that the tag is on `main`, and the adapter scripts of the release. It deploys nothing.
 
 | Role | Does |
@@ -21,5 +21,5 @@ collections:
 ```
 
 `ansible-galaxy collection install --offline -r requirements.yml` installs them. From then on
-the name is all that counts: a playbook imports `get_sybers.release.release_preflight`, and a
+the name is all that counts: a playbook imports `get_sybers.release.check_release`, and a
 play takes a role by `get_sybers.release.<role>`.

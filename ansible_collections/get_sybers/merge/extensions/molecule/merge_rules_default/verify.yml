@@ -1,0 +1,9 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Require the run to have gone on
+      ansible.builtin.assert:
+        that: lookup('ansible.builtin.file', pull_request_source ~ '/../went-on') == 'went on'
+        fail_msg: The role has refused what is as it should be.

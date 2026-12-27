@@ -1,0 +1,40 @@
+---
+- name: structure | Read go.mod
+  ansible.builtin.command:
+    argv:
+      - go
+      - mod
+      - edit
+      - -json
+    chdir: "{{ pre_commit_unit_checkout }}/{{ pre_commit_go_folder }}"
+  become: true
+  become_user: "{{ pre_commit_unit_account }}"
+  environment: "{{ pre_commit_unit_surroundings | combine(pre_commit_go_environment) }}"
+  register: __pre_commit_go_module
+  changed_when: false
+
+# No module lists what Git tracks. It names the content of each file, and two files with the same name of it are equal.
+- name: structure | Read the files below the module's folder and what is in each # noqa command-instead-of-module
+  ansible.builtin.command:
+    argv:
+      - git
+      - ls-files
+      - --stage
+      - -z
+    chdir: "{{ pre_commit_unit_checkout }}/{{ pre_commit_go_folder }}"
+    strip_empty_ends: false
+  become: true
+  become_user: "{{ pre_commit_unit_account }}"
+  environment: "{{ pre_commit_unit_surroundings }}"
+  register: __pre_commit_go_listed
+  changed_when: false
+
+- name: structure | Judge the module
+  ansible.builtin.include_role:
+    name: get_sybers.pre_commit.pre_commit_unit
+    tasks_from: judge
+  loop:
+    - "{{ pre_commit_go_structure_finding }}"
+  loop_control:
+    loop_var: pre_commit_unit_finding
+    label: "{{ pre_commit_unit_finding['name'] }}"

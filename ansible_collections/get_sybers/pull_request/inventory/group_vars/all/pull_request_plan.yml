@@ -1,0 +1,5 @@
+---
+pull_request_plan_paths: "{{ lookup('ansible.builtin.env', 'CI_PLAN_PATHS') }}"
+pull_request_plan_not_needed: "{{ lookup('ansible.builtin.env', 'CI_PLAN_NOT_NEEDED') }}"
+pull_request_plan_not_run: "{{ lookup('ansible.builtin.env', 'CI_PLAN_NOT_RUN') }}"
+pull_request_plan_output: "{{ lookup('ansible.builtin.env', 'GITHUB_OUTPUT') }}"

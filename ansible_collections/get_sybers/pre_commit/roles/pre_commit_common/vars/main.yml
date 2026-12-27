@@ -69,25 +69,49 @@ pre_commit_common_checks:
       {{ ['typos', '--format', 'brief', '--force-exclude']
          + (['--config', pre_commit_common_spelling_settings | first] if pre_commit_common_spelling_settings else []) + ['--'] + pre_commit_common_documents }}
     environment: {}
-  - name: documents
-    enabled: "{{ pre_commit_common_current_enabled }}"
-    silent: false
-    folder: .
-    argv: "{{ ['bash', '--noprofile', '--norc', '-eo', 'pipefail', pre_commit_unit_given ~ '/documents.sh'] }}"
-    environment:
-      EVENT: "{{ pre_commit_common_event }}"
   - name: comment lines
     enabled: "{{ pre_commit_common_comment_budget > 0 }}"
     silent: false
     folder: .
     argv: "{{ ['scc', '--by-file', '--format', 'json', '--no-cocomo', '--no-min-gen', '--output', pre_commit_unit_temp ~ '/scc.json', '.'] }}"
     environment: {}
-  - name: comment budget
-    enabled: "{{ pre_commit_common_comment_budget > 0 }}"
-    silent: false
-    folder: .
-    argv: "{{ ['bash', '--noprofile', '--norc', '-eo', 'pipefail', pre_commit_unit_given ~ '/comment-budget.sh'] }}"
-    environment:
-      FILE_BUDGET: "{{ pre_commit_common_comment_budget | string }}"
-      TOTAL_BUDGET: "{{ pre_commit_common_comment_budget_total | string }}"
-      MIN_LINES: "{{ pre_commit_common_comment_budget_min_lines | string }}"
+
+# ---- the documents, against the files of the repository. __pre_commit_common_base is what tasks/documents.yml has read.
+pre_commit_common_history: '(^|/)CHANGELOG[^/]*$'
+pre_commit_common_elsewhere: '(^|/)(testdata|vendor|third_party|node_modules)/'
+pre_commit_common_separator: "\0"
+__pre_commit_common_readable: >-
+  {{ pre_commit_common_tracked | select('search', '(\.(md|markdown|rst|adoc)|(^|/)mkdocs\.yml)$') | reject('search', pre_commit_common_history)
+     | map('ansible.builtin.regex_replace', '^', pre_commit_common_source ~ '/') | select('file') | list }}
+__pre_commit_common_texts: >-
+  {{ dict(__pre_commit_common_readable | map('relpath', pre_commit_common_source) | zip(query('ansible.builtin.file', *__pre_commit_common_readable))) }}
+__pre_commit_common_workflow_files: >-
+  {{ pre_commit_common_tracked | select('match', '\.github/workflows/[^/]+\.ya?ml$')
+     | map('ansible.builtin.regex_replace', '^', pre_commit_common_source ~ '/') | select('file') | list }}
+__pre_commit_common_workflows: >-
+  {{ dict(__pre_commit_common_workflow_files | map('relpath', pre_commit_common_source)
+     | zip(query('ansible.builtin.file', *__pre_commit_common_workflow_files))) }}
+# Every file that the base of a pull request holds, and nothing for another event.
+__pre_commit_common_before: >-
+  {{ [] if __pre_commit_common_base is skipped else
+     __pre_commit_common_base['stdout'] | ansible.builtin.split(pre_commit_common_separator) | reject('equalto', '')
+     | reject('search', pre_commit_common_elsewhere) | list }}
+pre_commit_common_documents_finding: "{{ lookup('ansible.builtin.template', 'documents.yml.j2') | ansible.builtin.from_yaml }}"
+
+# ---- the comments. __pre_commit_common_counted is what scc has counted.
+# Prose and data have no comments to budget, and counting them would hide the share of the others.
+pre_commit_common_uncounted:
+  - AsciiDoc
+  - CSV
+  - JSON
+  - JSONL
+  - License
+  - Markdown
+  - Org
+  - Plain Text
+  - ReStructuredText
+  - SVG
+  - TeX
+  - Textile
+__pre_commit_common_counts: "{{ __pre_commit_common_counted['content'] | ansible.builtin.b64decode | ansible.builtin.from_json }}"
+pre_commit_common_comments_finding: "{{ lookup('ansible.builtin.template', 'comments.yml.j2') | ansible.builtin.from_yaml }}"

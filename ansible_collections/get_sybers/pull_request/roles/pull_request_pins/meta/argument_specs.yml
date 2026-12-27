@@ -4,8 +4,9 @@ argument_specs:
     short_description: Compare pinned tools with their latest releases, and raise them on demand.
     options:
       pull_request_pins_root:
-        type: str
-        description: The checkout, defaulting to GITHUB_WORKSPACE.
+        type: path
+        required: true
+        description: Absolute path of the checkout.
       pull_request_pins_list:
         type: str
         description: The file that lists the pins, relative to the checkout.
@@ -17,18 +18,22 @@ argument_specs:
         description: Write the latest releases into the files. Without it a pin that is behind fails the run.
       pull_request_pins_token:
         type: str
-        description: >-
-          A token for GitHub's API, defaulting to CI_GITHUB_TOKEN. It reads public releases and
-          nothing else. Without one GitHub answers fewer requests an hour.
+        description: A token for GitHub's API. It reads public releases and nothing else. Without one GitHub answers fewer requests an hour.
       pull_request_pins_github_api:
         type: str
-        description: The GitHub REST API, defaulting to GITHUB_API_URL.
+        description: The address of GitHub's REST API.
       pull_request_pins_github:
         type: str
-        description: The GitHub site that serves the source archives, defaulting to GITHUB_SERVER_URL.
+        description: The address of the site that serves the source archives.
       pull_request_pins_pypi:
         type: str
         description: The Python package index.
       pull_request_pins_delay:
         type: int
         description: Seconds before a request that failed is made again.
+      pull_request_pins_owner:
+        type: str
+        description: Owner of an archive that is downloaded to work out its checksum.
+      pull_request_pins_group:
+        type: str
+        description: Group of that archive.

@@ -7,7 +7,29 @@ pre_commit_go_linter_settings:
   - .golangci.toml
   - .golangci.json
 
-# The files that Go is managed with. __pre_commit_go_* is what tasks/inspect.yml has read.
+# What follows from the inputs: where the module is, and the settings and the version of its linter.
+__pre_commit_go_prefix: "{{ '' if pre_commit_go_folder == '.' else pre_commit_go_folder ~ '/' }}"
+__pre_commit_go_settings: >-
+  {{ pre_commit_go_tracked | select('search', '(^|/)(' ~ pre_commit_go_linter_settings | map('ansible.builtin.regex_escape') | join('|') ~ ')$') | list }}
+__pre_commit_go_version: "{{ pre_commit_go_linters.get(pre_commit_go_linter, '') }}"
+__pre_commit_go_archive: "golangci-lint-{{ __pre_commit_go_version | ansible.builtin.regex_replace('^v', '') }}-linux-amd64"
+# golangci-lint looks in the module's folder and in each above it, and is told of the settings under .github/, which win.
+__pre_commit_go_configured: >-
+  {{ __pre_commit_go_prefix is match('(' ~ (__pre_commit_go_settings | map('ansible.builtin.regex_replace', '^(\.github/)?[^/]+$', '')
+     | map('ansible.builtin.regex_replace', '[^/]+$', '') | map('ansible.builtin.regex_escape') | join('|')) ~ ')')
+     if __pre_commit_go_settings | length > 0 else false }}
+__pre_commit_go_config: >-
+  {{ __pre_commit_go_settings | select('match', '^\.github/[^/]+$') | map('ansible.builtin.regex_replace', '^', pre_commit_unit_checkout ~ '/')
+     | map('ansible.builtin.regex_replace', '^', '--config=') | list | sort | reverse | list }}
+__pre_commit_go_requires: >-
+  {{ __pre_commit_go_prefix ~ 'go.mod' in pre_commit_go_tracked
+     and lookup('ansible.builtin.file', pre_commit_go_source ~ '/' ~ __pre_commit_go_prefix ~ 'go.mod') is search('(?m)^require[\s(]') }}
+# The Go files of the module, as seen from its folder.
+__pre_commit_go_files: >-
+  {{ pre_commit_go_tracked | select('match', __pre_commit_go_prefix | ansible.builtin.regex_escape) | select('search', '\.go$')
+     | map('ansible.builtin.regex_replace', '^' ~ (__pre_commit_go_prefix | ansible.builtin.regex_escape), '') | list }}
+
+# The files that Go is managed with.
 pre_commit_go_needs:
   - file: "{{ __pre_commit_go_prefix }}go.mod"
     present: "{{ __pre_commit_go_prefix ~ 'go.mod' in pre_commit_go_tracked }}"
@@ -30,15 +52,8 @@ pre_commit_go_tool:
 pre_commit_go_environment:
   GOTOOLCHAIN: auto
   GOWORK: "off"
-  MODULE: "{{ pre_commit_go_folder }}"
-  GET_ACCESSORS: "{{ pre_commit_go_get_accessors_enabled | string | lower }}"
 
 pre_commit_go_checks:
-  - name: structure
-    silent: false
-    folder: "{{ pre_commit_go_folder }}"
-    argv: "{{ ['bash', '--noprofile', '--norc', '-eo', 'pipefail', pre_commit_unit_given ~ '/structure.sh'] }}"
-    environment: "{{ pre_commit_go_environment }}"
   # gofmt names the files that it would change and ends well.
   - name: gofmt
     silent: true
@@ -67,3 +82,24 @@ pre_commit_go_checks:
     environment: "{{ pre_commit_go_environment }}"
 # What lies behind a build tag is seen only with that tag: one more check to each set.
 pre_commit_go_tag_checks: "{{ lookup('ansible.builtin.template', 'tag-checks.yml.j2') | ansible.builtin.from_yaml }}"
+
+# ---- the structure of the module. __pre_commit_go_module and __pre_commit_go_listed are what tasks/structure.yml has read.
+pre_commit_go_separator: "\0"
+pre_commit_go_elsewhere: '(^|/)(testdata|vendor|third_party)/'
+# A third-party library to compare with: tests do so with the standard testing package.
+pre_commit_go_assertion_libraries: >-
+  ^(github\.com/stretchr/testify|github\.com/onsi/gomega|github\.com/onsi/ginkgo|gotest\.tools|github\.com/alecthomas/assert|github\.com/matryer/is)(/|$)
+# Go writes a commit that has no tag as <version>-<time>-<commit>.
+pre_commit_go_untagged: '[-.][0-9]{14}-[0-9a-f]{12}$'
+pre_commit_go_getter: '(?m)^func (?:\([^)]*\) )?Get[A-Z]'
+__pre_commit_go_mod: "{{ __pre_commit_go_module['stdout'] | ansible.builtin.from_json }}"
+# Each tracked file below the module's folder as [mode, id of its content, stage, path].
+__pre_commit_go_contents: >-
+  {{ __pre_commit_go_listed['stdout'] | ansible.builtin.split(pre_commit_go_separator) | reject('equalto', '')
+     | map('ansible.builtin.regex_replace', '\t', ' ', count=1) | map('split', ' ', 3) | list }}
+# Tests are not held to the rules of names, and their text is not needed.
+__pre_commit_go_sources: "{{ __pre_commit_go_files | reject('search', '_test\\.go$') | reject('search', pre_commit_go_elsewhere) | list }}"
+__pre_commit_go_texts: >-
+  {{ dict(__pre_commit_go_sources | zip(query('ansible.builtin.file', *(__pre_commit_go_sources
+     | map('ansible.builtin.regex_replace', '^', pre_commit_go_source ~ '/' ~ __pre_commit_go_prefix) | list)))) }}
+pre_commit_go_structure_finding: "{{ lookup('ansible.builtin.template', 'structure.yml.j2') | ansible.builtin.from_yaml }}"

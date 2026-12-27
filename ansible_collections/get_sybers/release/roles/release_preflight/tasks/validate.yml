@@ -1,0 +1,10 @@
+---
+- name: validate | Require a protected tag push and a relative artifact path
+  ansible.builtin.assert:
+    that:
+      - release_preflight_event == 'push'
+      - release_preflight_ref is match(release_preflight_tag)
+      - release_preflight_protected == 'true'
+      - release_preflight_artifact is match('^[0-9A-Za-z._-][0-9A-Za-z._ /+-]*\Z')
+      - release_preflight_artifact | split('/') | intersect(['.', '..']) | length == 0
+    fail_msg: A staged release needs a protected v-tag push and a workspace-relative artifact path.

@@ -14,5 +14,7 @@ tags:
 dependencies:
   ansible.posix: ">=2.2.0,<3.0.0"
 build_ignore:
+  - .ansible-lint
+  - extensions/molecule
   - .tox
   - changelogs/.plugin-cache.yaml

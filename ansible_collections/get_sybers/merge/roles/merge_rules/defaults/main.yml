@@ -1,9 +1,15 @@
 ---
-merge_rules_repository: "{{ lookup('ansible.builtin.env', 'GITHUB_REPOSITORY') }}"
-merge_rules_api: "{{ lookup('ansible.builtin.env', 'GITHUB_API_URL') | default('https://api.github.com', true) }}"
-merge_rules_branch: "{{ lookup('ansible.builtin.env', 'CI_DEFAULT_BRANCH') }}"
-merge_rules_token: "{{ lookup('ansible.builtin.env', 'CI_GITHUB_TOKEN') }}"
+# The checkout with the rule files, as pull_request_context has added it to the inventory.
+merge_rules_source: "{{ pull_request_source }}"
+# The repository as owner/name, and its default branch. Without a safe default for them, the play has to give both.
+# merge_rules_repository:
+# merge_rules_branch:
+merge_rules_api: https://api.github.com
+# A token to read the rules with. Without one those of a public repository are read all the same.
+merge_rules_token: ""
+# The status check that the default branch has to require, and the app that reports it: GitHub Actions, so that no other
+# app can report it in its place.
 merge_rules_required: all_green
-# GitHub Actions, so that no other app can report the check in its place.
 merge_rules_integration: 15368
+# The folder of the rule files, as seen from the checkout.
 merge_rules_directory: .github/rulesets

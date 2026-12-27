@@ -1,0 +1,25 @@
+---
+- name: Converge
+  hosts: all
+  gather_facts: false
+  roles:
+    - role: get_sybers.pull_request.pull_request_context
+
+# The inventory is in the memory of this run, so what is in it is written down for the verification.
+- name: Write down what was added
+  hosts: ci_candidate
+  gather_facts: true
+  gather_subset:
+    - "!all"
+    - "!min"
+    - user
+  tasks:
+    - name: Write what this host knows
+      ansible.builtin.copy:
+        content: >-
+          {{ {'source': pull_request_source, 'event': pull_request_event, 'ref': pull_request_ref, 'sha': pull_request_sha, 'base': pull_request_base,
+              'secrets': pull_request_secrets} | ansible.builtin.to_json }}
+        dest: "{{ pull_request_source }}/../{{ inventory_hostname }}.json"
+        owner: "{{ ansible_facts['user_id'] }}"
+        group: "{{ ansible_facts['user_gid'] }}"
+        mode: "0644"

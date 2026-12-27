@@ -1,0 +1,16 @@
+{# The highest version that is old enough, and not the youngest: a project may still release for an older line. #}
+{% set best = namespace(version='') %}
+{% set ripe = __pull_request_pins_answer['json'] | rejectattr('draft') | rejectattr('prerelease') | selectattr('published_at', 'le', pull_request_pins_ripe_since) | list %}
+{% for release in ripe %}
+{%   for version in release['tag_name'] | ansible.builtin.regex_findall(__pull_request_pins_tag_form) %}
+{%     if not best.version or version is ansible.builtin.version(best.version, '>') %}
+{%       set best.version = version %}
+{%     endif %}
+{%   endfor %}
+{% endfor %}
+{% set tag = __pull_request_pins_pin['tag'] | replace('{version}', best.version) %}
+{% set release = (ripe | selectattr('tag_name', 'equalto', tag) | first) if best.version else {'published_at': '', 'assets': []} %}
+{% set asset = __pull_request_pins_pin['asset'] | replace('{version}', best.version) %}
+{% set digests = release.get('assets', []) | selectattr('name', 'equalto', asset) | map(attribute='digest', default='') | select('string') | list %}
+{{ {'version': best.version, 'tag': tag, 'published': release['published_at'][:10], 'hashes': [], 'asset': asset,
+    'checksum': digests | first | ansible.builtin.regex_replace('^sha256:', '') if digests else ''} | ansible.builtin.to_json }}

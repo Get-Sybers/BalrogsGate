@@ -1,0 +1,27 @@
+---
+- name: commit | Add every file # noqa command-instead-of-module
+  ansible.builtin.command:
+    argv:
+      - git
+      - add
+      - --all
+      - --force
+    chdir: "{{ pull_request_source }}"
+  changed_when: true
+
+- name: commit | Commit them # noqa command-instead-of-module
+  ansible.builtin.command:
+    argv:
+      - git
+      - -c
+      - user.name=molecule
+      - -c
+      - user.email=molecule@example.invalid
+      - -c
+      - commit.gpgsign=false
+      - commit
+      - --quiet
+      - --allow-empty
+      - --message=fixture
+    chdir: "{{ pull_request_source }}"
+  changed_when: true

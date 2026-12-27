@@ -16,6 +16,11 @@ The versions up to v0.9.0 are described in their [releases](https://github.com/G
   reusable workflow, role, Go command and page of `docs/` has to be named in a document, and nothing that a pull request
   takes away. **It can turn a repository red that was green:** name what it lists, or set `current: false`.
 
+### Changed
+
+- The Ansible of every collection follows the Ansible standards, and no role starts a shell. The plays are named after what
+  they do: `plan_gate`, `compare_pins`, `compare_rules` and `check_release`. The workflows call them, so a caller changes nothing.
+
 ### Fixed
 
 - The search for secrets reads the history of the commit it runs on. It read every branch, so a key in one branch failed

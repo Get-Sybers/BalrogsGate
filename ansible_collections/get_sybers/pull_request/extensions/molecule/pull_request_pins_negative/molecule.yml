@@ -1,0 +1,39 @@
+---
+# The negative scenario: what the role has to refuse, and that it does so with a clean error.
+prerun: false
+driver:
+  name: default
+platforms:
+  - name: candidate
+provisioner:
+  name: ansible
+  playbooks:
+    destroy: ../shared/destroy.yml
+    prepare: ../shared/serve.yml
+  env:
+    ANSIBLE_COLLECTIONS_PATH: ${MOLECULE_PROJECT_DIRECTORY}/../../..
+    ANSIBLE_INJECT_FACTS_AS_VARS: "false"
+    # The stand-in for GitHub is on this machine.
+    no_proxy: 127.0.0.1
+  inventory:
+    group_vars:
+      all:
+        ansible_connection: local
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+        pull_request_source: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/run/source"
+        # Git keeps the commit of a ref in the file of its name.
+        pull_request_sha: "{{ lookup('ansible.builtin.file', pull_request_source ~ '/.git/refs/heads/main') }}"
+        pull_request_base: "{{ lookup('ansible.builtin.file', pull_request_source ~ '/.git/refs/heads/base') }}"
+        pull_request_pins_root: "{{ pull_request_source }}"
+        pull_request_pins_github_api: http://127.0.0.1:{{ __pull_request_pins_port }}
+        pull_request_pins_delay: 0
+        __pull_request_pins_port: 18472
+# Without idempotence: a second run proves a deployment, and this role deploys nothing.
+scenario:
+  test_sequence:
+    - destroy
+    - syntax
+    - prepare
+    - converge
+    - verify
+    - destroy

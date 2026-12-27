@@ -1,0 +1,11 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Require a clean error that names the fault
+      ansible.builtin.assert:
+        that: >-
+          'Candidate checkout does not match the event commit and expected parents.'
+          in lookup('ansible.builtin.file', pull_request_source ~ '/../refused.json')
+        fail_msg: "The role has to refuse it by name, and said {{ lookup('ansible.builtin.file', pull_request_source ~ '/../refused.json') }}."

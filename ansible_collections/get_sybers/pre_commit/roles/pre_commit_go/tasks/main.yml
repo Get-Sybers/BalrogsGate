@@ -1,7 +1,4 @@
 ---
-- name: Read what the module is
-  ansible.builtin.import_tasks: inspect.yml
-
 - name: Validate the inputs and the module
   ansible.builtin.import_tasks: validate.yml
 
@@ -15,16 +12,11 @@
   ansible.builtin.import_tasks: toolchain.yml
   when: not ansible_check_mode
 
-- name: Hand over the check that is a program of its own
-  ansible.builtin.copy:
-    src: structure.sh
-    dest: "{{ pre_commit_unit_given }}/structure.sh"
-    owner: "{{ pre_commit_unit_owner }}"
-    group: "{{ pre_commit_unit_group }}"
-    mode: "0644"
+- name: Hold the module to its structure
+  ansible.builtin.import_tasks: structure.yml
   when: not ansible_check_mode
 
-- name: Run every check
+- name: Run every linter
   ansible.builtin.include_role:
     name: get_sybers.pre_commit.pre_commit_unit
     tasks_from: check

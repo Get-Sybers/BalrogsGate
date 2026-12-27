@@ -1,0 +1,12 @@
+---
+- name: validate | Require a checkout and a repository to ask about
+  ansible.builtin.assert:
+    that:
+      - merge_rules_source is match('^/')
+      - merge_rules_repository is match('^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z')
+      - merge_rules_api is match('^https?://[A-Za-z0-9.:/_-]+\Z')
+      - merge_rules_branch is match('^[A-Za-z0-9._/-]+\Z')
+      - merge_rules_required is match('^[A-Za-z0-9._ /-]+\Z')
+      - merge_rules_directory is match('^[A-Za-z0-9._/-]+\Z')
+      - merge_rules_directory | split('/') | intersect(['.', '..', '']) | length == 0
+    fail_msg: The rules check needs validated inventory, an owner/name repository, the API address and the default branch.

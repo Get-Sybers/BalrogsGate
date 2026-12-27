@@ -1,0 +1,10 @@
+---
+- name: write | Write the technology gate result
+  ansible.builtin.copy:
+    dest: "{{ pull_request_plan_output }}"
+    owner: "{{ pull_request_plan_owner }}"
+    group: "{{ pull_request_plan_group }}"
+    mode: "0600"
+    content: |
+      run={{ __pull_request_plan_run | ternary('true', 'false') }}
+      untested={{ __pull_request_plan_untested | ansible.builtin.to_json }}

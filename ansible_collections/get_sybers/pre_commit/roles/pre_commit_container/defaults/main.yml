@@ -1,4 +1,6 @@
 ---
+# The checkout, as an absolute path.
+pre_commit_container_source: "{{ pre_commit_source }}"
 # What pre_commit_find knows of the repository: its own files, and the Dockerfiles among them.
 pre_commit_container_tracked: "{{ pre_commit_tracked }}"
 pre_commit_container_files: "{{ pre_commit_files }}"

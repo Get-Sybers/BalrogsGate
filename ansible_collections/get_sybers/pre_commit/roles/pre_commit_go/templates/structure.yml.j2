@@ -1,0 +1,70 @@
+{# The structure that the Go standard asks of a module. What fails nothing is a note. #}
+{% set repository = lookup('ansible.builtin.env', 'GITHUB_REPOSITORY') %}
+{% set mod = __pre_commit_go_mod %}
+{% set requires = mod.get('Require') or [] %}
+{% set replaces = mod.get('Replace') or [] %}
+{% set path = mod['Module']['Path'] %}
+{% set below = '' if pre_commit_go_folder == '.' else '/' ~ pre_commit_go_folder %}
+{# A folder keeps its own case: only the repository's name may be in lower case. #}
+{% set wanted = ['github.com/' ~ repository ~ below, 'github.com/' ~ (repository | lower) ~ below] %}
+{# From the second major version on, Go wants that version at the end of the path. #}
+{% set plain = path | ansible.builtin.regex_replace('/v([2-9]|[1-9][0-9]+)$', '') %}
+{% set owner = ('github.com/' ~ (repository | split('/') | first) ~ '/') | lower %}
+{% set untagged = requires | selectattr('Version', 'search', pre_commit_go_untagged) | map(attribute='Path')
+      | select('match', '(?i)' ~ (owner | ansible.builtin.regex_escape)) | list %}
+{% set libraries = requires | rejectattr('Indirect', 'defined') | map(attribute='Path') | select('search', pre_commit_go_assertion_libraries) | list %}
+{% set kept = namespace(getters=[], stray=[], contents={}, copies=[]) %}
+{% for file, text in __pre_commit_go_texts.items() %}
+{%   for line in text.splitlines() %}
+{%     if line is search(pre_commit_go_getter) %}
+{%       set kept.getters = kept.getters + [file ~ ':' ~ loop.index ~ ': ' ~ line] %}
+{%     endif %}
+{%   endfor %}
+{%   if text is search('(?m)^package main$') and file is not match('([^/]+$|(.*/)?cmd/[^/]+/[^/]+$)')
+        and (file | dirname) ~ '/go.mod' not in __pre_commit_go_contents | map(attribute=3) %}
+{%     set kept.stray = kept.stray + [file] %}
+{%   endif %}
+{% endfor %}
+{# Modules with the same dependencies have the same go.sum, and each needs its own. Empty files are no copies of each other. #}
+{% set files = __pre_commit_go_contents | rejectattr(3, 'search', '(^|/)go\\.sum$') | rejectattr(3, 'search', pre_commit_go_elsewhere)
+      | rejectattr(1, 'in', ['e69de29bb2d1d6434b8b29ae775ad8c2e48c5391', '473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813']) | list %}
+{% for id, same in files | groupby(1) if same | length > 1 %}
+{%   set kept.copies = kept.copies + [same | map(attribute=3) | sort | join('  ')] %}
+{% endfor %}
+{% set untested = __pre_commit_go_sources | map('dirname') | unique | difference(__pre_commit_go_files | select('search', '_test\\.go$') | map('dirname'))
+      | reject('in', __pre_commit_go_texts | dict2items | selectattr('value', 'search', '(?m)^package main$') | map(attribute='key') | map('dirname')) | sort %}
+name: structure
+title: Go structure
+problems: [
+{% if path not in wanted and plain not in wanted %}
+{{ {'file': '', 'line': 0, 'text': 'go.mod names the module ' ~ path ~ ', and it has to be ' ~ wanted[0]
+      ~ ": the repository's own name, as GitHub has it or all in lower case, with the major version at the end from /v2 on"} | ansible.builtin.to_json }},
+{% endif %}
+{% if replaces | map(attribute='New.Path') | select('match', '(\\.|/|[A-Za-z]:\\\\)') | length > 0 %}
+{{ {'file': '', 'line': 0, 'text': 'go.mod has a replace that points at a directory: that is a workspace convenience and is never committed'} | ansible.builtin.to_json }},
+{% endif %}
+{% if replaces | selectattr('New.Version', 'defined') | length > 0 or mod.get('Exclude') %}
+{{ {'file': '', 'line': 0, 'text': 'go.mod has a replace or an exclude: they count in this module alone, so whoever requires it builds with other versions, and go install refuses its commands'} | ansible.builtin.to_json }},
+{% endif %}
+{% if untagged %}
+{{ {'file': '', 'line': 0, 'text': 'go.mod requires a commit of our own that is no release (' ~ untagged | join(' ') ~ '): a branch and its commits can be gone tomorrow, so release it first'} | ansible.builtin.to_json }},
+{% endif %}
+{% if libraries %}
+{{ {'file': '', 'line': 0, 'text': 'a third-party assertion library is required directly (' ~ libraries | join(' ') ~ '): tests compare got and want with the standard testing package'} | ansible.builtin.to_json }},
+{% endif %}
+{% if kept.getters and not pre_commit_go_get_accessors_enabled %}
+{{ {'file': '', 'line': 0, 'text': 'exported Get names: a name states the verb of the work, such as Read, Load, Check, List or Run: ' ~ kept.getters | join('; ')} | ansible.builtin.to_json }},
+{% endif %}
+{% if kept.copies %}
+{{ {'file': '', 'line': 0, 'text': 'byte-identical files in two places: each has one home and is imported or linked from there: ' ~ kept.copies | sort | join('; ')} | ansible.builtin.to_json }},
+{% endif %}
+]
+notes: [
+{% if kept.stray %}
+{{ ('Backlog, which fails nothing: package main outside cmd/<name>/ and the module root: ' ~ kept.stray | sort | join(' ')) | ansible.builtin.to_json }},
+{% endif %}
+{% if untested %}
+{{ ('Backlog, which fails nothing: packages without tests: ' ~ untested | map('ansible.builtin.regex_replace', '^(.+)$', '/\\1')
+      | map('ansible.builtin.regex_replace', '^', path) | join(' ')) | ansible.builtin.to_json }},
+{% endif %}
+]

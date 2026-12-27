@@ -1,0 +1,15 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Require the candidate to know the event
+      ansible.builtin.assert:
+        that:
+          - __pull_request_context_known['source'] == pull_request_source
+          - __pull_request_context_known['event'] == 'push'
+          - __pull_request_context_known['ref'] == 'refs/heads/main'
+          - __pull_request_context_known['sha'] == pull_request_sha
+          - __pull_request_context_known['base'] == pull_request_base
+          - __pull_request_context_known['secrets'] == {}
+        fail_msg: "The candidate knows something else: {{ __pull_request_context_known }}"

@@ -9,3 +9,5 @@
 - `pre_commit_common` checks that the documents keep up with the files.
 - `pre_commit_ansible` installs `cryptography` below 51, where the collection does not pin it, because `ansible-core`
   imports the DSA keys that 51 deprecates.
+- No role starts a shell: the comment budget, the documents, the version of an image and the structure of a Go module are worked
+  out with tasks and templates.

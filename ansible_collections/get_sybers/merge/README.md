@@ -1,6 +1,6 @@
 # get_sybers.merge
 
-Holds what guards the default branch to what the repository says of it. The play `rules` reads the rules that GitHub
+Holds what guards the default branch to what the repository says of it. The play `compare_rules` reads the rules that GitHub
 enforces and fails when the default branch does not require `all_green`, or when a file under `.github/rulesets/` is not
 the ruleset of its name on GitHub. It changes nothing: to apply a ruleset is the owner's step.
 
@@ -22,5 +22,5 @@ collections:
 ```
 
 `ansible-galaxy collection install --offline -r requirements.yml` installs them. From then on
-the name is all that counts: a playbook imports `get_sybers.merge.rules`, and a
+the name is all that counts: a playbook imports `get_sybers.merge.compare_rules`, and a
 play takes a role by `get_sybers.merge.<role>`.

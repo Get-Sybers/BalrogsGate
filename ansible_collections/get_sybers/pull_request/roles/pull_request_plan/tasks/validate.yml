@@ -1,0 +1,16 @@
+---
+- name: validate | Require a candidate, an output file and plain patterns
+  ansible.builtin.assert:
+    that:
+      - pull_request_plan_source is match('^/')
+      - pull_request_plan_sha is match('^(?:[a-f0-9]{40}|[a-f0-9]{64})\Z')
+      - pull_request_plan_output is match('^/')
+      - pull_request_plan_paths is not search(pull_request_plan_not_plain)
+      - pull_request_plan_not_needed is not search(pull_request_plan_not_plain)
+    fail_msg: Change planning needs validated inventory, an output path and only literal, * or ? pattern characters.
+
+- name: validate | Require plain patterns for the files no CI job runs
+  ansible.builtin.assert:
+    that: __pull_request_plan_unrun_patterns | select('search', pull_request_plan_not_plain) | length == 0
+    fail_msg: A pattern in not-run holds only literal, * or ? characters.
+    quiet: true

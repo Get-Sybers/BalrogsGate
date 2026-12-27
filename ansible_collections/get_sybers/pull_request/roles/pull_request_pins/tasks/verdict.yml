@@ -1,0 +1,16 @@
+---
+- name: verdict | Say what was found
+  ansible.builtin.debug:
+    msg: >-
+      {{ __pull_request_pins_all | length }} pins held against their latest releases:
+      {{ __pull_request_pins_behind | join('; ') ~ (' raised' if pull_request_pins_raise | bool else '') if __pull_request_pins_behind else 'none is behind' }}.
+
+- name: verdict | Refuse a pin that is behind
+  ansible.builtin.fail:
+    msg: >-
+      {{ __pull_request_pins_behind | length }} of {{ __pull_request_pins_all | length }} pins behind the latest release:
+      {{ __pull_request_pins_behind | join('; ') }}. To raise them, in a clone:
+      ansible-playbook -i localhost, get_sybers.pull_request.compare_pins -e pull_request_pins_root=$PWD -e pull_request_pins_raise=true
+  when:
+    - __pull_request_pins_behind | length > 0
+    - not pull_request_pins_raise | bool

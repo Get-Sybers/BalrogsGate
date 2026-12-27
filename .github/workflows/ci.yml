@@ -151,7 +151,7 @@ jobs:
       version-arg: IMAGE_VERSION
       go-tags: slow
 
-  # The scenarios of the lint roles, as `make molecule` runs them. The conform gate gives its target
+  # The scenarios of every role, as `make molecule` runs them. The conform gate gives its target
   # no token, and one scenario asks GitHub who built golangci-lint.
   molecule:
     name: Molecule
@@ -201,7 +201,7 @@ jobs:
       target: test
       python: "3.12"
       python-requirements: ansible_collections/get_sybers/pre_commit/requirements.txt
-      timeout-minutes: 15
+      timeout-minutes: 20
 
   # The Ansible gate, run with every part of it on the stand-in collection.
   # ansible-lint covers the whole repository, its own collections included.

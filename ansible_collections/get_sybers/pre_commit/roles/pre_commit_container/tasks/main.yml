@@ -8,21 +8,16 @@
   tags:
     - install
 
-- name: Hand over the check that is a program of its own
-  ansible.builtin.copy:
-    src: image-version.sh
-    dest: "{{ pre_commit_unit_given }}/image-version.sh"
-    owner: "{{ pre_commit_unit_owner }}"
-    group: "{{ pre_commit_unit_group }}"
-    mode: "0644"
-  when: not ansible_check_mode
-
-- name: Run every check that is enabled
+- name: Run every linter
   ansible.builtin.include_role:
     name: get_sybers.pre_commit.pre_commit_unit
     tasks_from: check
-  loop: "{{ pre_commit_container_checks | selectattr('enabled') }}"
+  loop: "{{ pre_commit_container_checks }}"
   loop_control:
     loop_var: pre_commit_unit_check
     label: "{{ pre_commit_unit_check['name'] }}"
   when: not ansible_check_mode
+
+- name: Hold every image to its version
+  ansible.builtin.import_tasks: version.yml
+  when: pre_commit_container_version_argument | length > 0 and not ansible_check_mode

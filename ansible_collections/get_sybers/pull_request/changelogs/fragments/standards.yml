@@ -1,0 +1,3 @@
+---
+changed:
+  - all roles - follow the Ansible standards, and take their inputs from the inventory of the collection.

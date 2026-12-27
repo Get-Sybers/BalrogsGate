@@ -169,7 +169,7 @@ jobs:
             args=(--vault-password-file "$ANSIBLE_HOME/vault-pass")
           fi
           unset VAULT_PASSWORD
-          ansible-playbook "${args[@]}" -i localhost, get_sybers.pull_request.plan
+          ansible-playbook "${args[@]}" -i "$ANSIBLE_HOME/collections/ansible_collections/get_sybers/pull_request/inventory" get_sybers.pull_request.plan_gate
       - name: Remove the Ansible controller
         if: always() && inputs.ansible-plan
         run: rm -rf -- "$RUNNER_TEMP/ansible" ci-controller ci-source

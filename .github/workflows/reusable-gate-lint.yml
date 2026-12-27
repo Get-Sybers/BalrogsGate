@@ -150,6 +150,7 @@ jobs:
         env:
           # Reads who built golangci-lint, and may read contents and nothing more. No linter is given it.
           CI_GITHUB_TOKEN: ${{ github.token }}
+          ANSIBLE_COLLECTIONS_SCAN_SYS_PATH: "false"
           LINT_SKIP_HOOKS: ${{ inputs.skip-hooks }}
           LINT_MARKDOWN: ${{ inputs.markdown }}
           LINT_LINKS: ${{ inputs.links }}

@@ -1,0 +1,22 @@
+{# The changed files that no job of CI runs, each with the reason: first in the caller's own words, then the workflows that do not
+    start on a pull request. A reusable workflow is run when a workflow calls it, which the caller knows and this does not. #}
+{% set said = namespace(untested={}) %}
+{% if pull_request_plan_event == 'pull_request' %}
+{%   for file in __pull_request_plan_files %}
+{%     for glob, why in __pull_request_plan_unrun_globs | zip(__pull_request_plan_unrun_reasons) %}
+{%       if file not in said.untested and file is match('(?s)^(?:' ~ glob ~ ')\\Z') %}
+{%         set said.untested = said.untested | ansible.builtin.combine({file: why}) %}
+{%       endif %}
+{%     endfor %}
+{%   endfor %}
+{%   for result in __pull_request_plan_workflows['results'] %}
+{%     set workflow = result['stdout'] | ansible.builtin.from_yaml %}
+{#     YAML 1.1 reads a bare `on` as true, and a quoted one stays a word. #}
+{%     set starts = (workflow[true] if true in workflow else workflow.get('on')) if workflow is mapping else none %}
+{%     set events = [starts] if starts is string else (starts.keys() | sort if starts is mapping else (starts if starts is sequence else [])) %}
+{%     if events | intersect(pull_request_plan_starts) | length == 0 %}
+{%       set said.untested = said.untested | ansible.builtin.combine({result['item']: 'it starts on ' ~ (events | join(' ') if events else 'nothing') ~ ' and not on a pull request'}) %}
+{%     endif %}
+{%   endfor %}
+{% endif %}
+{{ said.untested | dict2items(key_name='path', value_name='why') | sort(attribute='path') | ansible.builtin.to_json }}

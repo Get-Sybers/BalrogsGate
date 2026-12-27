@@ -8,19 +8,7 @@
   tags:
     - install
 
-- name: Hand over the checks that are programs of their own
-  ansible.builtin.copy:
-    src: "{{ item }}"
-    dest: "{{ pre_commit_unit_given }}/{{ item }}"
-    owner: "{{ pre_commit_unit_owner }}"
-    group: "{{ pre_commit_unit_group }}"
-    mode: "0644"
-  loop:
-    - comment-budget.sh
-    - documents.sh
-  when: not ansible_check_mode
-
-- name: Run every check that is enabled
+- name: Run every linter that is enabled
   ansible.builtin.include_role:
     name: get_sybers.pre_commit.pre_commit_unit
     tasks_from: check
@@ -29,3 +17,11 @@
     loop_var: pre_commit_unit_check
     label: "{{ pre_commit_unit_check['name'] }}"
   when: not ansible_check_mode
+
+- name: Hold the documents to the files
+  ansible.builtin.import_tasks: documents.yml
+  when: pre_commit_common_current_enabled and not ansible_check_mode
+
+- name: Hold the comments to their budget
+  ansible.builtin.import_tasks: comments.yml
+  when: pre_commit_common_comment_budget > 0 and not ansible_check_mode

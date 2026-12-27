@@ -1,0 +1,10 @@
+---
+# Shared by the scenarios, before the first step and after the last.
+- name: Clean up
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Remove what the scenario has written
+      ansible.builtin.file:
+        path: "{{ standin_greeting_path | dirname }}"
+        state: absent

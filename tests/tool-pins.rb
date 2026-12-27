@@ -1,4 +1,4 @@
-# get_sybers.pull_request.tool_pins: pinned tools are held against their latest releases, and raised on demand.
+# get_sybers.pull_request.compare_pins: pinned tools are held against their latest releases, and raised on demand.
 # The play runs as it is, against stand-ins for GitHub and the Python package index.
 require "digest"
 require "fileutils"
@@ -39,7 +39,7 @@ def play(dir, routes, raise_: false)
     env = { "ANSIBLE_COLLECTIONS_PATH" => ROOT, "ANSIBLE_COLLECTIONS_SCAN_SYS_PATH" => "false", "ANSIBLE_HOME" => File.join(dir, ".ansible"),
             "ANSIBLE_LOCALHOST_WARNING" => "false", "TMPDIR" => dir, "GITHUB_WORKSPACE" => dir, "GITHUB_API_URL" => url, "GITHUB_SERVER_URL" => url, "CI_GITHUB_TOKEN" => "stand-in",
             "http_proxy" => "", "https_proxy" => "", "no_proxy" => "127.0.0.1" }
-    out, err, status = Open3.capture3(env, "ansible-playbook", "-i", "localhost,", "get_sybers.pull_request.tool_pins", "-e", "pull_request_pins_pypi=#{url}", "-e", "pull_request_pins_delay=0",
+    out, err, status = Open3.capture3(env, "ansible-playbook", "-i", File.join(ROOT, "ansible_collections/get_sybers/pull_request/inventory"), "get_sybers.pull_request.compare_pins", "-e", "pull_request_pins_pypi=#{url}", "-e", "pull_request_pins_delay=0",
                                       "-e", "pull_request_pins_raise=#{raise_}", chdir: dir)
     [status.success?, out + err, Dir[File.join(dir, "*.yml")].to_h { |file| [File.basename(file), File.read(file)] }]
   end

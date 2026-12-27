@@ -30,6 +30,9 @@ pip = YAML.safe_load(read(".github/dependabot.yml"))["updates"].find { |entry| e
 held = pip["ignore"].find { |entry| entry["dependency-name"] == "cryptography" }
 fail!("Dependabot would raise cryptography to #{below}") unless held && held["versions"] == [">=#{below}"]
 
+hook = YAML.safe_load(read(".github/.pre-commit-config.yaml"))["repos"].flat_map { |repo| repo["hooks"] }.find { |entry| entry["id"] == "ansible-lint" }
+fail!("the hook ansible-lint has an environment of its own, and does not hold cryptography below #{below}") unless Array(hook["additional_dependencies"]).include?("cryptography<#{below}")
+
 # Every job of the Ansible gate installs under the hold, and a caller's own pin stands.
 jobs = YAML.safe_load(read(".github/workflows/reusable-ansible.yml"))["jobs"].values
 steps = jobs.flat_map { |job| job["steps"] || [] }.select { |step| step["run"].to_s.match?(/pip install -r/) }

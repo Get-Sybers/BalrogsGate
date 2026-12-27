@@ -1,0 +1,40 @@
+---
+# The token of the run may be in a request, so a read that failed is reported without its details.
+- name: github | Read the rules GitHub enforces
+  block:
+    - name: github | Read the rules in force for the default branch
+      ansible.builtin.uri:
+        url: "{{ merge_rules_address }}/rules/branches/{{ merge_rules_branch }}?per_page=100"
+        headers: "{{ merge_rules_headers }}"
+        return_content: true
+      register: __merge_rules_branch_rules
+      check_mode: false
+      no_log: true
+
+    - name: github | Read the list of rulesets
+      ansible.builtin.uri:
+        url: "{{ merge_rules_address }}/rulesets?per_page=100&includes_parents=false"
+        headers: "{{ merge_rules_headers }}"
+        return_content: true
+      register: __merge_rules_list
+      check_mode: false
+      no_log: true
+      when: __merge_rules_wanted | length > 0
+
+    - name: github | Read each ruleset that a file names
+      ansible.builtin.uri:
+        url: "{{ merge_rules_address }}/rulesets/{{ item['id'] }}"
+        headers: "{{ merge_rules_headers }}"
+        return_content: true
+      loop: "{{ __merge_rules_named }}"
+      loop_control:
+        label: "{{ item['id'] }}"
+      register: __merge_rules_details
+      check_mode: false
+      no_log: true
+  rescue:
+    - name: github | Report the failed read without its details
+      ansible.builtin.fail:
+        msg: >-
+          GitHub's rules for {{ merge_rules_repository }} could not be read, so nothing is known about them.
+          Check that the repository and its default branch {{ merge_rules_branch }} exist and that the run's token may read them.

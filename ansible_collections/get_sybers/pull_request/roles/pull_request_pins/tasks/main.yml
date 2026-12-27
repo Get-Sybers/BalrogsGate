@@ -1,45 +1,13 @@
 ---
-- name: Read the list of pins
-  ansible.builtin.set_fact:
-    pull_request_pins_config: "{{ lookup('ansible.builtin.file', pull_request_pins_root ~ '/' ~ pull_request_pins_list) | ansible.builtin.from_yaml }}"
-    pull_request_pins_behind: []
-
-- name: Require a key, files and one source for each pin
-  ansible.builtin.assert:
-    that:
-      - item.version is match('^[A-Za-z0-9_]+$')
-      - item.checksum | default('x') is match('^[A-Za-z0-9_]+$')
-      - item.files | default(pull_request_pins_config.files) | default([]) | length > 0
-      - (item.github is defined) != (item.pypi is defined)
-      - (item.checksum is defined) == (item.asset is defined or item.archive | default(false))
-      - not (item.asset is defined and item.archive | default(false))
-    fail_msg: >-
-      {{ item.version | default('A pin') }} needs the key of its version, its files, and either `github` or `pypi`. With a
-      `checksum` it needs the `asset` that has this checksum, or `archive: true` for the source archive, and without one neither.
-    quiet: true
-  loop: "{{ pull_request_pins_config.pins }}"
-  loop_control:
-    label: "{{ item.version | default('a pin without a version key') }}"
+- name: Validate the list of pins
+  ansible.builtin.import_tasks: validate.yml
 
 - name: Hold each pin against its latest release
   ansible.builtin.include_tasks: pin.yml
-  loop: "{{ pull_request_pins_config.pins }}"
+  loop: "{{ __pull_request_pins_all }}"
   loop_control:
-    loop_var: pull_request_pins_pin
-    label: "{{ pull_request_pins_pin.version }}"
+    loop_var: __pull_request_pins_pin
+    label: "{{ __pull_request_pins_pin['version'] }}"
 
-- name: Report
-  ansible.builtin.debug:
-    msg: >-
-      {{ pull_request_pins_config.pins | length }} pins held against their latest releases:
-      {{ pull_request_pins_behind | join('; ') ~ (' raised' if pull_request_pins_raise | bool else '') if pull_request_pins_behind else 'none is behind' }}.
-
-- name: Refuse a pin that is behind
-  ansible.builtin.fail:
-    msg: >-
-      {{ pull_request_pins_behind | length }} of {{ pull_request_pins_config.pins | length }} pins behind the latest release:
-      {{ pull_request_pins_behind | join('; ') }}. To raise them, in a clone:
-      ansible-playbook get_sybers.pull_request.tool_pins -e pull_request_pins_root=$PWD -e pull_request_pins_raise=true
-  when:
-    - pull_request_pins_behind | length > 0
-    - not pull_request_pins_raise | bool
+- name: Say what is behind
+  ansible.builtin.import_tasks: verdict.yml

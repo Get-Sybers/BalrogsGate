@@ -1,0 +1,44 @@
+---
+- name: files | Look for the folder of the rule files
+  ansible.builtin.stat:
+    path: "{{ merge_rules_source }}/{{ merge_rules_directory }}"
+    follow: false
+    get_checksum: false
+    get_attributes: false
+    get_mime: false
+  register: __merge_rules_folder
+
+- name: files | Find the rule files
+  ansible.builtin.find:
+    paths: "{{ merge_rules_source }}/{{ merge_rules_directory }}"
+    patterns: "*.json"
+    file_type: file
+  register: __merge_rules_found
+  when: __merge_rules_folder['stat']['exists'] and __merge_rules_folder['stat']['isdir']
+
+- name: files | Require plain names
+  ansible.builtin.assert:
+    that: __merge_rules_paths | map('basename') | reject('match', merge_rules_file_name) | length == 0
+    fail_msg: A rule file is named with letters, digits, dots, dashes and underscores, and ends in .json.
+    quiet: true
+
+- name: files | Read each
+  ansible.builtin.slurp:
+    src: "{{ item }}"
+  loop: "{{ __merge_rules_paths }}"
+  loop_control:
+    label: "{{ item | basename }}"
+  register: __merge_rules_read
+
+- name: files | Require each to name its ruleset
+  ansible.builtin.assert:
+    that:
+      - item['value'] is mapping
+      - item['value'].get('name', '') is string
+      - item['value'].get('name', '') | length > 0
+      - item['value'].get('rules', []) is sequence
+    fail_msg: "{{ item['key'] }} is not a ruleset: it needs a name and a list of rules."
+    quiet: true
+  loop: "{{ __merge_rules_wanted | dict2items }}"
+  loop_control:
+    label: "{{ item['key'] }}"

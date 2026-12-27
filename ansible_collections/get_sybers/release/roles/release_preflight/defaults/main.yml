@@ -1,3 +1,10 @@
 ---
-release_preflight_protected: "{{ lookup('ansible.builtin.env', 'GITHUB_REF_PROTECTED') }}"
-release_preflight_artifact: "{{ lookup('ansible.builtin.env', 'CI_RELEASE_ARTIFACT') }}"
+# The candidate, as pull_request_context has added it to the inventory.
+release_preflight_source: "{{ pull_request_source }}"
+release_preflight_event: "{{ pull_request_event }}"
+release_preflight_ref: "{{ pull_request_ref }}"
+release_preflight_sha: "{{ pull_request_sha }}"
+# Whether GitHub protects the tag, and what the build makes, as a path below the checkout. Without a safe default for
+# them, the play has to give both.
+# release_preflight_protected:
+# release_preflight_artifact:

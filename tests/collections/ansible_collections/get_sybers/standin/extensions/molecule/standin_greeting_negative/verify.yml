@@ -1,0 +1,11 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Require a clean error, and no greeting
+      ansible.builtin.assert:
+        that:
+          - "'standin_greeting_name has to name somebody' in lookup('ansible.builtin.file', standin_greeting_path ~ '.refused')"
+          - standin_greeting_path is not exists
+        fail_msg: "The role has to refuse it by name, and said {{ lookup('ansible.builtin.file', standin_greeting_path ~ '.refused') }}."

@@ -1,14 +1,60 @@
 ---
 pull_request_plan_ci_file: '^\.github/(workflows|actions|ci-deployment)/'
-pull_request_plan_separator: "\0"
-pull_request_plan_replacement_character: "\uFFFD"
-pull_request_plan_pattern_start: '(?s)^(?:'
-pull_request_plan_pattern_end: ')\Z'
 pull_request_plan_workflow_file: '^\.github/workflows/[^/]+\.ya?ml\Z'
-pull_request_plan_unrun_default: the caller lists it as a file no CI job runs
-# Matches no file: what an empty list of patterns comes to.
-pull_request_plan_no_file: '(?!)'
 pull_request_plan_doc_file: >-
   (?sx)^(.*\.(md|markdown|rst|adoc)|docs/.*|doc/.*|LICENSE(\..*)?|COPYING(\..*)?|AUTHORS|MAINTAINERS|NOTICE|
   (\.github/)?(\.lycheeignore|lychee\.toml|\.markdownlint-cli2\.yaml|_typos\.toml|\.typos\.toml|typos\.toml)|
   \.github/(CODEOWNERS|ISSUE_TEMPLATE/.*))\Z
+pull_request_plan_separator: "\0"
+# What stands in a path for bytes that are no text.
+pull_request_plan_replacement_character: "\uFFFD"
+# Matches no file: what an empty list of patterns comes to.
+pull_request_plan_no_file: '(?!)'
+pull_request_plan_not_plain: '[\[\]\\]'
+pull_request_plan_unrun_default: the caller lists it as a file no CI job runs
+pull_request_plan_starts:
+  - pull_request
+  - pull_request_target
+  - workflow_call
+
+# ---- what the caller says, as lists of expressions. In a pattern * and ? also stand for a slash.
+__pull_request_plan_wanted: "{{ pull_request_plan_paths.splitlines() | map('trim') | reject('equalto', '') | list }}"
+__pull_request_plan_light: "{{ pull_request_plan_not_needed.splitlines() | map('trim') | reject('equalto', '') | list }}"
+# The first word of a line of not-run is the pattern, and the rest is the reason.
+__pull_request_plan_unrun: "{{ pull_request_plan_not_run.splitlines() | map('trim') | reject('equalto', '') | list }}"
+__pull_request_plan_unrun_patterns: "{{ __pull_request_plan_unrun | map('split') | map('first') | list }}"
+__pull_request_plan_unrun_globs: >-
+  {{ __pull_request_plan_unrun_patterns | map('ansible.builtin.regex_escape') | map('replace', '\*', '.*') | map('replace', '\?', '.') | list }}
+__pull_request_plan_unrun_reasons: >-
+  {{ __pull_request_plan_unrun | map('ansible.builtin.regex_replace', '^\S+\s*', '')
+     | map('ansible.builtin.regex_replace', '^$', pull_request_plan_unrun_default) | list }}
+__pull_request_plan_gate_file: >-
+  {{ '(?s)^(?:' ~ __pull_request_plan_wanted | map('ansible.builtin.regex_escape') | map('replace', '\*', '.*') | map('replace', '\?', '.') | join('|') ~ ')\Z'
+     if __pull_request_plan_wanted else pull_request_plan_no_file }}
+__pull_request_plan_light_file: >-
+  {{ '(?s)^(?:' ~ __pull_request_plan_light | map('ansible.builtin.regex_escape') | map('replace', '\*', '.*') | map('replace', '\?', '.') | join('|') ~ ')\Z'
+     if __pull_request_plan_light else pull_request_plan_no_file }}
+__pull_request_plan_unrun_file: >-
+  {{ '(?s)^(?:' ~ __pull_request_plan_unrun_globs | join('|') ~ ')\Z' if __pull_request_plan_unrun else pull_request_plan_no_file }}
+
+# ---- what tasks/read.yml has read: the changed files, the tracked ones and the changed workflows.
+__pull_request_plan_files: >-
+  {{ [] if __pull_request_plan_diff is skipped or __pull_request_plan_diff['rc'] != 0 else
+     __pull_request_plan_diff['stdout'] | ansible.builtin.split(pull_request_plan_separator) | reject('equalto', '') | list }}
+__pull_request_plan_tracked: >-
+  {{ [] if __pull_request_plan_tree is skipped else
+     __pull_request_plan_tree['stdout'] | ansible.builtin.split(pull_request_plan_separator) | reject('equalto', '') | list }}
+# "Not needed" is never the answer given by default: a file that neither list places and that is not documentation is one
+# somebody has to decide about.
+__pull_request_plan_unplaced: >-
+  {{ __pull_request_plan_tracked | reject('match', pull_request_plan_ci_file) | reject('match', __pull_request_plan_gate_file)
+     | reject('match', __pull_request_plan_light_file) | reject('match', pull_request_plan_doc_file)
+     | reject('match', __pull_request_plan_unrun_file) | list if __pull_request_plan_wanted else [] }}
+__pull_request_plan_run: >-
+  {{ __pull_request_plan_files | length == 0
+     or __pull_request_plan_files | select('search', pull_request_plan_replacement_character) | length > 0
+     or __pull_request_plan_files | select('match', pull_request_plan_ci_file) | length > 0
+     or __pull_request_plan_files | select('match', __pull_request_plan_gate_file) | length > 0
+     or __pull_request_plan_files | reject('match', __pull_request_plan_light_file) | reject('match', pull_request_plan_doc_file) | length > 0 }}
+# A gate that runs proves nothing about a file it cannot run, so a pull request that changes one names it.
+__pull_request_plan_untested: "{{ lookup('ansible.builtin.template', 'untested.json.j2') | ansible.builtin.from_json }}"

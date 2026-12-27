@@ -49,4 +49,4 @@ jobs:
           ANSIBLE_DISPLAY_OK_HOSTS: "false"
           ANSIBLE_DISPLAY_SKIPPED_HOSTS: "false"
           CI_GITHUB_TOKEN: ${{ github.token }}
-        run: ansible-playbook -i localhost, get_sybers.pull_request.tool_pins
+        run: ansible-playbook -i "$GITHUB_WORKSPACE/ansible_collections/get_sybers/pull_request/inventory" get_sybers.pull_request.compare_pins

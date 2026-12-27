@@ -1,0 +1,8 @@
+---
+# Who is greeted.
+standin_greeting_name: world
+# The file that the greeting is written to, as an absolute path.
+standin_greeting_path: /tmp/get_sybers.standin.standin_greeting
+# Who owns it: the user of the run.
+standin_greeting_owner: "{{ ansible_facts['user_id'] }}"
+standin_greeting_group: "{{ ansible_facts['user_gid'] }}"

@@ -1,0 +1,20 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Require a clean error that names the fault
+      ansible.builtin.assert:
+        that: >-
+          '2 difference(s) between what GitHub enforces for example/fixture'
+          in lookup('ansible.builtin.file', pull_request_source ~ '/../refused.json')
+        fail_msg: "The role has to refuse it by name, and said {{ lookup('ansible.builtin.file', pull_request_source ~ '/../refused.json') }}."
+
+    - name: Require both differences to be named
+      ansible.builtin.assert:
+        that: item in lookup('ansible.builtin.file', pull_request_source ~ '/../refused.json')
+        fail_msg: "The role does not name this: {{ item }}"
+        quiet: true
+      loop:
+        - the default branch main does not require the status check all_green from GitHub Actions
+        - "main.json: in the file and not in force: required_status_checks"

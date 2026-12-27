@@ -1,0 +1,41 @@
+{# Every difference between the rules in force and what they should be. Only what a file says is compared: a parameter that GitHub adds
+    by itself is no difference, and who may pass a rule by is compared when the token is shown it. #}
+{% set found = namespace(differences=[]) %}
+{% set checks = __merge_rules_branch_rules['json'] | selectattr('type', 'equalto', 'required_status_checks')
+      | map(attribute='parameters.required_status_checks') | flatten %}
+{% if checks | selectattr('context', 'equalto', merge_rules_required) | selectattr('integration_id', 'equalto', merge_rules_integration | int) | length == 0 %}
+{%   set found.differences = ['the default branch ' ~ merge_rules_branch ~ ' does not require the status check ' ~ merge_rules_required ~ ' from GitHub Actions'] %}
+{% endif %}
+{% for file, wanted in __merge_rules_wanted.items() %}
+{%   set same = __merge_rules_in_force | selectattr('name', 'equalto', wanted['name']) | list %}
+{%   if not same %}
+{%     set found.differences = found.differences + [file ~ ': no ruleset named ' ~ wanted['name'] | ansible.builtin.to_json ~ ' is in force'] %}
+{%   else %}
+{%     set force = same | first %}
+{%     set parts = ['target', 'enforcement', 'conditions'] + (['bypass_actors'] if 'bypass_actors' in force else []) %}
+{%     for part in parts if part in wanted and (part not in force or wanted[part] != force[part]) %}
+{%       set found.differences = found.differences + [file ~ ': the ruleset in force differs in ' ~ part] %}
+{%     endfor %}
+{%     set asked = wanted.get('rules', []) %}
+{%     set enforced = force.get('rules', []) %}
+{%     set only_in_force = enforced | map(attribute='type') | difference(asked | map(attribute='type')) %}
+{%     set only_in_file = asked | map(attribute='type') | difference(enforced | map(attribute='type')) %}
+{%     if only_in_force %}
+{%       set found.differences = found.differences + [file ~ ': in force and not in the file: ' ~ only_in_force | join(', ')] %}
+{%     endif %}
+{%     if only_in_file %}
+{%       set found.differences = found.differences + [file ~ ': in the file and not in force: ' ~ only_in_file | join(', ')] %}
+{%     endif %}
+{%     for rule in asked if rule['type'] in enforced | map(attribute='type') %}
+{%       set given = (enforced | selectattr('type', 'equalto', rule['type']) | first).get('parameters') or {} %}
+{%       set differing = namespace(keys=[]) %}
+{%       for key, value in (rule.get('parameters') or {}).items() if key not in given or given[key] != value %}
+{%         set differing.keys = differing.keys + [key] %}
+{%       endfor %}
+{%       if differing.keys %}
+{%         set found.differences = found.differences + [file ~ ': the rule ' ~ rule['type'] ~ ' in force differs in ' ~ differing.keys | join(', ')] %}
+{%       endif %}
+{%     endfor %}
+{%   endif %}
+{% endfor %}
+{{ found.differences | ansible.builtin.to_json }}
