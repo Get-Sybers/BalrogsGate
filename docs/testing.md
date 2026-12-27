@@ -90,7 +90,7 @@ The token of a run reaches its own repository alone, so a release here cannot st
 | Token | Fine-grained, of the owner, for the repository BalrogsFurnace alone, with **Actions: read and write**. It runs out after 90 days |
 | Kept as | `BALROGSGATE_STARTS_FURNACE_CASES`, a secret of the environment `furnace-cases` of BalrogsGate. Never a secret of the whole repository: a workflow on any branch could read that |
 | Environment | **Selected branches and tags**: the tags `v*` and nothing else. No required reviewer, for the release was the owner's step |
-| Who may make such a tag | A ruleset lets the owner alone make a tag `v*`, and nobody move or delete one |
+| Who may make such a tag | The owner alone, and nobody may move or delete one: `tags-creation.json` and `tags.json` in `.github/rulesets/` |
 | Given to | One job without a checkout and without an action |
 
 GitHub has no smaller permission that can start a run. Whoever has the token can also cancel and delete the runs of
