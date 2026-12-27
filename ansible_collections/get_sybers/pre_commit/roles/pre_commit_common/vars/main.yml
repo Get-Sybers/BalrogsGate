@@ -69,6 +69,13 @@ pre_commit_common_checks:
       {{ ['typos', '--format', 'brief', '--force-exclude']
          + (['--config', pre_commit_common_spelling_settings | first] if pre_commit_common_spelling_settings else []) + ['--'] + pre_commit_common_documents }}
     environment: {}
+  - name: documents
+    enabled: "{{ pre_commit_common_current_enabled }}"
+    silent: false
+    folder: .
+    argv: "{{ ['bash', '--noprofile', '--norc', '-eo', 'pipefail', pre_commit_unit_given ~ '/documents.sh'] }}"
+    environment:
+      EVENT: "{{ pre_commit_common_event }}"
   - name: comment lines
     enabled: "{{ pre_commit_common_comment_budget > 0 }}"
     silent: false

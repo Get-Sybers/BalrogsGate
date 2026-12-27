@@ -63,7 +63,7 @@ that begins with `pre_commit_unit_surroundings`.
 | --- | --- |
 | Outcome | A clone at `pre_commit_unit_checkout`. After a check, a report whose first line is `passed` or `failed`. |
 | Fails for | A path that is not absolute, a commit that is not whole, or a release that differs from its checksum. |
-| Idempotent | Yes. No scenario runs it twice, because it deploys nothing. |
+| Idempotent | Does not apply: it deploys nothing. |
 | Dry run | Names the folders it would make, and clones nothing. |
 | Rollback | None is needed: it writes only below `pre_commit_work`, and that folder can be deleted. The account stays, and `userdel balrogsgate-lint` removes it. |
 | Privileges | It needs `sudo` to become root for the account and its folder, and to become the account for every check. No other task changes its account. |

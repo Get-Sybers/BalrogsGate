@@ -20,7 +20,7 @@ version as vX.Y.Z, and a pull request that changes one has to raise it.
 | --- | --- |
 | Outcome | A report to each check that is enabled. |
 | Fails for | Never for a check: `pre_commit_unit` keeps the verdict. It fails for a tool that cannot be installed. |
-| Idempotent | Yes. No scenario runs it twice, because it deploys nothing. |
+| Idempotent | Does not apply: it deploys nothing. |
 | Dry run | Installs nothing and runs no linter. |
 | Rollback | None is needed: it writes only below `pre_commit_work`, and that folder can be deleted. |
 | Privileges | It never becomes root itself. It becomes `pre_commit_unit_account` for whatever the repository has a say in, for which it needs `sudo`; `pre_commit_unit` makes that account. |

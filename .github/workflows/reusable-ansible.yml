@@ -398,7 +398,7 @@ jobs:
           done
           echo "::error::The collections could not be installed in three attempts."
           exit 1
-      - name: Converge, idempotence, verify and negative scenarios
+      - name: Every Molecule scenario
         working-directory: ${{ inputs.collection }}
         run: molecule test --all
 

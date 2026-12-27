@@ -8,13 +8,16 @@
   tags:
     - install
 
-- name: Hand over the check that is a program of its own
+- name: Hand over the checks that are programs of their own
   ansible.builtin.copy:
-    src: comment-budget.sh
-    dest: "{{ pre_commit_unit_given }}/comment-budget.sh"
+    src: "{{ item }}"
+    dest: "{{ pre_commit_unit_given }}/{{ item }}"
     owner: "{{ pre_commit_unit_owner }}"
     group: "{{ pre_commit_unit_group }}"
     mode: "0644"
+  loop:
+    - comment-budget.sh
+    - documents.sh
   when: not ansible_check_mode
 
 - name: Run every check that is enabled

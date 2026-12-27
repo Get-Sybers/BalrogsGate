@@ -9,7 +9,7 @@ runs it from its own commit, so a repository that calls the gate installs nothin
 | --- | --- |
 | `pre_commit_find` | Finds the languages and adds each folder of them to the inventory |
 | `pre_commit_unit` | Holds what the lint roles share: the account, the clone, the tools, the reports |
-| `pre_commit_common` | Lints what every repository has: hooks, Markdown, links, spelling, comments |
+| `pre_commit_common` | Lints what every repository has: hooks, Markdown, links, spelling, documents that keep up, comments |
 | `pre_commit_go` | Lints one Go module |
 | `pre_commit_ansible` | Lints one Ansible collection |
 | `pre_commit_container` | Lints the Dockerfiles |
@@ -72,7 +72,5 @@ not in a home that is closed to others.
 
 `make conform` runs every check of the collection: the hooks with ansible-lint, the pins,
 the changelog, the build, the sanity and unit tests, and the Molecule scenarios. Each role
-has a scenario that passes and one that has to fail. They leave out Molecule's second run,
-which the Ansible standards ask for to prove a deployment: these roles deploy nothing. They
-make the account `balrogsgate-lint` on the machine they run on, and need Go, `gh`, `sudo`
-and a token in `CI_GITHUB_TOKEN`.
+has a scenario that passes and one that has to fail. They make the account `balrogsgate-lint`
+on the machine they run on, and need Go, `gh`, `sudo` and a token in `CI_GITHUB_TOKEN`.

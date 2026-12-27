@@ -102,7 +102,7 @@ end
 in_collection.call("sanity", "Run tox-ansible sanity environment")
 in_collection.call("unit", "Run tox-ansible unit environment")
 in_collection.call("integration", "Run tox-ansible integration environment")
-in_collection.call("molecule", "Converge, idempotence, verify and negative scenarios")
+in_collection.call("molecule", "Every Molecule scenario")
 %w[sanity unit].each { |job| raise "#{job}: only the caller's input may skip it" unless jobs.dig(job, "if") == "inputs.tox" }
 # Without tox the unit job is skipped, and a job that waits for a skipped one is skipped with it unless it says otherwise.
 raise "molecule: must run whenever it was asked for and nothing before it failed" unless

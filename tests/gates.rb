@@ -246,7 +246,7 @@ ANSIBLE = %w[ansible.cfg galaxy.yml requirements.yml test-requirements.txt tox-a
 under = ->(folder, files) { files.to_h { |path, text| ["#{folder}/#{path}", text] } }
 elsewhere = %w[testdata vendor third_party a/node_modules].map { |folder| under.call("#{folder}/x", GO.merge(ANSIBLE, "Dockerfile" => "FROM scratch\n")) }.reduce(:merge)
 
-COMMON = ["hooks", "links", "spelling", "comment lines", "comment budget"].freeze
+COMMON = ["hooks", "links", "spelling", "documents", "comment lines", "comment budget"].freeze
 GO_CHECKS = ["structure", "gofmt", "go vet", "go mod tidy", "golangci-lint settings", "golangci-lint"].freeze
 COLLECTION_CHECKS = %w[ansible-lint build].freeze
 WHOLE = (COLLECTION_CHECKS + %w[pins changelog sanity]).freeze
@@ -259,7 +259,7 @@ MIXED = BARE.merge(elsewhere, GO, under.call("tools/x", GO.except(".golangci.yml
 CASES = {
   nothing: [BARE.merge(elsewhere)],
   mixed: [MIXED, { "LINT_GO_TAGS" => "slow", "LINT_VERSION_ARG" => "V" }],
-  switched_off: [BARE, { "LINT_LINKS" => "false", "LINT_SPELLING" => "false", "LINT_COMMENT_BUDGET" => "0", "LINT_MARKDOWN" => "false", "LINT_SKIP_HOOKS" => "yamllint,mine" }],
+  switched_off: [BARE, { "LINT_LINKS" => "false", "LINT_SPELLING" => "false", "LINT_CURRENT" => "false", "LINT_COMMENT_BUDGET" => "0", "LINT_MARKDOWN" => "false", "LINT_SKIP_HOOKS" => "yamllint,mine" }],
   half: [BARE.merge("x/go.mod" => "module x\n\nrequire (\n\ty v1\n)\n", "c/galaxy.yml" => "x\n")],
   only_settings: [BARE.merge("ansible.cfg" => "x\n", "go.sum" => "x\n", ".golangci.yml" => "x\n")],
   settings_above: [BARE.merge("a/.golangci.toml" => "x\n", "a/b/go.mod" => "module b\n", "ab/go.mod" => "module ab\n")],

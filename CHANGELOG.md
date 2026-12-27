@@ -12,6 +12,9 @@ The versions up to v0.9.0 are described in their [releases](https://github.com/G
   `release`.
 - `get_sybers.pre_commit`, which drives the lint gate. It finds the languages of a repository by their
   own files and runs what the repository brings along as an account without rights.
+- A check that keeps documents up with the files, in `reusable-docs.yml`, `reusable-checks.yml` and the lint gate. Every
+  reusable workflow, role, Go command and page of `docs/` has to be named in a document, and nothing that a pull request
+  takes away. **It can turn a repository red that was green:** name what it lists, or set `current: false`.
 
 ### Fixed
 
