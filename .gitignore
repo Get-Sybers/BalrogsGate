@@ -32,3 +32,6 @@ dist/
 tests/output/
 /collections/
 .ansible-integration-*/
+# What Molecule and ansible-lint install beside the collections of this repository.
+**/ansible_collections/*
+!**/ansible_collections/get_sybers/

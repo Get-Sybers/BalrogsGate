@@ -1,4 +1,5 @@
 ---
+# Shared by the scenarios, before the first step and after the last.
 - name: Clean up
   hosts: all
   gather_facts: false

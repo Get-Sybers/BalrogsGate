@@ -110,7 +110,9 @@ collections.each do |dir|
     # Document 05 puts the scenarios of a collection into extensions/molecule/.
     %w[default negative].each do |kind|
       scenario = "#{dir}/extensions/molecule/#{own}_#{kind}"
-      %w[molecule.yml prepare.yml converge.yml verify.yml].each { |file| wrong(path, "10", "no #{own}_#{kind}/#{file}") unless File.file?("#{scenario}/#{file}") }
+      # A playbook that scenarios share is named in their settings.
+      named = File.file?("#{scenario}/molecule.yml") ? load("#{scenario}/molecule.yml").dig("provisioner", "playbooks") || {} : {}
+      %w[molecule prepare converge verify].each { |step| wrong(path, "10", "no #{own}_#{kind}/#{step}.yml") unless File.file?("#{scenario}/#{named.fetch(step, "#{step}.yml")}") }
       wrong(path, "10", "#{own}_#{kind} has no fixture") if File.directory?(scenario) && Dir["#{scenario}/testdata/**/*"].empty?
       Dir["#{scenario}/*.yml"].each do |file|
         next if File.basename(file) == "molecule.yml"
@@ -118,6 +120,8 @@ collections.each do |dir|
       end
     end
   end
+  Dir["#{dir}/extensions/molecule/shared/*.yml"].each { |file| load(file).each { |play| judge(file, play["tasks"], collection) } }
+  Dir["#{dir}/extensions/molecule/shared/tasks/*.yml"].each { |file| judge(file, load(file), collection) }
   Dir["#{dir}/playbooks/*.yml"].each do |file|
     wrong(file, "1b", "a playbook is named verb_noun") unless File.basename(file, ".yml").match?(/\A(?:check|compare|deploy|lint|plan|raise)_[a-z_]+\z/)
     load(file).each do |play|

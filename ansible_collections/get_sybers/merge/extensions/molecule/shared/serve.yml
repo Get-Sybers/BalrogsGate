@@ -1,6 +1,7 @@
 ---
+# Shared by the two scenarios of the role that asks GitHub.
 - name: Prepare the repository of the fixture
-  ansible.builtin.import_playbook: ../shared/prepare.yml
+  ansible.builtin.import_playbook: prepare.yml
 
 - name: Answer in GitHub's place
   hosts: all

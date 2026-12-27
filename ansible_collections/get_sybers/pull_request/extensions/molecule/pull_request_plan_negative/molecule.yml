@@ -7,6 +7,9 @@ platforms:
   - name: candidate
 provisioner:
   name: ansible
+  playbooks:
+    destroy: ../shared/destroy.yml
+    prepare: ../shared/prepare.yml
   env:
     ANSIBLE_COLLECTIONS_PATH: ${MOLECULE_PROJECT_DIRECTORY}/../../..
     ANSIBLE_INJECT_FACTS_AS_VARS: "false"
@@ -25,9 +28,9 @@ provisioner:
 # Without idempotence: a second run proves a deployment, and this role deploys nothing.
 scenario:
   test_sequence:
-    - cleanup
+    - destroy
     - syntax
     - prepare
     - converge
     - verify
-    - cleanup
+    - destroy

@@ -6,6 +6,9 @@ platforms:
   - name: localhost
 provisioner:
   name: ansible
+  playbooks:
+    destroy: ../shared/destroy.yml
+    prepare: ../shared/prepare.yml
   inventory:
     group_vars:
       all:
@@ -16,9 +19,9 @@ provisioner:
 # Without idempotence: a second run proves a deployment, and this deploys nothing.
 scenario:
   test_sequence:
-    - cleanup
+    - destroy
     - syntax
     - prepare
     - converge
     - verify
-    - cleanup
+    - destroy
