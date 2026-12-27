@@ -1,0 +1,18 @@
+---
+# One row to a role. Its files are patterns of names, in the order in which they count: the first that any file
+# of the repository matches says in which folders the language is, and each of those is linted by itself. With
+# `whole` the repository is linted as one. A new language is a role named lint_<language> and a row here.
+lint_find_languages:
+  - role: lint_common
+    files: ['.+']
+    whole: true
+  - role: lint_go
+    files: ['go\.mod', 'go\.sum']
+  - role: lint_ansible
+    files: ['galaxy\.yml', 'ansible\.cfg']
+  - role: lint_container
+    files: ['(Dockerfile|Containerfile)(\.(?!j2$|dockerignore$)[^/]*)?|[^/]+\.(Dockerfile|Containerfile)']
+    whole: true
+# Test data and other people's code are not the repository's.
+lint_find_elsewhere: '(^|/)(testdata|vendor|third_party|node_modules)/'
+lint_find_separator: "\0"

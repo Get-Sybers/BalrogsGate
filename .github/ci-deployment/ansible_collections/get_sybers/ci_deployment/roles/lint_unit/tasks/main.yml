@@ -1,0 +1,24 @@
+---
+- name: lint_unit-main | lint nothing without the tools for it
+  ansible.builtin.assert:
+    that: hostvars[lint_unit_role].lint_unit_ready | default(false)
+    fail_msg: "The tools of {{ lint_unit_role }} are not there, and the play before this one says why."
+    quiet: true
+
+- name: lint_unit-main | prepare a place of its own
+  ansible.builtin.include_tasks: prepare.yml
+
+# Each unit works on a copy: a hook that repairs a file is no change under the feet of another linter.
+- name: lint_unit-main | copy the checkout
+  ansible.builtin.command:
+    argv: [cp, -a, "{{ lint_unit_source }}/.", "{{ lint_unit_checkout }}"]
+  changed_when: true
+
+- name: lint_unit-main | run the role of the language
+  ansible.builtin.include_role:
+    name: "get_sybers.ci_deployment.{{ lint_unit_role }}"
+
+- name: lint_unit-main | refuse what a check has refused
+  ansible.builtin.fail:
+    msg: "{{ lint_unit_refused | length }} check(s) failed: {{ lint_unit_refused | join(', ') }}. What each said follows below."
+  when: lint_unit_refused | length > 0

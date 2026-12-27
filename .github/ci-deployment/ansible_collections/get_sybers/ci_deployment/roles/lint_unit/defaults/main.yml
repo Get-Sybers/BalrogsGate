@@ -1,0 +1,5 @@
+---
+lint_unit_folder: "."
+lint_unit_files: []
+lint_unit_hooks: {repos: []}
+lint_unit_runner: "{{ role_path }}/files/check.sh"

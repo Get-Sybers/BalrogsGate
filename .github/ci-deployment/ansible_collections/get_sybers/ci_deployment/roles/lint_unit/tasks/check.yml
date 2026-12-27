@@ -1,0 +1,26 @@
+---
+# In: lint_unit_check with `name` and `script`, and where they are needed `at`, a folder, `env`, and `needed` for a
+# check without which the others make no sense. Out: its log among the reports, and its name in lint_unit_refused.
+- name: "lint_unit-check | {{ lint_unit_check.name }}"
+  ansible.builtin.command:
+    argv:
+      - "{{ lint_unit_runner }}"
+      - "{{ lint_unit_reports }}/{{ (inventory_hostname ~ ' ' ~ lint_unit_check.name) | ansible.builtin.regex_replace('/', '__') }}"
+      - "{{ role_path | dirname }}/{{ lint_unit_role }}/files/{{ lint_unit_check.script }}.sh"
+    chdir: "{{ lint_unit_checkout }}/{{ lint_unit_check.at | default('.') }}"
+  environment: "{{ [lint_unit_environment, lint_unit_pins, lint_unit_check.env | default({})] | combine }}"
+  register: lint_unit_result
+  changed_when: false
+  failed_when: lint_unit_result.rc != 0 and lint_unit_check.needed | default(false)
+  vars:
+    lint_unit_environment:
+      GITHUB_WORKSPACE: "{{ lint_unit_checkout }}"
+      GITHUB_OUTPUT: "{{ lint_unit_place }}/temp/output"
+      GITHUB_ENV: "{{ lint_unit_place }}/temp/env"
+      GITHUB_PATH: "{{ lint_unit_place }}/temp/path"
+      RUNNER_TEMP: "{{ lint_unit_place }}/temp"
+
+- name: "lint_unit-check | note that it failed: {{ lint_unit_check.name }}"
+  ansible.builtin.set_fact:
+    lint_unit_refused: "{{ lint_unit_refused + [lint_unit_check.name] }}"
+  when: lint_unit_result.rc != 0

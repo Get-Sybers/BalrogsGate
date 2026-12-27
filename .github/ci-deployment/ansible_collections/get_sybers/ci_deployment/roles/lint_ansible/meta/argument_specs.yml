@@ -1,0 +1,11 @@
+---
+argument_specs:
+  main:
+    short_description: Lint one Ansible collection with its own toolchain.
+    options:
+      lint_ansible_core:
+        type: str
+        description: The version of ansible-core where the collection's toolchain pins none, defaulting to LINT_ANSIBLE_CORE.
+      lint_ansible_python:
+        type: str
+        description: The version of Python for the toolchain, defaulting to LINT_ANSIBLE_PYTHON.

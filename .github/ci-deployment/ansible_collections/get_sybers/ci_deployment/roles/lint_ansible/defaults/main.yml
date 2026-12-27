@@ -1,0 +1,3 @@
+---
+lint_ansible_core: "{{ lookup('ansible.builtin.env', 'LINT_ANSIBLE_CORE') }}"
+lint_ansible_python: "{{ lookup('ansible.builtin.env', 'LINT_ANSIBLE_PYTHON') | default('3.13', true) }}"

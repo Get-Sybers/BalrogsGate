@@ -1,7 +1,9 @@
 #!/usr/bin/env ruby
-# Writes the gates that hold checks of the tiers: reusable-screen.yml, reusable-lint-common.yml and
-# reusable-lint-container.yml. Each check is taken over word for word from the workflow that holds it, so it is
-# changed there alone. Run this after such a change; tests/gates.rb holds the files to what this writes.
+# Writes what the gates take from the tiers and the technology gates: reusable-gate-screen.yml, and for
+# reusable-gate-lint.yml the scripts and pins that the lint roles of get_sybers.ci_deployment run. Each check is
+# taken over word for word from the workflow that holds it, so it is changed there alone. Run this after such a
+# change; tests/gates.rb holds the files to what this writes.
+require "yaml"
 require_relative "tiers"
 
 HOOKS = "Every hook over every file"
@@ -60,28 +62,8 @@ def hooks(gate, title, leave)
   [placed(which), *set_up, placed(run)]
 end
 
-DOCKERFILES = placed(indented(<<~'STEP'))
-  - name: Find the Dockerfiles
-    id: dockerfiles
-    run: |
-      found="$(git ls-files -z | jq -Rsc '
-        split("\u0000") | map(select(length > 0) | select(
-          (split("/")[-1] | test("^(Dockerfile|Containerfile)(\\.|$)|\\.(Dockerfile|Containerfile)$"))
-          and (test("\\.(j2|dockerignore)$|(^|/)(testdata|vendor|third_party|node_modules)/") | not)))')"
-      echo "dockerfiles=$found" >> "$GITHUB_OUTPUT"
-      jq -r 'if . == [] then "There is no Dockerfile here, and nothing to lint." else "Dockerfiles: " + (map(tojson) | join(", ")) end' \
-        <<< "$found" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
-STEP
-
-# What a gate can be told: every input of the tiers that one of its steps reads.
-KNOWN = (%w[lint docs].map { |name| Tiers.inputs(name) } + [<<~INPUT.gsub(/^/, "      ")]).join("\n").split(/^(?=      [a-z])/).to_h { |text| [text[/[\w-]+/], "#{text.rstrip}\n"] }.freeze
-  version-arg:
-    description: >-
-      Build argument that holds an image's version in its Dockerfile, as in `ARG NAME=v1.2.3`. Set, a pull
-      request that changes such a Dockerfile has to raise it.
-    type: string
-    default: ""
-INPUT
+# What a gate can be told: every input of the tier that one of its steps reads.
+KNOWN = Tiers.inputs("lint").split(/^(?=      [a-z])/).to_h { |text| [text[/[\w-]+/], "#{text.rstrip}\n"] }.freeze
 
 def gate(file, name, about, depth, steps)
   body = steps.join
@@ -94,7 +76,7 @@ def gate(file, name, about, depth, steps)
     ---
     # Written by .github/scripts/gates.rb; do not edit.
     #{about.strip.gsub(/^/, '# ')}
-    name: Reusable | #{name}
+    name: Reusable | Gate | #{name}
 
     on:
       workflow_call:
@@ -127,7 +109,7 @@ def gate(file, name, about, depth, steps)
   TAIL
 end
 
-gate("screen", "Screen", <<~ABOUT, "0 # the search for secrets reads the whole history", [
+gate("gate-screen", "Screen", <<~ABOUT, "0 # the search for secrets reads the whole history", [
   The first gate: what refuses a change by itself. The policy of the repository, secrets in the whole history,
   and the hooks for workflows, private keys, merge conflicts, large files, symlinks and file names. The checks
   are those of reusable-lint.yml, in one job, because most of so short a job is its setup. All of them report.
@@ -141,30 +123,53 @@ ABOUT
   *hooks("screen", "The hooks of the screen over every file", %([[ " $EARLY " == *" $hook "* ]] || skip+=",$hook"))
 ])
 
-gate("lint-common", "Lint", <<~ABOUT, "1", [
-  The lint that every repository has, whatever its languages: every hook that the screen has not run, Markdown,
-  links, spelling and the comment budget. The checks are those of reusable-lint.yml and reusable-docs.yml, in one
-  job, because most of so short a job is its setup. All of them report. The hooks ansible-lint and golangci-lint
-  belong to the gates of their languages, which run them over what they find.
-ABOUT
-  *hooks("common", "Every other hook over every file", <<~'LEAVE'.gsub("\n", "\n      ").strip),
-    case " $EARLY ansible-lint golangci-lint golangci-lint-full golangci-lint-fmt golangci-lint-config-verify " in
-      *" $hook "*) skip+=",$hook" ;;
-      *) ;;
-    esac
-  LEAVE
-  *part("docs", "markdown", "inputs.markdown").reject { |step| ONCE.include?(Tiers.title(step)) },
-  *part("docs", "links", "inputs.links"),
-  *part("docs", "spelling", "inputs.spelling"),
-  *part("lint", "comments", "inputs.comment-budget > 0")
-])
+# ---- the lint gate: one script to a check, for the role of its language
+ROLES = ".github/ci-deployment/ansible_collections/get_sybers/ci_deployment/roles"
+SCRIPTS = {
+  "lint_common" => {
+    "install-prek" => ["lint", "hooks", "Install prek"], "hooks" => ["lint", "hooks", HOOKS],
+    "install-lychee" => ["docs", "links", "Install lychee (checksum pinned)"], "links" => ["docs", "links", "Relative links and anchors"],
+    "install-typos" => ["docs", "spelling", "Install typos (checksum pinned)"], "spelling" => ["docs", "spelling", "Spelling in documentation"],
+    "install-scc" => ["lint", "comments", "Install scc (checksum pinned)"],
+    "comments" => ["lint", "comments", "Count comment and code lines", "Hold every file and the repository to the budget"]
+  },
+  "lint_go" => {
+    "install-golangci-lint" => ["go", "lint", "Install golangci-lint from its release"], "structure" => ["go", "lint", "Structure of the module"],
+    "gofmt" => ["go", "lint", "gofmt"], "vet" => ["go", "lint", "go vet"], "tidy" => ["go", "lint", "go mod tidy"],
+    "golangci-lint" => ["go", "lint", "golangci-lint (.golangci.yml, config verified)"]
+  },
+  "lint_ansible" => {
+    "install-toolchain" => ["ansible", "collection", "Install toolchain"], "install-collections" => ["ansible", "collection", "Install pinned collections"],
+    "ansible-lint" => ["ansible", "collection", "ansible-lint (production profile)"], "pins" => ["ansible", "collection", "Pin discipline"],
+    "changelog" => ["ansible", "collection", "Changelog fragments"], "build" => ["ansible", "collection", "Build artifact"],
+    "sanity-environments" => ["ansible", "collection", "Generate supported sanity environments"],
+    "sanity-collections" => ["ansible", "sanity", "Install pinned collections"],
+    "sanity" => ["ansible", "sanity", "Give them to the environment", "Run tox-ansible sanity environment"]
+  },
+  "lint_container" => {
+    "install-hadolint" => ["container", "hadolint", "Install hadolint (checksum pinned)"], "hadolint" => ["container", "hadolint", "Lint the Dockerfile of every image"],
+    "image-version" => ["image-version", "version", "Hold every Dockerfile to its version"]
+  }
+}.freeze
 
-gate("lint-container", "Container lint", <<~ABOUT, "2 # a change and its base", [
-  The gate of container images before one is built. It finds every Dockerfile by its name and runs hadolint over
-  it, and a changed image has to raise its version. Without a Dockerfile there is nothing to do, and it passes.
-  The checks are those of reusable-container.yml and reusable-image-version.yml.
-ABOUT
-  DOCKERFILES,
-  *part("container", "hadolint", "steps.dockerfiles.outputs.dockerfiles != '[]'"),
-  *part("image-version", "version", "inputs.version-arg != ''")
-])
+SCRIPTS.each do |role, scripts|
+  scripts.each do |file, (name, job, *titles)|
+    steps = YAML.safe_load(Tiers.source(name)).dig("jobs", job, "steps")
+    runs = titles.map { |title| steps.find { |step| step["name"] == title }&.fetch("run") || raise("reusable-#{name}.yml: #{job} has no step #{title}") }
+    Tiers.put("#{ROLES}/#{role}/files/#{file}.sh", <<~HEAD + runs.map { |run| "#{run.rstrip}\n" }.join)
+      # shellcheck shell=bash
+      # Written by .github/scripts/gates.rb from reusable-#{name}.yml; do not edit.
+    HEAD
+  end
+end
+
+pins = Tiers.pins(%w[lint docs container]).map { |pin| "  #{pin.strip}\n" }
+Tiers.put("#{ROLES}/lint_unit/vars/main.yml", <<~HEAD + pins.join + <<~TAIL + EARLY.map { |hook| "  - #{hook}\n" }.join)
+  ---
+  # Written by .github/scripts/gates.rb from the tiers; do not edit.
+  # The version and checksum of each tool, as the scripts that install them read it.
+  lint_unit_pins:
+HEAD
+  # The hooks that the gate before this one has run.
+  lint_unit_screened:
+TAIL

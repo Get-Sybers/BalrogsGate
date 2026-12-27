@@ -1,0 +1,35 @@
+---
+argument_specs:
+  main:
+    short_description: Lint one host of the inventory that lint_find has made.
+    options:
+      lint_unit_role:
+        type: str
+        required: true
+        description: The role of the language.
+      lint_unit_folder:
+        type: str
+        description: The folder that is linted, relative to the checkout.
+      lint_unit_files:
+        type: list
+        elements: str
+        description: The files that the language was found by.
+      lint_unit_repository:
+        type: list
+        elements: str
+        required: true
+        description: Every tracked file that is the repository's own.
+      lint_unit_hooks:
+        type: dict
+        description: The hooks' file, which names the versions of the linters.
+      lint_unit_source:
+        type: str
+        required: true
+        description: Absolute path to the checkout. Each host works on a copy of it.
+      lint_unit_work:
+        type: str
+        required: true
+        description: Absolute path to the folder that holds the copies and the reports.
+      lint_unit_runner:
+        type: str
+        description: The program that runs one check, given its log and its script.

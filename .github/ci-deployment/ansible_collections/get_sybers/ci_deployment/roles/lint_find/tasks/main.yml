@@ -1,0 +1,40 @@
+---
+- name: lint_find-main | require a checkout and a folder to work in
+  ansible.builtin.assert:
+    that:
+      - lint_find_source is match('^/')
+      - lint_find_work is match('^/')
+    fail_msg: The lint needs the absolute paths of the checkout and of a folder to work in.
+
+# Use NUL-separated paths so a Git filename cannot forge another entry.
+- name: lint_find-main | read the tracked files from git # noqa command-instead-of-module
+  ansible.builtin.command:
+    argv: [git, ls-files, -z]
+    chdir: "{{ lint_find_source }}"
+    strip_empty_ends: false
+  register: lint_find_listed
+  check_mode: false
+  changed_when: false
+
+- name: lint_find-main | leave out what is not the repository's own
+  ansible.builtin.set_fact:
+    lint_find_files: >-
+      {{ lint_find_listed.stdout | ansible.builtin.split(lint_find_separator) | reject('equalto', '')
+         | reject('search', lint_find_elsewhere) | list }}
+    lint_find_present: []
+
+- name: lint_find-main | read the hooks' file, which names the versions of the linters
+  ansible.builtin.set_fact:
+    lint_find_hooks: "{{ lookup('ansible.builtin.file', lint_find_source ~ '/' ~ item) | ansible.builtin.from_yaml }}"
+  loop: "{{ (['.github/.pre-commit-config.yaml', '.pre-commit-config.yaml'] | select('in', lint_find_files) | list)[:1] }}"
+
+- name: lint_find-main | look for each language by its own files
+  ansible.builtin.include_tasks: language.yml
+  loop: "{{ lint_find_languages }}"
+  loop_control:
+    loop_var: lint_find_language
+    label: "{{ lint_find_language.role }}"
+
+- name: lint_find-main | say what was found
+  ansible.builtin.debug:
+    msg: "Here is {{ lint_find_present | join(', ') }}."

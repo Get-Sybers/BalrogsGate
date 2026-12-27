@@ -1,0 +1,32 @@
+---
+# Written by .github/scripts/gates.rb from the tiers; do not edit.
+# The version and checksum of each tool, as the scripts that install them read it.
+lint_unit_pins:
+  PREK_VERSION: "0.6.1"
+  GITLEAKS_VERSION: "8.30.1"
+  GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+  SCC_VERSION: "4.1.0"
+  SCC_SHA256: "c7328436d3027f4357d3d7853f7dc3ac2bbcb4ca08f1adad91a27c593884079b"
+  LYCHEE_VERSION: "0.24.2"
+  LYCHEE_SHA256: "1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a"
+  TYPOS_VERSION: "1.53.0"
+  TYPOS_SHA256: "e9f7ad767336661a22b4977e929bdb8fef3d3d1ddb630e0cace651058e762681"
+  HADOLINT_VERSION: "2.17.0"
+  HADOLINT_SHA256: "f6b18723466c74b16396a3d9a7018a7822592978a7246ddb6f4e2de1357706b3"
+  TRIVY_VERSION: "0.77.0"
+  TRIVY_SHA256: "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"
+# The hooks that the gate before this one has run.
+lint_unit_screened:
+  - actionlint
+  - check-added-large-files
+  - check-case-conflict
+  - check-dependabot
+  - check-github-workflows
+  - check-illegal-windows-names
+  - check-merge-conflict
+  - check-symlinks
+  - destroyed-symlinks
+  - detect-private-key
+  - forbid-submodules
+  - pinact
+  - zizmor

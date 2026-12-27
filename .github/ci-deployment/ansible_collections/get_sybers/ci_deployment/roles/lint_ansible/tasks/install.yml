@@ -1,0 +1,7 @@
+---
+# The toolchain is each collection's own, so its role installs it. Here is only what all of them share.
+- name: lint_ansible-install | require the version of ansible-lint
+  ansible.builtin.assert:
+    that: lint_ansible_pin is match('^v?[0-9]+\.[0-9]+\.[0-9]+\Z')
+    fail_msg: "Ansible is here, and the hooks' file has to pin {{ lint_ansible_linter }} to a semantic version. It has '{{ lint_ansible_pin }}'."
+    quiet: true

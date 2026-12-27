@@ -1,0 +1,183 @@
+---
+# The lint gate: all linting of a repository, in one job that Ansible drives. The
+# play get_sybers.ci_deployment.lint finds the languages by the files they are
+# managed with, such as go.mod or galaxy.yml, installs what lints them, and lints
+# everything side by side. No caller names a language.
+#
+# A language is a role of that collection, lint_<language>, and a row in the table
+# of lint_find. What every repository has is one of them, lint_common: the hooks,
+# Markdown, links, spelling and the comment budget. All checks report, whichever
+# failed, and a language that is only half there is told which files it lacks.
+#
+# The play comes from the commit of BalrogsGate that this workflow is of, so a
+# caller has nothing to install and no second pin to raise.
+name: Reusable | Gate | Lint
+
+on:
+  workflow_call:
+    inputs:
+      skip-hooks:
+        description: Comma-separated prek hook ids to skip
+        type: string
+        default: no-commit-to-branch
+      markdown:
+        description: Lint Markdown with the markdownlint-cli2 hook pinned in .pre-commit-config.yaml
+        type: boolean
+        default: true
+      links:
+        description: Check repository-internal links and anchors offline with lychee
+        type: boolean
+        default: true
+      spelling:
+        description: Spell-check documentation with typos (reads _typos.toml, .typos.toml or typos.toml)
+        type: boolean
+        default: true
+      comment-budget:
+        description: Most comment lines a file may hold, as a percentage of its comment and code lines; 0 turns the check off
+        type: number
+        default: 40
+      comment-budget-total:
+        description: Most comment lines the repository may hold, as a percentage of its comment and code lines
+        type: number
+        default: 25
+      comment-budget-min-lines:
+        description: Comment and code lines a file needs before its own share is judged (it always counts towards the total)
+        type: number
+        default: 50
+      version-arg:
+        description: >-
+          Build argument that holds an image's version in its Dockerfile, as in `ARG NAME=v1.2.3`. Set, a pull
+          request that changes such a Dockerfile has to raise it.
+        type: string
+        default: ""
+      go-vet-flags:
+        description: Extra flags for go vet, separated by spaces
+        type: string
+        default: ""
+      go-tags:
+        description: Build-tag sets, separated by spaces; every module is also linted with each. A comma joins the tags of one set.
+        type: string
+        default: ""
+      go-get-accessors:
+        description: Accept exported Get names, for a module that mirrors a foreign API
+        type: boolean
+        default: false
+      ansible-core:
+        description: ansible-core version for a collection whose requirements file pins none
+        type: string
+        default: "2.21.5"
+      ansible-python:
+        description: Python version for a collection's toolchain
+        type: string
+        default: "3.13"
+
+permissions:
+  contents: none
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      CI_SOURCE: ${{ github.workspace }}/source
+      CI_WORK: ${{ github.workspace }}/lint
+    steps:
+      - name: Checkout the change and its base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: source
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Checkout the play of this very workflow
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: controller
+          persist-credentials: false
+          sparse-checkout: .github/ci-deployment
+      - name: Set up the Pythons that the play and tox look for
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          # The last one is the runner's python3.
+          python-version: |
+            3.12
+            3.14
+            ${{ inputs.ansible-python }}
+      - name: Take up what an earlier run installed
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/prek
+            ~/.cache/pip
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: gate-lint-${{ runner.os }}-${{ hashFiles('source/.github/.pre-commit-config.yaml', 'source/.pre-commit-config.yaml', 'source/**/go.sum', 'source/**/*requirements*.txt') }}
+          restore-keys: |
+            gate-lint-${{ runner.os }}-
+      - name: Keep Ansible Galaxy out of reach
+        # What a list forgets fails here by its name, instead of coming from Galaxy unseen.
+        run: echo '127.0.0.1 galaxy.ansible.com' | sudo tee -a /etc/hosts
+      - name: Install Ansible
+        run: |
+          python3.12 -m venv "$CI_WORK/ansible"
+          "$CI_WORK/ansible/bin/pip" install --quiet \
+            -r controller/.github/ci-deployment/ansible_collections/get_sybers/ci_deployment/requirements.txt
+      - name: Lint with Ansible
+        id: lint
+        working-directory: lint
+        env:
+          # Fixed runtime: no ansible.cfg of the change, no fact cache, retry files or syslog; log only changes and errors.
+          ANSIBLE_HOME: ${{ github.workspace }}/lint/ansible/home
+          ANSIBLE_COLLECTIONS_PATH: ${{ github.workspace }}/controller/.github/ci-deployment
+          ANSIBLE_COLLECTIONS_SCAN_SYS_PATH: "false"
+          ANSIBLE_GATHERING: explicit
+          ANSIBLE_CACHE_PLUGIN: memory
+          ANSIBLE_CALLBACK_RESULT_FORMAT: yaml
+          ANSIBLE_RETRY_FILES_ENABLED: "false"
+          ANSIBLE_NO_TARGET_SYSLOG: "true"
+          ANSIBLE_DISPLAY_OK_HOSTS: "false"
+          ANSIBLE_DISPLAY_SKIPPED_HOSTS: "false"
+          # Reads who built golangci-lint, and may read contents and nothing more. No linter is given it.
+          CI_GITHUB_TOKEN: ${{ github.token }}
+          LINT_SKIP_HOOKS: ${{ inputs.skip-hooks }}
+          LINT_MARKDOWN: ${{ inputs.markdown }}
+          LINT_LINKS: ${{ inputs.links }}
+          LINT_SPELLING: ${{ inputs.spelling }}
+          LINT_COMMENT_BUDGET: ${{ inputs.comment-budget }}
+          LINT_COMMENT_BUDGET_TOTAL: ${{ inputs.comment-budget-total }}
+          LINT_COMMENT_BUDGET_MIN_LINES: ${{ inputs.comment-budget-min-lines }}
+          LINT_VERSION_ARG: ${{ inputs.version-arg }}
+          LINT_GO_VET_FLAGS: ${{ inputs.go-vet-flags }}
+          LINT_GO_TAGS: ${{ inputs.go-tags }}
+          LINT_GO_GET_ACCESSORS: ${{ inputs.go-get-accessors }}
+          LINT_ANSIBLE_CORE: ${{ inputs.ansible-core }}
+          LINT_ANSIBLE_PYTHON: ${{ inputs.ansible-python }}
+        run: ansible/bin/ansible-playbook -i localhost, get_sybers.ci_deployment.lint
+      - name: What each check said
+        # Those that failed come last and open, where the log ends.
+        if: ${{ !cancelled() }}
+        run: |
+          shopt -s nullglob
+          title() { local file="${1##*/}"; printf '%s' "${file%.*}" | sed 's/^lint_//; s/__/\//g'; }
+          for log in "$CI_WORK"/reports/*.passed; do
+            echo "::group::passed: $(title "$log")"
+            cat "$log"
+            echo "::endgroup::"
+          done
+          {
+            echo "| Check | Result |"
+            echo "| --- | --- |"
+            for log in "$CI_WORK"/reports/*.failed "$CI_WORK"/reports/*.passed; do echo "| $(title "$log") | ${log##*.} |"; done
+          } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          for log in "$CI_WORK"/reports/*.failed; do
+            printf '\n==== failed: %s\n' "$(title "$log")"
+            cat "$log"
+          done

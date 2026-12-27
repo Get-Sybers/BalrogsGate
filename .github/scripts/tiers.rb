@@ -1,4 +1,6 @@
-# Reads the steps of a reusable workflow as they are written, for the scripts here that put them together in one job.
+# Reads the steps of a reusable workflow as they are written, for the scripts here that put them together elsewhere.
+require "fileutils"
+
 module Tiers
   ROOT = File.expand_path("../..", __dir__)
 
@@ -26,7 +28,12 @@ module Tiers
   end
 
   # `--print` shows the file, and without it the file is written.
-  def write(name, text)
-    if ARGV == ["--print"] then print text else File.write(path(name), text) end
+  def put(file, text)
+    return print(text) if ARGV == ["--print"]
+    full = File.join(ROOT, file)
+    FileUtils.mkdir_p(File.dirname(full))
+    File.write(full, text)
   end
+
+  def write(name, text) = put(".github/workflows/reusable-#{name}.yml", text)
 end

@@ -1,0 +1,9 @@
+---
+galaxy_info:
+  role_name: lint_go
+  namespace: get_sybers
+  author: Get-Sybers
+  description: Lint one Go module.
+  license: UNLICENSED
+  min_ansible_version: "2.19.0"
+dependencies: []

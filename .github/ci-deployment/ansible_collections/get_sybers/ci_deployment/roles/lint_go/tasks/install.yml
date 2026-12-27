@@ -1,0 +1,20 @@
+---
+- name: lint_go-install | require the version of golangci-lint
+  ansible.builtin.assert:
+    that: lint_go_pin is match('^v2\.[0-9]+\.[0-9]+\Z')
+    fail_msg: "Go is here, and the hooks' file has to pin {{ lint_go_linter }} to a v2.x.y rev. It has '{{ lint_go_pin }}'."
+    quiet: true
+
+- name: lint_go-install | install golangci-lint from its release
+  ansible.builtin.include_role:
+    name: get_sybers.ci_deployment.lint_unit
+    tasks_from: check.yml
+  vars:
+    lint_unit_check:
+      name: golangci-lint
+      script: install-golangci-lint
+      needed: true
+      at: ../temp
+      env:
+        REV: "{{ lint_go_pin }}"
+        GH_TOKEN: "{{ lint_go_token }}"

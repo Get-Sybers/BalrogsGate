@@ -1,0 +1,3 @@
+---
+lint_find_source: "{{ lookup('ansible.builtin.env', 'CI_SOURCE') }}"
+lint_find_work: "{{ lookup('ansible.builtin.env', 'CI_WORK') }}"

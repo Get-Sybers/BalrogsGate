@@ -3,7 +3,7 @@
 # The first gate: what refuses a change by itself. The policy of the repository, secrets in the whole history,
 # and the hooks for workflows, private keys, merge conflicts, large files, symlinks and file names. The checks
 # are those of reusable-lint.yml, in one job, because most of so short a job is its setup. All of them report.
-name: Reusable | Screen
+name: Reusable | Gate | Screen
 
 on:
   workflow_call:

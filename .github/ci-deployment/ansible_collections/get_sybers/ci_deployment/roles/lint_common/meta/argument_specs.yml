@@ -1,0 +1,26 @@
+---
+argument_specs:
+  main:
+    short_description: Run the hooks and lint links, spelling and the share of comments.
+    options:
+      lint_common_skip_hooks:
+        type: str
+        description: Comma-separated ids of hooks to leave out, defaulting to LINT_SKIP_HOOKS.
+      lint_common_markdown:
+        type: bool
+        description: Run the hook markdownlint-cli2, defaulting to LINT_MARKDOWN.
+      lint_common_links:
+        type: bool
+        description: Check links and anchors inside the repository, defaulting to LINT_LINKS.
+      lint_common_spelling:
+        type: bool
+        description: Check the spelling of the documentation, defaulting to LINT_SPELLING.
+      lint_common_comment_budget:
+        type: str
+        description: Most comment lines a file may hold, in per cent, defaulting to LINT_COMMENT_BUDGET. 0 turns the check off.
+      lint_common_comment_budget_total:
+        type: str
+        description: Most comment lines the repository may hold, in per cent, defaulting to LINT_COMMENT_BUDGET_TOTAL.
+      lint_common_comment_budget_min_lines:
+        type: str
+        description: Lines a file needs before its own share is judged, defaulting to LINT_COMMENT_BUDGET_MIN_LINES.

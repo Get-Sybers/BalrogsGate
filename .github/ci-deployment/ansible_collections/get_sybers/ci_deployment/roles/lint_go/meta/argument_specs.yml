@@ -1,0 +1,19 @@
+---
+argument_specs:
+  main:
+    short_description: Lint one Go module with its own toolchain.
+    options:
+      lint_go_vet_flags:
+        type: str
+        description: Extra flags for go vet, defaulting to LINT_GO_VET_FLAGS.
+      lint_go_tags:
+        type: str
+        description: Build-tag sets that golangci-lint also runs with, defaulting to LINT_GO_TAGS.
+      lint_go_get_accessors:
+        type: bool
+        description: Accept exported Get names, defaulting to LINT_GO_GET_ACCESSORS.
+      lint_go_token:
+        type: str
+        description: >-
+          A token for GitHub's API, defaulting to CI_GITHUB_TOKEN. It reads who built the release of
+          golangci-lint and is given to that step alone.

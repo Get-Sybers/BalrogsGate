@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Add `get_sybers.ci_deployment.lint` and its roles: `lint_find` finds the languages of a repository by
+  their own files, `lint_unit` runs one role to a language, and `lint_common`, `lint_go`, `lint_ansible`
+  and `lint_container` hold the checks.
 - Add `get_sybers.ci_deployment.tool_pins` and the role of that name: hold the versions and
   checksums that a repository pins against the latest releases on GitHub and PyPI, fail when
   one is behind, and write them when `tool_pins_raise` is true.

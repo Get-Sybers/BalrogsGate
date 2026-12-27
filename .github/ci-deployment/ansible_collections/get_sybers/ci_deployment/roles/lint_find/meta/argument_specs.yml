@@ -1,0 +1,11 @@
+---
+argument_specs:
+  main:
+    short_description: Find the languages of a repository and add each, and each of its folders, to the inventory.
+    options:
+      lint_find_source:
+        type: str
+        description: Absolute path to the checkout, defaulting to CI_SOURCE.
+      lint_find_work:
+        type: str
+        description: Absolute path to a folder to work in, defaulting to CI_WORK.

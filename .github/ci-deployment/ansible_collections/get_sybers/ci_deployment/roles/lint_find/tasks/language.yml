@@ -1,0 +1,62 @@
+---
+# In: lint_find_language. Out: a host in lint_languages for it, and one in lint_units for each of its folders.
+- name: "lint_find-language | start without a file: {{ lint_find_language.role }}"
+  ansible.builtin.set_fact:
+    lint_find_hits: []
+
+- name: "lint_find-language | take the files of the first name that is here: {{ lint_find_language.role }}"
+  ansible.builtin.set_fact:
+    lint_find_hits: "{{ lint_find_hits or (lint_find_files | select('search', '(^|/)(' ~ item ~ ')$') | list) }}"
+  loop: "{{ lint_find_language.files }}"
+
+- name: "lint_find-language | read the folders from them: {{ lint_find_language.role }}"
+  ansible.builtin.set_fact:
+    lint_find_folders: >-
+      {{ ['.'] if lint_find_language.whole | default(false) and lint_find_hits else
+         lint_find_hits | map('dirname') | map('ansible.builtin.regex_replace', '^$', '.') | unique | sort }}
+
+- name: "lint_find-language | require plain names of the folders: {{ lint_find_language.role }}"
+  ansible.builtin.assert:
+    that: lint_find_folders | reject('match', '^[A-Za-z0-9._/-]+\Z') | length == 0
+    fail_msg: >-
+      A folder that {{ lint_find_language.role }} lints may use letters, digits, '.', '_', '-' and '/' alone:
+      {{ lint_find_folders | reject('match', '^[A-Za-z0-9._/-]+\Z') | map('ansible.builtin.to_json') | join(', ') }}.
+    quiet: true
+
+- name: "lint_find-language | add the language to the inventory: {{ lint_find_language.role }}"
+  ansible.builtin.add_host:
+    name: "{{ lint_find_language.role }}"
+    groups: lint_languages
+    ansible_connection: local
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    lint_unit_role: "{{ lint_find_language.role }}"
+    lint_unit_folder: "."
+    lint_unit_files: "{{ lint_find_hits }}"
+    lint_unit_repository: "{{ lint_find_files }}"
+    lint_unit_hooks: "{{ lint_find_hooks | default({'repos': []}, true) }}"
+    lint_unit_source: "{{ lint_find_source }}"
+    lint_unit_work: "{{ lint_find_work }}"
+  # Registration affects only the inventory of this Ansible process.
+  changed_when: false
+  when: lint_find_folders | length > 0
+
+- name: "lint_find-language | add each folder to the inventory: {{ lint_find_language.role }}"
+  ansible.builtin.add_host:
+    name: "{{ lint_find_language.role }}/{{ item }}"
+    groups: lint_units
+    ansible_connection: local
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    lint_unit_role: "{{ lint_find_language.role }}"
+    lint_unit_folder: "{{ item }}"
+    lint_unit_files: "{{ lint_find_hits }}"
+    lint_unit_repository: "{{ lint_find_files }}"
+    lint_unit_hooks: "{{ lint_find_hooks | default({'repos': []}, true) }}"
+    lint_unit_source: "{{ lint_find_source }}"
+    lint_unit_work: "{{ lint_find_work }}"
+  loop: "{{ lint_find_folders }}"
+  changed_when: false
+
+- name: "lint_find-language | note the language: {{ lint_find_language.role }}"
+  ansible.builtin.set_fact:
+    lint_find_present: "{{ lint_find_present + [lint_find_language.role] }}"
+  when: lint_find_folders | length > 0

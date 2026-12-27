@@ -3,14 +3,14 @@
 # changes, docs -> lint -> every gate that can be run on something here -> verdict
 # -> all_green. Documentation runs only the docs tier; any workflow change runs
 # everything. `lint-tier` runs the lint tier on this repository and `checks` both
-# tiers in one job, `screen`, `lint-common`, `lint-go`, `lint-ansible` and
-# `lint-container` are the gates of templates/ci.yml in their order, `test` runs the tests
-# through the conform gate, `ansible` the Ansible gate on the stand-in collection
-# under tests/collections/, `go`, `version` and `release-go` the Go gate and the
-# two release workflows on the stand-in module under tests/gomodule/, `image` and
-# `image-version` the container gate and the version rule on the stand-in images
-# under tests/images/, `shell` the shell gate with this repository's lint, and
-# `links` the link check without its report, so a change to any of them is run here.
+# tiers in one job, `gate-screen` and `gate-lint` are the gates of templates/ci.yml
+# in their order, `test` runs the tests through the conform gate, `ansible` the
+# Ansible gate on the stand-in collection under tests/collections/, `go`,
+# `version` and `release-go` the Go gate and the two release workflows on the
+# stand-in module under tests/gomodule/, `image` and `image-version` the
+# container gate and the version rule on the stand-in images under tests/images/,
+# `shell` the shell gate with this repository's lint, and `links` the link check
+# without its report, so a change to any of them is run here.
 #
 # It runs on every pull request and on every push to main, so that the commit a
 # release is cut from is a commit a run has judged.
@@ -133,59 +133,31 @@ jobs:
     with:
       structure: false
 
-  # The gates of templates/ci.yml, each the gate for the next. The ones of the
-  # languages find the stand-ins and the collection of the controller themselves.
-  screen:
+  # The gates of templates/ci.yml, each the gate for the next. The lint gate finds the
+  # stand-ins under tests/ and the collection of its own controller by itself.
+  gate-screen:
     needs:
       - changes
       - lint
       - docs
     if: needs.changes.outputs.run != 'false'
-    uses: ./.github/workflows/reusable-screen.yml
+    uses: ./.github/workflows/reusable-gate-screen.yml
     permissions:
       contents: read
     with:
       structure: false
 
-  lint-common:
+  gate-lint:
     needs:
       - changes
-      - screen
+      - gate-screen
     if: needs.changes.outputs.run != 'false'
-    uses: ./.github/workflows/reusable-lint-common.yml
-    permissions:
-      contents: read
-
-  lint-go:
-    needs:
-      - changes
-      - lint-common
-    if: needs.changes.outputs.run != 'false'
-    uses: ./.github/workflows/reusable-lint-go.yml
-    permissions:
-      contents: read
-    with:
-      tags: slow
-
-  lint-ansible:
-    needs:
-      - changes
-      - lint-common
-    if: needs.changes.outputs.run != 'false'
-    uses: ./.github/workflows/reusable-lint-ansible.yml
-    permissions:
-      contents: read
-
-  lint-container:
-    needs:
-      - changes
-      - lint-common
-    if: needs.changes.outputs.run != 'false'
-    uses: ./.github/workflows/reusable-lint-container.yml
+    uses: ./.github/workflows/reusable-gate-lint.yml
     permissions:
       contents: read
     with:
       version-arg: IMAGE_VERSION
+      go-tags: slow
 
   # The tests, run through the conform gate with every input it takes.
   test:
@@ -345,11 +317,8 @@ jobs:
       - lint
       - lint-tier
       - checks
-      - screen
-      - lint-common
-      - lint-go
-      - lint-ansible
-      - lint-container
+      - gate-screen
+      - gate-lint
       - test
       - ansible
       - go
@@ -365,7 +334,7 @@ jobs:
     with:
       results: ${{ toJSON(needs) }}
       # Only a plan that said `false` lets the planned jobs off.
-      not-needed: ${{ needs.changes.outputs.run == 'false' && 'lint lint-tier checks screen lint-common lint-go lint-ansible lint-container test ansible go version release-go image image-version shell links' || '' }}
+      not-needed: ${{ needs.changes.outputs.run == 'false' && 'lint lint-tier checks gate-screen gate-lint test ansible go version release-go image image-version shell links' || '' }}
 
   all_green:
     name: all_green

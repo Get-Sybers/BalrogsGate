@@ -1,0 +1,59 @@
+---
+lint_ansible_linter: https://github.com/ansible/ansible-lint
+lint_ansible_pin: "{{ lint_unit_hooks.repos | selectattr('repo', 'equalto', lint_ansible_linter) | map(attribute='rev') | first | default('') }}"
+lint_ansible_at: "{{ '' if lint_unit_folder == '.' else lint_unit_folder ~ '/' }}"
+# The nearest file that pins the toolchain, and whether it pins ansible-core: two pins that differ cannot be installed.
+lint_ansible_toolchain: >-
+  {{ [lint_ansible_at ~ 'test-requirements.txt', lint_ansible_at ~ 'requirements.txt', 'test-requirements.txt', 'requirements.txt']
+     | select('in', lint_unit_repository) | first | default('') }}
+lint_ansible_own_core: >-
+  {{ lint_ansible_toolchain != '' and
+     lookup('ansible.builtin.file', lint_unit_source ~ '/' ~ lint_ansible_toolchain) is search('(?im)^ansible-core\s*==') }}
+
+lint_ansible_needs:
+  - file: "{{ lint_ansible_at }}galaxy.yml"
+    here: "{{ lint_ansible_at ~ 'galaxy.yml' in lint_unit_repository }}"
+    hint: What is linted here is a collection.
+  - file: "{{ lint_ansible_at }}ansible.cfg"
+    here: "{{ ['ansible.cfg', lint_ansible_at ~ 'ansible.cfg'] | intersect(lint_unit_repository) | length > 0 }}"
+    hint: It may also stand at the root.
+  - file: "{{ lint_ansible_at }}requirements.yml"
+    here: "{{ lint_ansible_at ~ 'requirements.yml' in lint_unit_repository }}"
+    hint: It lists the collections that this one needs.
+  - file: "{{ lint_ansible_at }}test-requirements.txt"
+    here: "{{ lint_ansible_toolchain != '' }}"
+    hint: It pins the toolchain, and may also be called requirements.txt or stand at the root.
+
+# A home of its own, where Ansible keeps its collections, and the tools of its own toolchain first.
+lint_ansible_env:
+  HOME: "{{ lint_unit_place }}/home"
+  PIP_CACHE_DIR: "{{ lookup('ansible.builtin.env', 'HOME') }}/.cache/pip"
+  PATH: "{{ lint_unit_place }}/venv/bin:{{ lookup('ansible.builtin.env', 'PATH') }}"
+  CORE: "{{ '' if lint_ansible_own_core else lint_ansible_core }}"
+  REQUIREMENTS: "{{ lint_ansible_toolchain }}"
+  COLLECTION: "{{ lint_unit_folder }}"
+
+# A part of the standard layout is linted where its file is.
+lint_ansible_checks:
+  - {name: toolchain, script: install-toolchain, needed: true, env: "{{ lint_ansible_env }}", when: true}
+  - {name: collections, script: install-collections, needed: true, env: "{{ lint_ansible_env }}", when: true}
+  - {name: ansible-lint, script: ansible-lint, env: "{{ lint_ansible_env }}", when: true}
+  - name: pins
+    script: pins
+    at: "{{ lint_unit_folder }}"
+    env: "{{ lint_ansible_env }}"
+    when: "{{ lint_ansible_at ~ 'scripts/check_pins.py' in lint_unit_repository }}"
+  - name: changelog
+    script: changelog
+    at: "{{ lint_unit_folder }}"
+    env: "{{ lint_ansible_env }}"
+    when: "{{ lint_ansible_at ~ 'changelogs/config.yaml' in lint_unit_repository }}"
+  - {name: build, script: build, at: "{{ lint_unit_folder }}", env: "{{ lint_ansible_env }}", when: true}
+  - name: sanity environments
+    script: sanity-environments
+    needed: true
+    at: "{{ lint_unit_folder }}"
+    env: "{{ lint_ansible_env }}"
+    when: "{{ lint_ansible_sanity }}"
+  - {name: sanity collections, script: sanity-collections, needed: true, env: "{{ lint_ansible_env }}", when: "{{ lint_ansible_sanity }}"}
+lint_ansible_sanity: "{{ lint_ansible_at ~ 'tox-ansible.ini' in lint_unit_repository }}"

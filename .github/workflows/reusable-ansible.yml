@@ -12,18 +12,11 @@
 # pins, changelog and tox stand for parts of the standard layout. A caller
 # whose collection has no such part switches it off by name, so that what is
 # not checked is written in the caller.
-#
-# With `stage: lint` the jobs `collection` and `sanity` run and nothing after
-# them, as reusable-lint-ansible.yml calls this.
 name: Reusable | Ansible
 
 on:
   workflow_call:
     inputs:
-      stage:
-        description: "`lint` runs the linting and the sanity tests alone; `all`, the default, runs the whole gate"
-        type: string
-        default: all
       collection:
         description: Directory of the collection
         type: string
@@ -176,12 +169,12 @@ jobs:
         run: tox --ansible --conf tox-ansible.ini --gh-matrix --matrix-scope sanity
       - name: Generate supported unit environments
         id: unit-matrix
-        if: inputs.tox && inputs.stage != 'lint'
+        if: inputs.tox
         working-directory: ${{ inputs.collection }}
         run: tox --ansible --conf tox-ansible.ini --gh-matrix --matrix-scope unit
       - name: Generate supported integration environments
         id: integration-matrix
-        if: inputs.integration && inputs.stage != 'lint'
+        if: inputs.integration
         working-directory: ${{ inputs.collection }}
         run: tox --ansible --conf tox-ansible.ini --gh-matrix --matrix-scope integration
       - name: Name each environment and its Python for the matrices
@@ -191,8 +184,7 @@ jobs:
           SANITY: ${{ steps.sanity-matrix.outputs.envlist }}
           UNIT: ${{ steps.unit-matrix.outputs.envlist }}
           INTEGRATION: ${{ steps.integration-matrix.outputs.envlist }}
-          WANT_UNIT: ${{ inputs.stage != 'lint' }}
-          WANT_INTEGRATION: ${{ inputs.integration && inputs.stage != 'lint' }}
+          WANT_INTEGRATION: ${{ inputs.integration }}
         run: |
           # Scalars only, so a job that runs is named after its environment. A
           # scope the caller asked for that holds no environment fails here: a
@@ -206,8 +198,7 @@ jobs:
             return 1
           }
           sanity="$(shape sanity "$SANITY" "")"
-          unit='[]'
-          if [[ "$WANT_UNIT" == true ]]; then unit="$(shape unit "$UNIT" "")"; fi
+          unit="$(shape unit "$UNIT" "")"
           integration='[]'
           if [[ "$WANT_INTEGRATION" == true ]]; then
             integration="$(shape integration "$INTEGRATION" " integration is on: add tests under tests/integration, or call with integration: false.")"
@@ -296,7 +287,7 @@ jobs:
     needs:
       - collection
       - sanity
-    if: inputs.tox && inputs.stage != 'lint'
+    if: inputs.tox
     strategy:
       fail-fast: false
       matrix:
@@ -368,7 +359,7 @@ jobs:
     needs:
       - collection
       - unit
-    if: ${{ !failure() && !cancelled() && inputs.molecule && inputs.stage != 'lint' }}
+    if: ${{ !failure() && !cancelled() && inputs.molecule }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -413,7 +404,7 @@ jobs:
     needs:
       - collection
       - unit
-    if: inputs.integration && inputs.stage != 'lint'
+    if: inputs.integration
     strategy:
       fail-fast: false
       matrix:

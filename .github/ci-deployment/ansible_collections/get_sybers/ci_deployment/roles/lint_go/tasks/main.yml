@@ -1,0 +1,29 @@
+---
+- name: lint_go-main | require the files that Go is managed with
+  ansible.builtin.include_role:
+    name: get_sybers.ci_deployment.lint_unit
+    tasks_from: needs.yml
+  vars:
+    lint_unit_needs: "{{ lint_go_needs }}"
+
+- name: lint_go-main | find the toolchain that go.mod asks for
+  ansible.builtin.command:
+    argv: [go, env, GOROOT]
+    chdir: "{{ lint_unit_checkout }}/{{ lint_unit_folder }}"
+  environment:
+    GOTOOLCHAIN: auto
+    GOWORK: "off"
+  register: lint_go_root
+  retries: 3
+  delay: 15
+  until: lint_go_root.rc == 0
+  changed_when: false
+
+- name: lint_go-main | run every check over the module
+  ansible.builtin.include_role:
+    name: get_sybers.ci_deployment.lint_unit
+    tasks_from: check.yml
+  loop: "{{ lint_go_checks }}"
+  loop_control:
+    loop_var: lint_unit_check
+    label: "{{ lint_unit_check.name }}"

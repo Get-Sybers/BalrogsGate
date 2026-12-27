@@ -1,0 +1,20 @@
+---
+# In: lint_unit_needs, the files that a language is managed with, each with a `hint` and whether it is `here`.
+- name: lint_unit-needs | refuse a language that is only half there
+  when: lint_unit_missing | length > 0
+  vars:
+    lint_unit_missing: "{{ lint_unit_needs | rejectattr('here') | list }}"
+    lint_unit_title: "{{ lint_unit_role | ansible.builtin.regex_replace('^lint_', '') | capitalize }}"
+  block:
+    - name: lint_unit-needs | name every file that is missing
+      ansible.builtin.copy:
+        dest: "{{ lint_unit_reports }}/{{ inventory_hostname | ansible.builtin.regex_replace('/', '__') }} its own files.failed"
+        mode: "0644"
+        content: |
+          {% for item in lint_unit_missing %}
+          ::error title={{ lint_unit_title }}::{{ lint_unit_title }} is here, and {{ item.file }} is missing. {{ item.hint }}
+          {% endfor %}
+
+    - name: lint_unit-needs | stop before anything is linted
+      ansible.builtin.fail:
+        msg: "Missing: {{ lint_unit_missing | map(attribute='file') | join(', ') }}."

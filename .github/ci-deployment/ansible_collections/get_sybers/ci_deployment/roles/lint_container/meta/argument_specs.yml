@@ -1,0 +1,10 @@
+---
+argument_specs:
+  main:
+    short_description: Lint every Dockerfile, and hold a changed image to a new version.
+    options:
+      lint_container_version_arg:
+        type: str
+        description: >-
+          The build argument that holds an image's version, defaulting to LINT_VERSION_ARG. Without it no
+          version is asked for.

@@ -1,0 +1,9 @@
+---
+- name: lint_container-install | install each tool
+  ansible.builtin.include_role:
+    name: get_sybers.ci_deployment.lint_unit
+    tasks_from: check.yml
+  loop: "{{ lint_container_tools | selectattr('when') }}"
+  loop_control:
+    loop_var: lint_unit_check
+    label: "{{ lint_unit_check.name }}"

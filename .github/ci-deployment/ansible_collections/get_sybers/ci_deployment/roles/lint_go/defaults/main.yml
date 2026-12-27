@@ -1,0 +1,5 @@
+---
+lint_go_vet_flags: "{{ lookup('ansible.builtin.env', 'LINT_GO_VET_FLAGS') }}"
+lint_go_tags: "{{ lookup('ansible.builtin.env', 'LINT_GO_TAGS') }}"
+lint_go_get_accessors: "{{ lookup('ansible.builtin.env', 'LINT_GO_GET_ACCESSORS') | default('false', true) | bool }}"
+lint_go_token: "{{ lookup('ansible.builtin.env', 'CI_GITHUB_TOKEN') }}"

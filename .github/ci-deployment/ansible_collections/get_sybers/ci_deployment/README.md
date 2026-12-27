@@ -9,6 +9,9 @@ the default branch does not require `all_green`, or when a file under
 `.github/rulesets/` is not the ruleset of its name on GitHub. It changes nothing.
 `get_sybers.ci_deployment.tool_pins` holds the tools a repository pins against
 their latest releases, and raises them when it is told to.
+`get_sybers.ci_deployment.lint` finds the languages of a repository by the files they
+are managed with and lints each with the role of its name, `lint_<language>`, side by
+side. `reusable-gate-lint.yml` runs it, from its own commit and without a manifest.
 
 Install from GitHub through a manifest pinned to an immutable BalrogsGate `vX.Y.Z` release tag
 (see `templates/ci-deployment/requirements.yml`):

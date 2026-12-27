@@ -1,0 +1,16 @@
+---
+lint_container_tools:
+  - {name: hadolint, script: install-hadolint, needed: true, when: true, at: ../temp}
+
+lint_container_checks:
+  - name: hadolint
+    script: hadolint
+    when: true
+    env:
+      DOCKERFILES: "{{ lint_unit_files | ansible.builtin.to_json }}"
+  - name: image version
+    script: image-version
+    when: "{{ lint_container_version_arg != '' }}"
+    env:
+      EVENT: "{{ lookup('ansible.builtin.env', 'GITHUB_EVENT_NAME') }}"
+      VERSION_ARG: "{{ lint_container_version_arg }}"

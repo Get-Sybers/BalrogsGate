@@ -1,0 +1,33 @@
+---
+lint_common_tools:
+  - {name: prek, script: install-prek, needed: true, when: true}
+  - {name: lychee, script: install-lychee, needed: true, when: "{{ lint_common_links }}", at: ../temp}
+  - {name: typos, script: install-typos, needed: true, when: "{{ lint_common_spelling }}", at: ../temp}
+  - {name: scc, script: install-scc, needed: true, when: "{{ lint_common_comment_budget | float > 0 }}", at: ../temp}
+
+# A hook runs in one place: the gate before this one has run its own, gitleaks reads staged files and here none is,
+# and a language that is here runs its linter over what is its own.
+lint_common_left_out: >-
+  {{ lint_unit_screened + ['gitleaks'] + lint_common_skip_hooks | ansible.builtin.split(',')
+     + ([] if lint_common_markdown else ['markdownlint-cli2'])
+     + (['ansible-lint'] if 'lint_ansible' in groups.lint_languages else [])
+     + (['golangci-lint', 'golangci-lint-full', 'golangci-lint-fmt', 'golangci-lint-config-verify'] if 'lint_go' in groups.lint_languages else []) }}
+
+lint_common_hooks: "{{ lint_unit_hooks.repos | map(attribute='hooks') | flatten | map(attribute='id') | list }}"
+
+lint_common_checks:
+  - name: hooks
+    script: hooks
+    when: true
+    env:
+      SKIP: "{{ lint_common_left_out | select('in', lint_common_hooks) | unique | join(',') }}"
+      PATH: "{{ lookup('ansible.builtin.env', 'HOME') }}/.local/bin:{{ lookup('ansible.builtin.env', 'PATH') }}"
+  - {name: links, script: links, when: "{{ lint_common_links }}"}
+  - {name: spelling, script: spelling, when: "{{ lint_common_spelling }}"}
+  - name: comments
+    script: comments
+    when: "{{ lint_common_comment_budget | float > 0 }}"
+    env:
+      FILE_BUDGET: "{{ lint_common_comment_budget }}"
+      TOTAL_BUDGET: "{{ lint_common_comment_budget_total }}"
+      MIN_LINES: "{{ lint_common_comment_budget_min_lines }}"

@@ -1,0 +1,2 @@
+---
+lint_container_version_arg: "{{ lookup('ansible.builtin.env', 'LINT_VERSION_ARG') }}"

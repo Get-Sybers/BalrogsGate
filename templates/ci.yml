@@ -3,17 +3,14 @@
 # next: a job starts only when every job it needs has passed, so nothing
 # expensive runs on a change that something cheap refuses.
 #
-#   screen ─> lint ─┬─> lint-go ────────┬─> all_green
-#                   ├─> lint-ansible ───┤
-#                   └─> lint-container ─┘
+#   screen ─> lint ─> all_green
 #
-# The order stands here and nowhere else. Every gate stands for itself: it finds
-# the files it is for, such as go.mod or galaxy.yml, and passes where there are
-# none. So this file is the same in every repository, a gate that is not wanted
-# is a job that is taken out, and one of the repository's own is a job that is
-# put in, with its name under `needs` of what has to wait for it.
+# The order stands here and nowhere else, and this file is the same in every
+# repository. The lint gate finds the languages by their own files, such as go.mod
+# or galaxy.yml, and lints what is there. A gate of the repository's own is a job
+# that is put in, with its name under `needs` of what has to wait for it.
 #
-# It holds the linting. The gates of the tests are to follow: until they do, a
+# It holds the linting. The gate of the tests is to follow: until it does, a
 # repository with tests keeps the ci-*.yml of its stack.
 # Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
 name: CI
@@ -42,35 +39,14 @@ concurrency:
 
 jobs:
   screen:
-    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-screen.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-gate-screen.yml@REPLACE_WITH_BALROGSGATE_VERSION
     permissions:
       contents: read
 
   lint:
     needs:
       - screen
-    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-lint-common.yml@REPLACE_WITH_BALROGSGATE_VERSION
-    permissions:
-      contents: read
-
-  lint-go:
-    needs:
-      - lint
-    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-lint-go.yml@REPLACE_WITH_BALROGSGATE_VERSION
-    permissions:
-      contents: read
-
-  lint-ansible:
-    needs:
-      - lint
-    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-lint-ansible.yml@REPLACE_WITH_BALROGSGATE_VERSION
-    permissions:
-      contents: read
-
-  lint-container:
-    needs:
-      - lint
-    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-lint-container.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-gate-lint.yml@REPLACE_WITH_BALROGSGATE_VERSION
     permissions:
       contents: read
 
@@ -81,9 +57,6 @@ jobs:
     needs:
       - screen
       - lint
-      - lint-go
-      - lint-ansible
-      - lint-container
     runs-on: ubuntu-24.04
     permissions:
       contents: none
