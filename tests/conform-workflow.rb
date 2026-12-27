@@ -42,11 +42,11 @@ fail!("requirements: #{calls}\n#{out}") unless ok && calls == ["python3 -m pip i
 ok, calls, out = run_step("Install the Python requirements", { "PYTHON" => "", "REQUIREMENTS" => "requirements.txt" }, { "python3" => "" })
 fail!("requirements without a Python must be refused by name: #{calls}\n#{out}") if ok || !calls.empty? || !out.include?("::error::python-requirements needs python")
 
-# Galaxy drops a connection now and then. A second or third attempt is made, a fourth is not.
+# GitHub drops a connection now and then. A second or third attempt is made, a fourth is not.
 install = ->(works_on) { run_step("Install the Ansible collections", { "REQUIREMENTS" => "a/requirements.yml" }, { "ansible-galaxy" => "[[ $(grep -c '^ansible-galaxy' \"$(dirname \"$0\")/calls\") -ge #{works_on} ]]", "sleep" => "" }) }
 { 1 => 1, 2 => 2, 3 => 3 }.each do |works_on, attempts|
   ok, calls, out = install.call(works_on)
-  fail!("collections: an install that works on attempt #{works_on}: #{calls}\n#{out}") unless ok && calls.grep(/^ansible-galaxy/) == ["ansible-galaxy collection install -r a/requirements.yml"] * attempts
+  fail!("collections: an install that works on attempt #{works_on}: #{calls}\n#{out}") unless ok && calls.grep(/^ansible-galaxy/) == ["ansible-galaxy collection install --offline -r a/requirements.yml"] * attempts
 end
 ok, calls, out = install.call(4)
 fail!("collections: three failures must fail the gate: #{calls}\n#{out}") if ok || calls.grep(/^ansible-galaxy/).size != 3 || !out.include?("::error::The collections could not be installed in three attempts.")

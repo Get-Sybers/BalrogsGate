@@ -120,6 +120,69 @@ jobs:
             missing=1
           fi
           exit "$missing"
+      - name: Ansible takes its collections and roles from GitHub
+        if: ${{ !cancelled() }}
+        # Never from Ansible Galaxy, so nothing switches this off. The lists come first. Then the commands:
+        # without the flag, ansible-galaxy asks Galaxy for whatever a list forgets.
+        run: |
+          status=0
+          bad() {
+            echo "::error file=$1,line=$2::$3"
+            status=1
+          }
+          while IFS= read -r -d '' list; do
+            # A requirements file, the list inside an execution environment, and the old form: roles alone.
+            rows="$(yq -r '
+              (select(tag == "!!seq"),
+               (select(tag == "!!map") | (., (.dependencies | select(tag == "!!map") | .galaxy | select(tag == "!!map")))
+                | (.collections, .roles) | select(tag == "!!seq"))) | .[]
+              | [line, (parent | key) // "roles",
+                 ((select(tag == "!!map") | .src // .name) // select(tag == "!!str") // "An entry without a name"),
+                 (select(tag == "!!map") | .type) // "", (select(tag == "!!map") | .version) // "no version"] | join("|")
+            ' "$list")" || bad "$list" 1 "yq cannot read this list."
+            while IFS='|' read -r line kind source type version; do
+              [[ -n "$line" ]] || continue
+              if [[ ! "$source" =~ ^(git\+)?https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(#/[A-Za-z0-9_./-]*)?$ ]] ||
+                [[ "$kind" == collections && "$type" != git ]]; then
+                entry='src: https://github.com/<owner>/<repository>'
+                [[ "$kind" == collections ]] && entry='name: https://github.com/<owner>/<repository>.git, type: git'
+                bad "$list" "$line" "$source does not come from GitHub. Name its repository: $entry, version: <tag of a release, or full commit>."
+              elif [[ ! "$version" =~ ^(v?[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?|[0-9a-f]{40}|[0-9a-f]{64}|REPLACE_WITH_[A-Z_]+)$ ]]; then
+                bad "$list" "$line" "$source is at $version. Pin it to the tag of a release (1.2.3 or v1.2.3) or to a full commit."
+              fi
+            done <<< "$rows"
+          done < <(git ls-files -z -- '*requirements*.y*ml' '*collections.y*ml' '*execution-environment*.y*ml')
+          mapfile -d '' -t callers < <(git grep -lIz 'ansible-galaxy' -- . ':(exclude,icase)*changelog*')
+          while IFS='|' read -r file line command flags; do
+            bad "$file" "$line" "'$command' may ask Ansible Galaxy: write $flags."
+          done < <([[ ${#callers[@]} -eq 0 ]] || awk '
+            function lacks(call, args) {
+              if (call !~ /collection|role/) return "ansible-galaxy collection install --offline, or role install --no-deps -r <list>"
+              if (call ~ /collection/ && call !~ /download/) return args ~ /--offline/ ? "" : "--offline"
+              return args ~ /--no-deps/ && args ~ /[ \t"\047](-r|--role-file|--requirements-file)[ \t="\047]/ ? "" : "--no-deps -r <list>"
+            }
+            function judge(text,   call, args, flags) {
+              while (match(text, /ansible-galaxy["\047]?,?[ \t]+(["\047]?(collection|role)["\047]?,?[ \t]+)?["\047]?(install|verify|download)/)) {
+                call = substr(text, RSTART, RLENGTH)
+                text = substr(text, RSTART + RLENGTH)
+                match(text, /[;|&\140)]|$/)
+                args = substr(text, 1, RSTART - 1)
+                # Outside Markdown a <placeholder> stands in a message, which nothing runs.
+                flags = FILENAME !~ /\.md$/ && args ~ /<[a-z-]+>/ ? "" : lacks(call, args)
+                gsub(/["\047,]/, "", call)
+                if (flags != "") print FILENAME "|" from "|" call "|" flags
+              }
+            }
+            # Commands run over a line that ends in a backslash. In Markdown they stand in fenced blocks; the rest is prose.
+            FNR == 1 { fenced = 0; text = "" }
+            FILENAME ~ /\.md$/ && /^[ \t]*(```|~~~)/ { fenced = !fenced }
+            FILENAME ~ /\.md$/ && !fenced { next }
+            text == "" && /^[ \t]*(#|\/\/)/ { next }
+            text == "" { from = FNR }
+            sub(/\\$/, " ") { text = text $0; next }
+            { judge(text $0); text = "" }
+          ' "${callers[@]}")
+          exit "$status"
       - name: The hooks that every repository runs are there
         if: ${{ !cancelled() && inputs.common-hooks }}
         # The tier runs the hooks a caller lists, so one that is left out would

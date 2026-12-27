@@ -77,6 +77,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Keep Ansible Galaxy out of reach
+        # What a list forgets fails here by its name, instead of coming from Galaxy unseen.
+        run: echo '127.0.0.1 galaxy.ansible.com' | sudo tee -a /etc/hosts
       - name: The inputs agree
         env:
           CHANGELOG: ${{ inputs.changelog }}
@@ -129,14 +132,14 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.ansible/collections
-          key: galaxy-${{ runner.os }}-${{ hashFiles(format('{0}/requirements.yml', inputs.collection)) }}
+          key: collections-${{ runner.os }}-${{ hashFiles(format('{0}/requirements.yml', inputs.collection)) }}
       - name: Install pinned collections
-        # Ansible Galaxy and GitHub drop a connection now and then: three attempts.
+        # Each from its GitHub repository. GitHub drops a connection now and then: three attempts.
         env:
           COLLECTION: ${{ inputs.collection }}
         run: |
           for attempt in 1 2 3; do
-            if ansible-galaxy collection install -r "$COLLECTION/requirements.yml"; then exit 0; fi
+            if ansible-galaxy collection install --offline -r "$COLLECTION/requirements.yml"; then exit 0; fi
             echo "Attempt $attempt failed."
             if (( attempt < 3 )); then sleep $(( attempt * 15 )); fi
           done
@@ -227,6 +230,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Keep Ansible Galaxy out of reach
+        # What a list forgets fails here by its name, instead of coming from Galaxy unseen.
+        run: echo '127.0.0.1 galaxy.ansible.com' | sudo tee -a /etc/hosts
       - name: Set up Python
         id: python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -247,6 +253,29 @@ jobs:
         with:
           path: ${{ inputs.collection }}/.tox
           key: sanity-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ matrix.env }}-${{ hashFiles(inputs.requirements, format('{0}/tox-ansible.ini', inputs.collection)) }}
+      - name: Install pinned collections
+        env:
+          COLLECTION: ${{ inputs.collection }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/collections/ansible_collections"
+          for attempt in 1 2 3; do
+            if ansible-galaxy collection install --offline -r "$COLLECTION/requirements.yml" -p "$RUNNER_TEMP/collections"; then exit 0; fi
+            echo "Attempt $attempt failed."
+            if ((attempt < 3)); then sleep $((attempt * 15)); fi
+          done
+          echo "::error::The collections could not be installed in three attempts."
+          exit 1
+      - name: Give them to the environment
+        # tox-ansible installs what galaxy.yml names, and asks Galaxy for what is not there yet.
+        env:
+          TOX_ENV: ${{ matrix.env }}
+        working-directory: ${{ inputs.collection }}
+        run: |
+          tox --ansible -e "$TOX_ENV" --conf tox-ansible.ini --notest
+          for site in ".tox/$TOX_ENV"/lib/python3*/site-packages; do
+            rm -rf "$site/ansible_collections"
+            cp -R "$RUNNER_TEMP/collections/ansible_collections" "$site/"
+          done
       - name: Run tox-ansible sanity environment
         env:
           TOX_ENV: ${{ matrix.env }}
@@ -272,6 +301,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Keep Ansible Galaxy out of reach
+        # What a list forgets fails here by its name, instead of coming from Galaxy unseen.
+        run: echo '127.0.0.1 galaxy.ansible.com' | sudo tee -a /etc/hosts
       - name: Set up Python
         id: python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -291,6 +323,29 @@ jobs:
         with:
           path: ${{ inputs.collection }}/.tox
           key: unit-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ matrix.env }}-${{ hashFiles(inputs.requirements, format('{0}/tox-ansible.ini', inputs.collection)) }}
+      - name: Install pinned collections
+        env:
+          COLLECTION: ${{ inputs.collection }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/collections/ansible_collections"
+          for attempt in 1 2 3; do
+            if ansible-galaxy collection install --offline -r "$COLLECTION/requirements.yml" -p "$RUNNER_TEMP/collections"; then exit 0; fi
+            echo "Attempt $attempt failed."
+            if ((attempt < 3)); then sleep $((attempt * 15)); fi
+          done
+          echo "::error::The collections could not be installed in three attempts."
+          exit 1
+      - name: Give them to the environment
+        # tox-ansible installs what galaxy.yml names, and asks Galaxy for what is not there yet.
+        env:
+          TOX_ENV: ${{ matrix.env }}
+        working-directory: ${{ inputs.collection }}
+        run: |
+          tox --ansible -e "$TOX_ENV" --conf tox-ansible.ini --notest
+          for site in ".tox/$TOX_ENV"/lib/python3*/site-packages; do
+            rm -rf "$site/ansible_collections"
+            cp -R "$RUNNER_TEMP/collections/ansible_collections" "$site/"
+          done
       - name: Run tox-ansible unit environment
         env:
           TOX_ENV: ${{ matrix.env }}
@@ -314,6 +369,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Keep Ansible Galaxy out of reach
+        # What a list forgets fails here by its name, instead of coming from Galaxy unseen.
+        run: echo '127.0.0.1 galaxy.ansible.com' | sudo tee -a /etc/hosts
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -330,7 +388,7 @@ jobs:
           COLLECTION: ${{ inputs.collection }}
         run: |
           for attempt in 1 2 3; do
-            if ansible-galaxy collection install -r "$COLLECTION/requirements.yml"; then exit 0; fi
+            if ansible-galaxy collection install --offline -r "$COLLECTION/requirements.yml"; then exit 0; fi
             echo "Attempt $attempt failed."
             if ((attempt < 3)); then sleep $((attempt * 15)); fi
           done
@@ -360,6 +418,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Keep Ansible Galaxy out of reach
+        # What a list forgets fails here by its name, instead of coming from Galaxy unseen.
+        run: echo '127.0.0.1 galaxy.ansible.com' | sudo tee -a /etc/hosts
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -373,6 +434,29 @@ jobs:
           CORE: ${{ inputs.ansible-core }}
           REQUIREMENTS: ${{ inputs.requirements }}
         run: python3 -m pip install -r "$REQUIREMENTS" ${CORE:+"ansible-core==$CORE"}
+      - name: Install pinned collections
+        env:
+          COLLECTION: ${{ inputs.collection }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/collections/ansible_collections"
+          for attempt in 1 2 3; do
+            if ansible-galaxy collection install --offline -r "$COLLECTION/requirements.yml" -p "$RUNNER_TEMP/collections"; then exit 0; fi
+            echo "Attempt $attempt failed."
+            if ((attempt < 3)); then sleep $((attempt * 15)); fi
+          done
+          echo "::error::The collections could not be installed in three attempts."
+          exit 1
+      - name: Give them to the environment
+        # tox-ansible installs what galaxy.yml names, and asks Galaxy for what is not there yet.
+        env:
+          TOX_ENV: ${{ matrix.env }}
+        working-directory: ${{ inputs.collection }}
+        run: |
+          tox --ansible -e "$TOX_ENV" --conf tox-ansible.ini --notest
+          for site in ".tox/$TOX_ENV"/lib/python3*/site-packages; do
+            rm -rf "$site/ansible_collections"
+            cp -R "$RUNNER_TEMP/collections/ansible_collections" "$site/"
+          done
       - name: Run tox-ansible integration environment
         env:
           TOX_ENV: ${{ matrix.env }}

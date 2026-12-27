@@ -15,7 +15,7 @@ template is named after the workflow file it becomes.
 | Tier | Reusable workflow | Jobs, in order | Caller template |
 | --- | --- | --- | --- |
 | Plan | `reusable-changes.yml` | Plan whether the technology gate is needed | All `ci-*.yml` |
-| 1 Lint | `reusable-lint.yml` | Structure, hooks (prek) and that [the common ones](#the-hooks-that-every-repository-runs) are there, secrets (gitleaks history), comment budget (scc), PR title; run in parallel | All `ci-*.yml` |
+| 1 Lint | `reusable-lint.yml` | Structure, hooks (prek) and that [the common ones](#the-hooks-that-every-repository-runs) are there, [Ansible from GitHub alone](#ansible-comes-from-github), secrets (gitleaks history), comment budget (scc), PR title; run in parallel | All `ci-*.yml` |
 | 1 Lint | `reusable-latest-release.yml` | Every pin of BalrogsGate names its latest release, and Dependabot looks for the next one | The lint tier calls it. A job in the CI of a repository [without that tier](caller-implementation.md#a-repository-with-a-ci-of-its-own) |
 | 1 Lint | `reusable-openssf.yml` | A security policy by which a vulnerability can be reported, private reports switched on, the OpenSSF scan in place | The lint tier calls it. A job in the CI of a repository [without that tier](caller-implementation.md#a-repository-with-a-ci-of-its-own) |
 | 1 Lint and docs | `reusable-checks.yml` | Every check of the two tiers in one job, for a [private repository](caller-implementation.md#a-private-repository) | `private-ci.yml` |
@@ -141,6 +141,45 @@ shell scripts carries `shellcheck` as well. What a repository runs beside the
 set, such as golangci-lint or ansible-lint, it adds itself. `common-hooks: false`
 turns the check off.
 
+## Ansible comes from GitHub
+
+Every Ansible collection and role comes from its GitHub repository, and none from
+Ansible Galaxy. The lint tier holds every repository to it, and nothing turns the
+check off. It reads two things:
+
+- **The lists:** `requirements.yml`, a Molecule scenario's `collections.yml` and the
+  list inside an `execution-environment.yml`, wherever they are. Each entry names
+  a repository on `https://github.com/` and the tag of a release or a full
+  commit. A Galaxy name, another host, a branch and a range of versions fail.
+- **The commands:** `ansible-galaxy collection install` and `collection verify` carry
+  `--offline`, and `role install` carries `--no-deps` and a list. Without the flag,
+  `ansible-galaxy` fetches from Galaxy whatever a list forgets. The check reads
+  workflows, scripts, Makefiles, plays and the fenced blocks of Markdown. A
+  message in a play, which has a `<placeholder>` where a command has a path, is left alone.
+
+```yaml
+collections:
+  - name: https://github.com/ansible-collections/community.docker.git
+    type: git
+    version: "5.4.2"
+  # A dependency of community.docker. The collection's own name ends in `_v1`.
+  - name: https://github.com/ansible-collections/community.library_inventory_filtering.git
+    type: git
+    version: "1.1.5"
+roles:
+  - name: docker
+    src: git+https://github.com/geerlingguy/ansible-role-docker.git
+    version: 7.4.1
+```
+
+A list names what its collections depend on as well. `--offline` finds what is
+missing and fails with its name.
+
+BalrogsGate's own workflows install the same way. The jobs of `reusable-ansible.yml`
+also keep `galaxy.ansible.com` out of reach, so that a tool that would ask it by
+itself fails there. tox-ansible is one: it installs what `galaxy.yml` names, and
+the gate gives its environments the pinned collections first.
+
 ## The latest release
 
 A caller runs what the release it pins holds, so a pin that falls behind keeps
@@ -179,8 +218,8 @@ can show:
 
 ## A connection that drops
 
-GitHub, Go's proxy, Ansible Galaxy and the registries each fail for a moment now
-and then, and no check may turn red for that. Whatever a workflow fetches is
+GitHub, Go's proxy and the registries each fail for a moment now and then, and no
+check may turn red for that. Whatever a workflow fetches is
 tried again: a download five times, an installation three times, the build of an
 image once more. The second build starts at the step that failed. A job that
 checks a repository out has at least ten minutes, because a checkout tries three
@@ -210,10 +249,13 @@ code, moving design notes into `docs/`, or splitting the file.
 
 ## Conventions
 
-- Third-party actions are pinned to a full commit SHA with a `# vX.Y.Z`
-  comment. Tools from outside the Actions allowlist (gitleaks, lychee, typos,
-  shellcheck, shfmt, bats, hadolint, trivy, scc, goreleaser) are installed from
-  release archives checked against a SHA-256 pinned in the reusable workflow.
+- Every action is pinned to a full commit SHA with a `# vX.Y.Z` comment. No check
+  runs one from outside Get-Sybers and GitHub. Where a workflow does, its owner
+  has allowed that one commit, never a wildcard: see
+  [Actions from elsewhere](caller-implementation.md#actions-from-elsewhere).
+- Tools (gitleaks, lychee, typos, shellcheck, shfmt, bats, hadolint, trivy, scc,
+  goreleaser) are installed from release archives checked against a SHA-256 pinned
+  in the reusable workflow.
   golangci-lint comes from its release, too. Its version is the caller's, so
   instead of a checksum the workflow holds the archive to GitHub's record of who
   built it: the project's own release workflow, for the very tag that is pinned.
@@ -339,7 +381,7 @@ code, moving design notes into `docs/`, or splitting the file.
 | Reusable workflows in public `get-sybers/.github`, called `@main` | Public BalrogsGate; private and public callers pin an immutable `vX.Y.Z` release tag | Callers opt into upgrades through reviewed PRs. |
 | Lint and technology gate run in parallel | Technology gate `needs` lint and docs and is planned by `changes` | Lint-first hierarchy; the gate runs only when relevant files change |
 | Markdown and offline links in the lint tier | A separate docs tier (`reusable-docs.yml`) adds spelling; the lint tier adds a comment budget | Documentation and comment volume are checked on their own terms |
-| `lychee-action`, `trivy-action`, cosign and syft | Checksum-pinned binaries; BuildKit SBOM and provenance plus a GitHub attestation | The Actions allowlist admits Get-Sybers, GitHub and Marketplace-verified creators only (LXC precedent) |
+| `lychee-action`, `trivy-action`, cosign and syft | Checksum-pinned binaries; BuildKit SBOM and provenance plus a GitHub attestation | The list of allowed actions admits Get-Sybers and GitHub, and anything else by its commit alone |
 | Trivy SARIF upload | Table gate only | Code scanning upload requires it to be enabled per repository |
 | Weekly update PR opened through a bot GitHub App | A fine-grained token of the owner, in an environment only the default branch may use | The App's key could not be brought to where the secret is set, and the workflow that needed it never ran |
 

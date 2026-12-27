@@ -566,18 +566,15 @@ jobs:
           sudo apt-get install -yqq zstd > /dev/null
           python3 -m venv build/venv
           build/venv/bin/pip install --quiet "ansible-core==$ANSIBLE_CORE_VERSION"
-          # Ansible Galaxy and GitHub drop a connection now and then: three attempts.
+          # Each collection from its GitHub repository. GitHub drops a connection now and then: three attempts.
           for attempt in 1 2 3; do
-            if build/venv/bin/ansible-galaxy collection install --no-cache -r requirements.yml -p build/collections; then break; fi
+            if build/venv/bin/ansible-galaxy collection install --offline -r requirements.yml -p build/collections; then break; fi
             if ((attempt == 3)); then
               echo "::error::The collections could not be installed in three attempts."
               exit 1
             fi
             sleep $((attempt * 15))
           done
-          # The files as they were installed, against what Galaxy published. A collection from Git is pinned by its commit.
-          yq -r '.collections[] | select((.type // "galaxy") == "galaxy") | .name' requirements.yml \
-            | xargs -r build/venv/bin/ansible-galaxy collection verify -p build/collections
           # A manifest names the repository's own roles by their collection.
           collection="$(yq -er '.namespace + "/" + .name' galaxy.yml)"
           [[ "$collection" =~ ^[a-z0-9_]+/[a-z0-9_]+$ ]]

@@ -44,13 +44,32 @@ Configure these in the caller repository's **Settings**. "Private" and
 
 | Setting | Value | Private | Public |
 | --- | --- | --- | --- |
-| Actions permissions | **Allow Get-Sybers, and select non-Get-Sybers, actions and reusable workflows**, with **Allow actions created by GitHub** enabled. Under specified actions, list: `docker/setup-buildx-action@*, docker/setup-qemu-action@*, docker/login-action@*, docker/metadata-action@*, docker/build-push-action@*, ossf/scorecard-action@*`. Omit Docker for non-container repositories and Scorecard for private ones. | ✓ | ✓ |
+| Actions permissions | **Allow Get-Sybers, and select non-Get-Sybers, actions and reusable workflows**, with **Allow actions created by GitHub** enabled and **Allow actions by Marketplace verified creators** off. Under specified actions, list what the repository runs from [elsewhere](#actions-from-elsewhere), each with its full commit and never with a wildcard. The checks need nothing there. | ✓ | ✓ |
 | Require actions to be pinned to a full-length commit SHA | Enabled. Action pins stay SHA-based; [this setting still permits reusable workflow tags](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#allowing-select-actions-and-reusable-workflows-to-run). | ✓ | ✓ |
 | Workflow permissions | **Read repository contents and packages permissions**. Each job requests anything more itself. | ✓ | ✓ |
 | Allow GitHub Actions to create and approve pull requests | **Off**. The update workflow opens its pull request with the owner's token. | ✓ | ✓ |
 | Fork pull request workflows from outside collaborators | **Require approval for all external contributors** | — | ✓ |
 | Fork pull request workflows in private repositories | Leave **Send write tokens** and **Send secrets** off | ✓ | — |
 | Access (sharing this repository's workflows) | **Not accessible**. Only BalrogsGate shares workflows. | ✓ | — |
+
+### Actions from elsewhere
+
+An action that is neither GitHub's nor Get-Sybers' runs only after the owner has
+looked at it, and only in the commit that was looked at. So the list of allowed
+actions holds `owner/action@<full commit>`, never `@*`, a tag or a branch. A
+workflow that names anything else does not start, and the page of its run says
+which action it was.
+
+| Workflow | Actions from elsewhere |
+| --- | --- |
+| Every check: lint, docs, Ansible, Go, shell, conform, container | none |
+| `scorecard.yml` of a public repository | `ossf/scorecard-action` |
+| `reusable-release-image.yml` | `docker/login-action`, `docker/setup-buildx-action`, `docker/setup-qemu-action`, `sigstore/cosign-installer` |
+
+Take the commits from the workflows themselves; those of
+`reusable-release-image.yml` stand in the release of BalrogsGate that you call.
+Dependabot's pull request for a newer commit does not start either until the list
+has it. That is the moment to look at what changed.
 
 ### Rules → Rulesets
 
@@ -400,7 +419,8 @@ of another, or the documentation, let every change run every gate with
 `reusable-ansible.yml` takes the collection's directory in `collection`.
 `galaxy.yml`, `requirements.yml` and the rest of the layout are read there,
 while ansible-lint runs at the repository's root and covers every play and
-role in it.
+role in it. `requirements.yml` lists the collections by their GitHub repositories,
+those they depend on included: see [Ansible comes from GitHub](ci-workflow-standard.md#ansible-comes-from-github).
 
 ```yaml
     with:
