@@ -65,6 +65,9 @@ fail!("structure: SECURITY.md under docs/ was rejected") unless structure.call(r
 fail!("structure: a must-have under .github/ was rejected") unless structure.call(github_layout.merge(".github/.golangci.yml" => "x\n"), ".golangci.yml")
 fail!("structure: a missing must-have was accepted") if structure.call(github_layout, ".golangci.yml")
 fail!("structure: a missing .yamllint was accepted") if structure.call(github_layout.reject { |f| f == ".github/.yamllint" })
+generated = github_layout.merge("CHANGELOG.md" => "# Release Notes\n")
+fail!("structure: a changelog without [Unreleased] was accepted") if structure.call(generated)
+fail!("structure: a changelog that antsibull-changelog writes was rejected") unless structure.call(generated.merge("changelogs/config.yaml" => "x\n"))
 fail!("structure: a missing SECURITY.md was accepted") if structure.call(github_layout.reject { |f| f == ".github/SECURITY.md" })
 %w[.editorconfig .gitignore].each do |file|
   moved = github_layout.reject { |f| f == file }.merge(".github/#{file}" => "x\n")

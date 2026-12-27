@@ -1,0 +1,68 @@
+---
+# CI of a private repository. GitHub bills each of its jobs as a full minute at
+# least, so the lint and docs tiers run in one job, `checks`, and no schedule
+# starts a run. A public repository copies the ci-*.yml of its stack instead.
+#
+# `checks` runs first and the gate once it has passed. `all_green`, the one status
+# check the ruleset requires, passes when every job has succeeded: one that was
+# skipped has proven nothing.
+# Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - edited
+  push:
+    branches:
+      - main
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: none
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-checks.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      contents: read
+    with:
+      must-have: "Makefile"
+
+  # The gate of the stack: reusable-go.yml, reusable-shell.yml, reusable-ansible.yml or this one.
+  conform:
+    needs:
+      - checks
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-conform.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      contents: read
+
+  all_green:
+    name: all_green
+    if: ${{ always() }}
+    needs:
+      - checks
+      - conform
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: none
+    timeout-minutes: 2
+    steps:
+      - name: Every job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do
+            if [[ "$result" != success ]]; then exit 1; fi
+          done

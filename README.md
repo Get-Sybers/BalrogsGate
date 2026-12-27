@@ -17,7 +17,7 @@ reviewed, immutable `vX.Y.Z` release tag.
   secrets, a comment budget, PR title) and `reusable-docs.yml` (Markdown,
   offline links, spelling), before its technology gate, and ends in
   `reusable-all-green.yml`, the verdict behind the one required check.
-- [`templates/`](templates/): thin callers per stack (`ci-go.yml`, `ci-shell.yml`, `ci-ansible.yml`, `ci-container.yml`, `ci-conform.yml`), release and schedule callers, and the `ci-deployment/` Ansible manifest.
+- [`templates/`](templates/): thin callers per stack (`ci-go.yml`, `ci-shell.yml`, `ci-ansible.yml`, `ci-container.yml`, `ci-conform.yml`), the caller for a private repository (`private-ci.yml`), release and schedule callers, and the `ci-deployment/` Ansible manifest.
 - [`.github/ci-deployment/`](.github/ci-deployment/): the `get_sybers.ci_deployment` collection, installed by callers from GitHub through their manifest.
 - [`docs/`](docs/): the [CI workflow standard](docs/ci-workflow-standard.md), [caller implementation guide](docs/caller-implementation.md) and [secure release design](docs/secure-release.md).
 
