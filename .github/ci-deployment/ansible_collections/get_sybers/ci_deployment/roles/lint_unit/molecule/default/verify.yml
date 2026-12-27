@@ -43,5 +43,7 @@
 
     - name: lint_unit-verify | require the checks to have run as the account
       ansible.builtin.assert:
-        that: lookup('ansible.builtin.file', ci_deployment_lint_work ~ '/reports/' ~ inventory_hostname ~ ' account.log').splitlines() == ['passed', 'balrogsgate-lint']
+        that: >-
+          lookup('ansible.builtin.file', ci_deployment_lint_work ~ '/reports/' ~ inventory_hostname ~ ' account.log').splitlines()
+          == ['passed', 'balrogsgate-lint']
         fail_msg: A check runs as another account than balrogsgate-lint.

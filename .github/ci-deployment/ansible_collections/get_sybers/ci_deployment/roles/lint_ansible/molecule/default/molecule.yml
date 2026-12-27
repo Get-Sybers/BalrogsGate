@@ -37,3 +37,15 @@ provisioner:
         ci_deployment_lint_folder: collection
         lint_ansible_python_version: "3"
         __lint_ansible_path: "{{ ci_deployment_lint_work }}/reports/{{ inventory_hostname }} {{ item['check'] }}.log"
+# Without idempotence: these roles lint and deploy nothing, so no second run has anything to prove.
+scenario:
+  test_sequence:
+    - cleanup
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - converge
+    - verify
+    - cleanup
+    - destroy

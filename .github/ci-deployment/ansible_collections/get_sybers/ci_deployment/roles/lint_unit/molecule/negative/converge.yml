@@ -36,7 +36,6 @@
       loop:
         - name: fails
           silent: false
-          timing: ""
           folder: .
           argv:
             - cat
@@ -44,7 +43,6 @@
           environment: {}
         - name: objects
           silent: true
-          timing: ""
           folder: .
           argv:
             - cat
@@ -52,7 +50,6 @@
           environment: {}
         - name: passes
           silent: false
-          timing: ""
           folder: .
           argv:
             - cat
@@ -60,7 +57,6 @@
           environment: {}
         - name: becomes root
           silent: false
-          timing: ""
           folder: .
           argv:
             - sudo
@@ -69,7 +65,6 @@
           environment: {}
         - name: reads the checkout
           silent: false
-          timing: ""
           folder: .
           argv:
             - ls
@@ -77,7 +72,6 @@
           environment: {}
         - name: reads a secret of the run
           silent: false
-          timing: ""
           folder: .
           argv:
             - cat
@@ -85,7 +79,6 @@
           environment: {}
         - name: forges a report
           silent: false
-          timing: ""
           folder: .
           argv:
             - touch
@@ -93,7 +86,6 @@
           environment: {}
         - name: replaces the reports
           silent: false
-          timing: ""
           folder: .
           argv:
             - mv
@@ -102,7 +94,6 @@
           environment: {}
         - name: changes a tool
           silent: false
-          timing: ""
           folder: .
           argv:
             - touch
@@ -110,7 +101,6 @@
           environment: {}
         - name: replaces the tools
           silent: false
-          timing: ""
           folder: .
           argv:
             - mv

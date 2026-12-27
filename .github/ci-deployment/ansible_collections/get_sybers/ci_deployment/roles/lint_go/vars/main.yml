@@ -36,38 +36,32 @@ lint_go_environment:
 lint_go_checks:
   - name: structure
     silent: false
-    timing: ""
     folder: "{{ lint_go_folder }}"
     argv: "{{ ['bash', '--noprofile', '--norc', '-eo', 'pipefail', lint_unit_given ~ '/structure.sh'] }}"
     environment: "{{ lint_go_environment }}"
   # gofmt names the files that it would change and ends well.
   - name: gofmt
     silent: true
-    timing: ""
     folder: "{{ lint_go_folder }}"
     argv: "{{ [__lint_go_root['stdout'] ~ '/bin/gofmt', '-l'] + __lint_go_files }}"
     environment: "{{ lint_go_environment }}"
   - name: go vet
     silent: false
-    timing: ""
     folder: "{{ lint_go_folder }}"
     argv: "{{ ['go', 'vet'] + lint_go_vet_flags + ['./...'] }}"
     environment: "{{ lint_go_environment }}"
   - name: go mod tidy
     silent: false
-    timing: ""
     folder: "{{ lint_go_folder }}"
     argv: "{{ ['go', 'mod', 'tidy', '-diff'] }}"
     environment: "{{ lint_go_environment }}"
   - name: golangci-lint settings
     silent: false
-    timing: ""
     folder: "{{ lint_go_folder }}"
     argv: "{{ ['golangci-lint', 'config', 'verify'] + __lint_go_config }}"
     environment: "{{ lint_go_environment }}"
   - name: golangci-lint
     silent: false
-    timing: ""
     folder: "{{ lint_go_folder }}"
     argv: "{{ ['golangci-lint', 'run'] + __lint_go_config + ['./...'] }}"
     environment: "{{ lint_go_environment }}"

@@ -112,10 +112,6 @@ argument_specs:
             type: bool
             required: true
             description: Whether any output is a failure, for a linter that ends well all the same.
-          timing:
-            type: str
-            required: true
-            description: Pattern of the time it took, which the report leaves out.
           enabled:
             type: bool
             description: Whether the caller runs it. The caller has read it already.

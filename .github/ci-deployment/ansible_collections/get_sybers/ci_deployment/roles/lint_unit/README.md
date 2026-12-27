@@ -62,7 +62,7 @@ that begins with `lint_unit_surroundings`.
 | --- | --- |
 | Outcome | A clone at `lint_unit_checkout`. After a check, a report whose first line is `passed` or `failed`. |
 | Fails for | A path that is not absolute, a commit that is not whole, or a release that differs from its checksum. |
-| Idempotent | Yes. A second run changes nothing. |
+| Idempotent | Yes. No scenario runs it twice, because it deploys nothing. |
 | Dry run | Names the folders it would make, and clones nothing. |
 | Rollback | None is needed: it writes only below `ci_deployment_lint_work`, and that folder can be deleted. The account stays, and `userdel balrogsgate-lint` removes it. |
 | Privileges | It needs `sudo` to become root for the account and its folder, and to become the account for every check. No other task changes its account. |

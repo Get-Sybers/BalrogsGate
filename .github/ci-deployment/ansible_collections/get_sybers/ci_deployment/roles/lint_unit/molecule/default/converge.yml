@@ -28,7 +28,6 @@
       loop:
         - name: tool
           silent: false
-          timing: ""
           folder: .
           argv:
             - scc
@@ -36,7 +35,6 @@
           environment: {}
         - name: clone
           silent: false
-          timing: ""
           folder: .
           argv:
             - git
@@ -46,7 +44,6 @@
           environment: {}
         - name: account
           silent: false
-          timing: ""
           folder: .
           argv:
             - id
@@ -55,7 +52,6 @@
           environment: {}
         - name: writes its clone
           silent: false
-          timing: ""
           folder: .
           argv:
             - touch

@@ -28,7 +28,7 @@ and the linter of a language that has a role of its own in this run.
 | --- | --- |
 | Outcome | A report to each check that is enabled. |
 | Fails for | Never for a check: `lint_unit` keeps the verdict. It fails for a tool that cannot be installed. |
-| Idempotent | Yes. A second run changes nothing. |
+| Idempotent | Yes. No scenario runs it twice, because it deploys nothing. |
 | Dry run | Installs nothing and runs no linter. |
 | Rollback | None is needed: it writes only below `ci_deployment_lint_work`, and that folder can be deleted. |
 | Privileges | It never becomes root itself. It becomes `lint_unit_account` for whatever the repository has a say in, for which it needs `sudo`; `lint_unit` makes that account. |

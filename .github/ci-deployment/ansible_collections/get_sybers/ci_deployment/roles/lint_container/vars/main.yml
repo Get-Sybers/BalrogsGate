@@ -5,14 +5,12 @@ lint_container_checks:
   - name: hadolint
     enabled: true
     silent: false
-    timing: ""
     folder: .
     argv: "{{ ['hadolint'] + (['--config', lint_container_settings | first] if lint_container_settings else []) + lint_container_files }}"
     environment: {}
   - name: image version
     enabled: "{{ lint_container_version_argument | length > 0 }}"
     silent: false
-    timing: ""
     folder: .
     argv: "{{ ['bash', '--noprofile', '--norc', '-eo', 'pipefail', lint_unit_given ~ '/image-version.sh'] }}"
     environment:

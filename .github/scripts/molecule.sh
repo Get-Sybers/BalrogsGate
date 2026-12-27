@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Every scenario of every lint role, side by side: `molecule test` with its check that a second run changes nothing.
+# Every scenario of every lint role, side by side.
 # With the name of a role and of a scenario, that one alone. Needs molecule beside the pinned Ansible
 # (molecule-requirements.txt), Go, gh, and CI_GITHUB_TOKEN for lint_go.
 set -euo pipefail

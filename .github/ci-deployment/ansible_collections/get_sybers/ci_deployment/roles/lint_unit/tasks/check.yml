@@ -1,7 +1,6 @@
 ---
-# In: lint_unit_check, with `name`, `argv`, `folder` in the checkout, `environment`, `silent` for a linter that says
-# what is wrong and ends well all the same, and `timing`, the pattern of the time it took, which would make each run
-# differ from the last. Out: a report of what it said, and its name in __lint_unit_refused.
+# In: lint_unit_check, with `name`, `argv`, `folder` in the checkout, `environment`, and `silent` for a linter that says
+# what is wrong and ends well all the same. Out: a report of what it said, and its name in __lint_unit_refused.
 - name: lint_unit-check | hold the repository to {{ lint_unit_check['name'] }}
   block:
     # No module runs a linter. It only reads: what a hook repairs is in this host's clone.

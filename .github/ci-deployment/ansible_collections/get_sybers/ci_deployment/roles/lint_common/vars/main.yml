@@ -49,7 +49,6 @@ lint_common_checks:
   - name: hooks
     enabled: "{{ lint_common_hooks_file | length > 0 }}"
     silent: false
-    timing: ""
     folder: .
     argv: "{{ ['prek', 'run', '--config', lint_common_hooks_file, '--all-files', '--show-diff-on-failure'] }}"
     environment:
@@ -57,7 +56,6 @@ lint_common_checks:
   - name: links
     enabled: "{{ lint_common_links_enabled }}"
     silent: false
-    timing: ' \(in [^)]+\)'
     folder: .
     argv: >-
       {{ ['lychee', '--offline', '--include-fragments', '--no-progress']
@@ -66,7 +64,6 @@ lint_common_checks:
   - name: spelling
     enabled: "{{ lint_common_spelling_enabled and lint_common_documents | length > 0 }}"
     silent: false
-    timing: ""
     folder: .
     argv: >-
       {{ ['typos', '--format', 'brief', '--force-exclude']
@@ -75,14 +72,12 @@ lint_common_checks:
   - name: comment lines
     enabled: "{{ lint_common_comment_budget > 0 }}"
     silent: false
-    timing: ""
     folder: .
     argv: "{{ ['scc', '--by-file', '--format', 'json', '--no-cocomo', '--no-min-gen', '--output', lint_unit_temp ~ '/scc.json', '.'] }}"
     environment: {}
   - name: comment budget
     enabled: "{{ lint_common_comment_budget > 0 }}"
     silent: false
-    timing: ""
     folder: .
     argv: "{{ ['bash', '--noprofile', '--norc', '-eo', 'pipefail', lint_unit_given ~ '/comment-budget.sh'] }}"
     environment:

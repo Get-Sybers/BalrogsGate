@@ -22,7 +22,7 @@ A new language is a role named `lint_<language>` and a row in that table. What l
 | --- | --- |
 | Outcome | One host to each folder of each language in the group `lint_find_group`. Nothing on the machine changes. |
 | Fails for | A checkout that is not there, a hooks' file that is no list of repositories, or a folder whose name cannot be that of a host. |
-| Idempotent | Yes. A second run changes nothing. |
+| Idempotent | Yes. No scenario runs it twice, because it deploys nothing. |
 | Dry run | Reads and adds as a real run does. |
 | Rollback | None is needed: it writes nothing. |
 | Privileges | None. It never escalates. |

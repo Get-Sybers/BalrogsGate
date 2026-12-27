@@ -94,7 +94,7 @@ linting.reject { |item| checkout?(item) || OTHERWISE.include?(item["name"]) }.un
   else
     # The step that counts comment lines also reads them: the count is a row, and the reading is the script.
     fail!("#{item['name']} is in #{copies.size} scripts: #{copies}") unless copies.size == 1
-    fail!("no row runs #{copies}") unless ROWS.values.flat_map(&:values).join.include?("/files/#{File.basename(copies.first)}'")
+    fail!("no row runs #{copies}") unless ROWS.values.flat_map(&:values).join.include?("lint_unit_given ~ '/#{File.basename(copies.first)}'")
   end
 end
 
@@ -160,7 +160,31 @@ end
   fail!("the input #{mine} has another type or default than that of its gate") unless inputs(LINT)[mine].slice("type", "default") == inputs(workflow(gate))[name].slice("type", "default")
 end
 
+# Every task has the right account. Root makes the account that lints, and does nothing else. What a repository brings along
+# runs as that account and in its surroundings. The user of the run is left with what is held to a checksum, and with Git.
+def flat(tasks, above = {})
+  tasks.flat_map do |task|
+    here = above.merge(task.slice("become", "become_user"))
+    inner = %w[block rescue always].flat_map { |part| task[part] || [] }
+    inner.empty? ? [task.merge(here)] : flat(inner, here)
+  end
+end
+tasks = Dir[File.join(ROLES, "lint_*/tasks/*.yml")].flat_map { |file| flat(YAML.safe_load_file(file)) }
+root, others = tasks.partition { |task| task["become"] && !task.key?("become_user") }
+fail!("as root: #{root.map { |task| task['name'] }}") unless root.map { |task| task["name"] } == ["make the group", "make the account, which nobody can log in to", "look whose the folder of the account is", "hand it over", "make the folder of the account"].map { |name| "lint_unit-account | #{name}" }
+lints, runner = others.partition { |task| task["become"] }
+lints.each { |task| fail!("#{task['name']}: the account, or its surroundings") unless task["become_user"] == "{{ lint_unit_account }}" && task["environment"].to_s.match?(/\A{{ lint_(unit|ansible)_surroundings( \||\s*}})/) }
+runs = runner.select { |task| task.keys.intersect?(%w[command shell script raw pip git].map { |name| "ansible.builtin.#{name}" }) }.map { |task| task["name"] }
+fail!("as the user of the run: #{runs}") unless runs.sort == ["lint_common-install | install prek, held to its checksums", "lint_find-list | read the commit from git", "lint_find-list | read the tracked files from git",
+                                                               "lint_go-install | ask who built the release", "lint_unit-place | copy the repository of the checkout"]
+settings = File.read(File.join(ROOT, PROJECT, "ansible.cfg"))
+fail!("nothing changes its account by default") unless settings.match?(/^become = false$/) && settings.match?(/^become_ask_pass = false$/) && settings.match?(/^pipelining = true$/)
+fail!("the account cannot enter the home of the runner") unless JOB["env"]["CI_WORK"] == "/var/tmp/balrogsgate-lint"
+cached = JOB["steps"].find { |item| item["uses"].to_s.start_with?("actions/cache@") }.dig("with", "path").split
+fail!("the cache is the account's: #{cached}") unless cached.any? && cached.all? { |path| path.start_with?("#{JOB['env']['CI_WORK']}/account/cache/") }
+
 # Runs the play, with a stand-in in place of every linter and without what installs them: the scenarios of the roles do that.
+# They also run as the accounts of the machine; here nothing changes its account, and no account is made.
 # Returns [passed, { unit => { check => how it ended, its arguments, folder and environment } }, the files that are missing, output].
 KEPT = %w[SKIP PATH HOME EVENT VERSION_ARG GET_ACCESSORS MODULE FILE_BUDGET GITHUB_WORKSPACE].freeze
 NOTE = <<~'SH'.sub("KEPT", KEPT.join(" ")).freeze
@@ -174,6 +198,7 @@ NOTE = <<~'SH'.sub("KEPT", KEPT.join(" ")).freeze
   if [[ " ${TALKING:-} " == *" ${1##*/} "* ]]; then echo "it says something"; fi
   [[ " ${FAILING:-} " != *" ${1##*/} "* ]]
 SH
+ME = { "ansible_become" => false, "lint_unit_account" => Etc.getpwuid.name, "lint_unit_account_group" => Etc.getgrgid(Process.gid).name }.freeze
 COMMAND = load("#{COLLECTION}/roles/lint_unit/defaults/main.yml")["lint_unit_command"].freeze
 def lint(files, env = {}, *flags)
   Dir.mktmpdir("lint-") do |dir|
@@ -190,14 +215,14 @@ def lint(files, env = {}, *flags)
     system(*git, "commit", "-q", "-m", "x", exception: true)
     defaults = inputs(LINT).to_h { |name, input| ["LINT_#{name.upcase.tr('-', '_')}", input["default"].to_s] }
     out, status = Open3.capture2e({ "LANG" => "C.UTF-8", "ANSIBLE_HOME" => File.join(dir, "home"), "GOTOOLCHAIN" => "local" }.merge(defaults, { "CI_SOURCE" => source, "CI_WORK" => work, "CI_GITHUB_TOKEN" => "a-secret", "GH_TOKEN" => nil, "GITHUB_EVENT_NAME" => "push", "LINT_ANSIBLE_PYTHON" => "3" }, env),
-                                  "ansible-playbook", "get_sybers.ci_deployment.lint_repository", "--skip-tags", "install", "-e", JSON.dump("lint_unit_command" => COMMAND + [runner]), *flags, chdir: File.join(ROOT, PROJECT))
+                                  "ansible-playbook", "get_sybers.ci_deployment.lint_repository", "--skip-tags", "install,account", "-e", JSON.dump(ME.merge("lint_unit_command" => COMMAND + [runner])), *flags, chdir: File.join(ROOT, PROJECT))
     fail!("a dry run writes #{Dir.glob('**/*', base: work)}") if flags.include?("--check") && File.exist?(work)
     ran = Hash.new { |all, unit| all[unit] = {} }
     Dir[File.join(work, "reports/*.log")].each do |file|
       unit, check = File.basename(file, ".log").split(" ", 2)
       ending, *said = File.readlines(file, chomp: true)
       note = JSON.parse(said.last).merge("ending" => ending)
-      note["at"] = note["at"].sub(%r{\A#{Regexp.escape(File.realpath(work))}/units/[^/]+/}, "")
+      note["at"] = note["at"].sub(%r{\A#{Regexp.escape(File.realpath(work))}/account/units/[^/]+/}, "")
       note["env"].transform_values! { |value| value.gsub(File.realpath(work), "WORK").gsub(work, "WORK") }
       note["argv"].map! { |value| value.gsub(File.realpath(work), "WORK").gsub(work, "WORK").sub(File.join(ROLES, ""), "") }
       ran[unit.gsub("__", "/").delete_prefix("lint_")][check] = note
@@ -271,7 +296,7 @@ fail!("the token is for one task, which is silent: #{holders}") unless holders =
 play = load("#{COLLECTION}/playbooks/lint_repository.yml").last
 fail!("what the play installs is given the token") unless play["environment"] == { "CI_GITHUB_TOKEN" => "" } && COMMAND == %w[env --unset=CI_GITHUB_TOKEN]
 homes = %w[ansible/a ansible/b].map { |unit| ran[unit]["build"]["env"] }
-fail!("each collection has a home and a toolchain of its own: #{homes}") unless homes.map { |env| env["HOME"] }.uniq.size == 2 && homes.all? { |env| env["HOME"].start_with?("WORK/units/") && env["PATH"].match?(%r{\AWORK/units/[^:]+/venv/bin:}) }
+fail!("each collection has a home and a toolchain of its own: #{homes}") unless homes.map { |env| env["HOME"] }.uniq.size == 2 && homes.all? { |env| env["HOME"].start_with?("WORK/account/units/") && env["PATH"].match?(%r{\AWORK/account/units/[^:]+/venv/bin:}) }
 fail!("ansible-lint reads the whole repository, and sanity the collection") unless ran["ansible/a"]["ansible-lint"]["at"] == "checkout" && ran["ansible/a"]["sanity"].then { |note| note["at"] == "checkout/a" && note["argv"].last == "sanity-py3.12-2.19,sanity-py3.13-2.21" }
 fail!("the Dockerfiles: #{ran['container/.']['hadolint']['argv']}") unless ran["container/."]["hadolint"]["argv"].drop(1).sort == %w[Dockerfile c/x.Dockerfile]
 fail!("every unit has a clone of its own") unless ran.values.map { |checks| checks.values.map { |note| note["env"]["GITHUB_WORKSPACE"] }.uniq }.flatten.uniq.size == 6
@@ -283,7 +308,7 @@ check.call(:half, false, everywhere, ["c/ansible.cfg", "c/requirements.yml", "c/
 check.call(:only_settings, false, everywhere, ["galaxy.yml", "go.mod", "requirements.yml", "test-requirements.txt"])
 check.call(:settings_above, false, everywhere.merge("go/a/b" => GO_CHECKS), ["ab/.golangci.yml"])
 ran = check.call(:settings_of_github, true, everywhere.merge("go/a/b" => GO_CHECKS))
-fail!("the settings under .github/ win: #{ran['go/a/b']['golangci-lint']}") unless ran["go/a/b"]["golangci-lint"]["argv"] == %w[golangci-lint run --config=WORK/units/lint_go__a__b/checkout/.github/.golangci.yml ./...]
+fail!("the settings under .github/ win: #{ran['go/a/b']['golangci-lint']}") unless ran["go/a/b"]["golangci-lint"]["argv"] == %w[golangci-lint run --config=WORK/account/units/lint_go__a__b/checkout/.github/.golangci.yml ./...]
 
 ran = check.call(:check_fails, false, everywhere.merge("go/." => GO_CHECKS, "container/." => %w[hadolint]))
 failed = ran.flat_map { |unit, checks| checks.select { |_, note| note["ending"] == "failed" }.keys.map { |name| [unit, name] } }.sort

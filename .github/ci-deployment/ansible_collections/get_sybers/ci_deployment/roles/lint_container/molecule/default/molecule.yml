@@ -30,3 +30,15 @@ provisioner:
         # Not the name that BalrogsGate holds its own images to: it reads this fixture as well.
         lint_container_version_argument: FIXTURE_VERSION
         __lint_container_path: "{{ ci_deployment_lint_work }}/reports/{{ inventory_hostname }} {{ item['check'] }}.log"
+# Without idempotence: these roles lint and deploy nothing, so no second run has anything to prove.
+scenario:
+  test_sequence:
+    - cleanup
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - converge
+    - verify
+    - cleanup
+    - destroy

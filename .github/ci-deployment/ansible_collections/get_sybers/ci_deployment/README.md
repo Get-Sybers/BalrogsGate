@@ -60,6 +60,14 @@ gives the others to every host that it adds:
 | `ci_deployment_lint_linters` | Versions that it pins, by repository |
 | `ci_deployment_lint_languages` | Roles that lint this repository |
 
+The play runs on Linux and needs `sudo`: root makes the account `balrogsgate-lint`, which
+runs whatever the repository brings along and has no rights beyond its own folder. Each
+task that changes its account says so, and `ansible.cfg` lets no other do it. The README
+of `lint_unit` has the whole table. `CI_WORK` has to lie where that account can go, so
+not in a home that is closed to others.
+
 `make molecule` runs the scenarios of these roles, one that passes and one that has to
-fail to each. They need `requirements.txt`, `molecule-requirements.txt`, Go, `gh` and a
+fail to each. They leave out Molecule's second run, which the Ansible
+standards ask for to prove a deployment: these roles deploy nothing. They make the same
+account on the machine they run on. They need `requirements.txt`, `molecule-requirements.txt`, Go, `gh` and a
 token in `CI_GITHUB_TOKEN`.

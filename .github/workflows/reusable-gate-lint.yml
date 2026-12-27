@@ -9,6 +9,9 @@
 # Markdown, links, spelling and the comment budget. All checks report, whichever
 # failed, and a language that is only half there is told which files it lacks.
 #
+# What a repository brings along, its hooks, packages and linters, runs as an account
+# that has no rights beyond its own folder. The play makes it.
+#
 # The play comes from the commit of BalrogsGate that this workflow is of, so a
 # caller has nothing to install and no second pin to raise.
 name: Reusable | Gate | Lint

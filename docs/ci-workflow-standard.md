@@ -120,6 +120,16 @@ and has no second pin to raise. The play has two steps:
 | `lint_ansible` | `galaxy.yml` | `ansible.cfg` and a `test-requirements.txt` or `requirements.txt`, beside it or at the root; `requirements.yml` beside it; ansible-lint's version among the hooks | ansible-lint, build, and where their files are there the pins, the changelog and sanity |
 | `lint_container` | `Dockerfile` and `Containerfile`, also with a name before or behind | Nothing | hadolint, the version of a changed image |
 
+- **Nothing runs with more rights than it needs.** Hooks, packages, toolchains and
+  linters are code that the repository chooses, so they run as an account of their own,
+  `balrogsgate-lint`. It cannot become root, reads neither the checkout nor the
+  environment of the run, where the token is, and changes neither the tools nor the
+  reports. Root only makes that account and its folder. The runner's own account does
+  the downloads, each held to a checksum or to the record of who built it, and writes
+  the reports.
+- **What `prek` downloads needs a checksum.** `prek` fetches what a hook is written in,
+  such as `uv` or Node.js, by itself. The gate makes it refuse a file without a checksum.
+  That checksum comes from the server of the file, so it is no pin.
 - **A language that is only half there fails**, and every file that is missing is
   named. Without any `go.mod` a `go.sum` says that Go is here, and without any
   `galaxy.yml` an `ansible.cfg` says so of Ansible.

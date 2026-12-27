@@ -33,7 +33,6 @@ lint_ansible_checks:
   - name: ansible-lint
     enabled: true
     silent: false
-    timing: ""
     folder: .
     argv: >-
       {{ ['ansible-lint', '--profile', 'production'] + (['--config-file', lint_ansible_settings | first] if lint_ansible_settings else []) }}
@@ -41,28 +40,24 @@ lint_ansible_checks:
   - name: pins
     enabled: "{{ __lint_ansible_prefix ~ 'scripts/check_pins.py' in lint_ansible_tracked }}"
     silent: false
-    timing: ""
     folder: "{{ lint_ansible_folder }}"
     argv: "{{ ['python3', 'scripts/check_pins.py', '--resolve-git'] }}"
     environment: "{{ lint_ansible_environment }}"
   - name: changelog
     enabled: "{{ __lint_ansible_prefix ~ 'changelogs/config.yaml' in lint_ansible_tracked }}"
     silent: false
-    timing: ""
     folder: "{{ lint_ansible_folder }}"
     argv: "{{ ['antsibull-changelog', 'lint'] }}"
     environment: "{{ lint_ansible_environment }}"
   - name: build
     enabled: true
     silent: false
-    timing: ""
     folder: "{{ lint_ansible_folder }}"
     argv: "{{ ['ansible-galaxy', 'collection', 'build', '--force', '--output-path', lint_unit_temp ~ '/dist'] }}"
     environment: "{{ lint_ansible_environment }}"
 lint_ansible_sanity_check:
   name: sanity
   silent: false
-  timing: '\(?[0-9.]+(=setup\[[^]]+\]\+cmd\[[^]]+\])? seconds\)?'
   folder: "{{ lint_ansible_folder }}"
   argv: "{{ ['tox', '--ansible', '--conf', 'tox-ansible.ini', '-e', __lint_ansible_environments | join(',')] }}"
   environment: "{{ lint_ansible_environment }}"

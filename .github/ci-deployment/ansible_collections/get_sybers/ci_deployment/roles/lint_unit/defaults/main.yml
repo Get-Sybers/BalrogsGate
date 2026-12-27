@@ -58,6 +58,8 @@ lint_unit_environment:
   HOME: "{{ lint_unit_home }}"
   XDG_CACHE_HOME: "{{ lint_unit_cache }}"
   PREK_HOME: "{{ lint_unit_cache }}/prek"
+  # What prek downloads for a hook, such as uv or Node.js, has to have a checksum. By itself it only warns of a missing one.
+  PREK_DOWNLOAD_CHECKSUM_POLICY: required
   GOMODCACHE: "{{ lint_unit_cache }}/go-mod"
   GITHUB_WORKSPACE: "{{ lint_unit_checkout }}"
   RUNNER_TEMP: "{{ lint_unit_temp }}"

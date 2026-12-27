@@ -30,3 +30,15 @@ provisioner:
         ci_deployment_lint_folder: tool
         lint_go_token: "{{ lookup('ansible.builtin.env', 'CI_GITHUB_TOKEN') }}"
         __lint_go_path: "{{ ci_deployment_lint_work }}/reports/{{ inventory_hostname }} {{ item['check'] }}.log"
+# Without idempotence: these roles lint and deploy nothing, so no second run has anything to prove.
+scenario:
+  test_sequence:
+    - cleanup
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - converge
+    - verify
+    - cleanup
+    - destroy

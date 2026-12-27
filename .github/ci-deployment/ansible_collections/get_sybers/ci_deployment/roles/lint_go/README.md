@@ -28,7 +28,7 @@ the root or under `.github/`.
 | --- | --- |
 | Outcome | A report to each check. |
 | Fails for | A module without one of its files, each of which is named, a linter without a version, or a release that its own project did not build. |
-| Idempotent | Yes. A second run changes nothing. |
+| Idempotent | Yes. No scenario runs it twice, because it deploys nothing. |
 | Dry run | Names every file that is missing, installs nothing and runs no linter. |
 | Rollback | None is needed: it writes only below `ci_deployment_lint_work`, and that folder can be deleted. |
 | Privileges | It never becomes root itself. It becomes `lint_unit_account` for whatever the repository has a say in, for which it needs `sudo`; `lint_unit` makes that account. |

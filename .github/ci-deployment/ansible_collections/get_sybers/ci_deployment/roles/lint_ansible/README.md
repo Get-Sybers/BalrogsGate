@@ -26,7 +26,7 @@ or `requirements.txt`, beside it or at the root. Where that file pins ansible-co
 | --- | --- |
 | Outcome | A report to each check. |
 | Fails for | A collection without one of its files, each of which is named, a linter without a version, or a toolchain that cannot be installed. |
-| Idempotent | Yes. A second run changes nothing, and no check ends in another way than in the first. The report of the sanity tests is the one file that may differ: ansible-test lists what it installs, and the second time there is nothing. |
+| Idempotent | Yes. No scenario runs it twice, because it deploys nothing. |
 | Dry run | Names every file that is missing, installs nothing and runs no linter. |
 | Rollback | None is needed: it writes only below `ci_deployment_lint_work`, and that folder can be deleted. |
 | Privileges | It never becomes root itself. It becomes `lint_unit_account` for whatever the repository has a say in, for which it needs `sudo`; `lint_unit` makes that account. |
