@@ -1,0 +1,51 @@
+---
+# The token of the run may be in a request, so one that failed is reported without its details. That holds for every stage.
+- name: find | Read the cases
+  block:
+    - name: find | Read the branches of the cases
+      ansible.builtin.uri:
+        url: "{{ merge_cases_address }}/git/matching-refs/heads/{{ merge_cases_prefix | regex_replace('/$', '') }}"
+        headers: "{{ merge_cases_headers }}"
+        return_content: true
+      register: __merge_cases_refs
+      until: __merge_cases_refs is succeeded
+      retries: 3
+      delay: 5
+      check_mode: false
+      no_log: true
+
+    - name: find | Read what each has that the default branch has not
+      ansible.builtin.uri:
+        url: "{{ merge_cases_address }}/compare/{{ merge_cases_branch }}...{{ item }}"
+        headers: "{{ merge_cases_headers }}"
+        return_content: true
+      loop: "{{ __merge_cases_branches }}"
+      register: __merge_cases_compared
+      until: __merge_cases_compared is succeeded
+      retries: 3
+      delay: 5
+      check_mode: false
+      no_log: true
+  rescue:
+    - name: find | Report the failed read without its details
+      ansible.builtin.fail:
+        msg: The cases of {{ merge_cases_repository }} could not be read. Check that the repository exists and that the token may read its contents.
+
+- name: find | Require a case
+  ansible.builtin.assert:
+    that: __merge_cases_branches | length > 0
+    fail_msg: "{{ merge_cases_repository }} has no branch that begins with {{ merge_cases_prefix }}"
+    quiet: true
+
+- name: find | Require each to say who refuses it and why
+  ansible.builtin.assert:
+    that:
+      - item['branch'] is match('^' ~ merge_cases_prefix ~ '[a-z0-9_]+-[a-z0-9-]+\Z')
+      - item['reasons'] | length > 0
+    fail_msg: >-
+      {{ item['branch'] }} has to be named {{ merge_cases_prefix }}<gate>-<mistake>, and the message of its commit needs a line
+      '{{ merge_cases_trailer }}: ' with what the log of the gate says.
+    quiet: true
+  loop: "{{ __merge_cases_wanted }}"
+  loop_control:
+    label: "{{ item['branch'] }}"

@@ -1,0 +1,9 @@
+{# Each case: its branch, the gate in its name, and what the log of that gate has to say. #}
+{% set found = namespace(cases=[]) %}
+{% for answer in __merge_cases_compared['results'] %}
+{%   set messages = answer['json']['commits'] | map(attribute='commit.message') | join('\n') %}
+{%   set reasons = messages | regex_findall('(?m)^' ~ merge_cases_trailer ~ ': *(\\S.*?)\\s*$') %}
+{%   set gate = (answer['item'] | regex_replace('^' ~ merge_cases_prefix, '')).split('-') | first %}
+{%   set found.cases = found.cases + [{'branch': answer['item'], 'gate': gate, 'reasons': reasons}] %}
+{% endfor %}
+{{ found.cases | ansible.builtin.to_json }}

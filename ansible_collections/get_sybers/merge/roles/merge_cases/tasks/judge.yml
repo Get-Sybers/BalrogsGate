@@ -1,0 +1,9 @@
+---
+- name: judge | Require the default branch to pass, and each case to be refused
+  ansible.builtin.assert:
+    that: item['problems'] | length == 0
+    fail_msg: "{{ item['problems'] | join('; ') }}. The run: {{ item['url'] }}"
+    quiet: true
+  loop: "{{ __merge_cases_results }}"
+  loop_control:
+    label: "{{ item['branch'] }}"

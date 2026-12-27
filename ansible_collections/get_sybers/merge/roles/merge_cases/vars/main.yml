@@ -1,0 +1,19 @@
+---
+merge_cases_address: "{{ merge_cases_api }}/repos/{{ merge_cases_repository }}"
+merge_cases_headers:
+  Accept: application/vnd.github+json
+  Authorization: Bearer {{ merge_cases_token }}
+  X-GitHub-Api-Version: "2022-11-28"
+
+# ---- what tasks/find.yml has read: the branch, the gate and the reasons of each case.
+__merge_cases_branches: >-
+  {{ __merge_cases_refs['json'] | map(attribute='ref') | map('regex_replace', '^refs/heads/', '')
+     | select('match', '^' ~ merge_cases_prefix) | sort }}
+__merge_cases_wanted: "{{ lookup('ansible.builtin.template', 'cases.json.j2') | ansible.builtin.from_json }}"
+
+# ---- what tasks/read.yml has read: the runs, their jobs, and the logs of the gates that failed.
+__merge_cases_runs: "{{ __merge_cases_ended['results'] | map(attribute='json') | list }}"
+__merge_cases_jobs: "{{ __merge_cases_listed['results'] | map(attribute='json') | map(attribute='jobs') | flatten }}"
+__merge_cases_failed: >-
+  {{ __merge_cases_jobs | rejectattr('conclusion', 'in', ['success', 'skipped']) | rejectattr('name', 'equalto', merge_cases_required) | list }}
+__merge_cases_results: "{{ lookup('ansible.builtin.template', 'results.json.j2') | ansible.builtin.from_json }}"

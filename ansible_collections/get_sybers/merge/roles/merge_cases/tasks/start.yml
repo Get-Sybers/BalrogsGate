@@ -1,0 +1,23 @@
+---
+- name: start | Start the default branch and every case
+  block:
+    - name: start | Start each
+      ansible.builtin.uri:
+        url: "{{ merge_cases_address }}/actions/workflows/{{ merge_cases_workflow }}/dispatches"
+        method: POST
+        headers: "{{ merge_cases_headers }}"
+        body_format: json
+        body:
+          ref: "{{ item }}"
+          return_run_details: true
+        return_content: true
+      loop: "{{ [merge_cases_branch] + __merge_cases_branches }}"
+      register: __merge_cases_started
+      changed_when: true
+      no_log: true
+  rescue:
+    - name: start | Report the failed start without its details
+      ansible.builtin.fail:
+        msg: >-
+          A case of {{ merge_cases_repository }} could not be started. The token needs the permission actions write, and
+          {{ merge_cases_workflow }} the trigger workflow_dispatch, on the default branch and on the branch of every case.

@@ -1,0 +1,20 @@
+---
+- name: validate | Require a repository to ask about
+  ansible.builtin.assert:
+    that:
+      - merge_cases_repository is match('^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z')
+      - merge_cases_api is match('^https?://[A-Za-z0-9.:/_-]+\Z')
+      - merge_cases_branch is match('^[A-Za-z0-9._/-]+\Z')
+      - merge_cases_workflow is match('^[A-Za-z0-9._-]+\.ya?ml\Z')
+      - merge_cases_prefix is match('^[A-Za-z0-9_-]+/\Z')
+      - merge_cases_trailer is match('^[A-Za-z]+(-[A-Za-z]+)*\Z')
+      - merge_cases_order | reject('match', '^[a-z0-9_]+\Z') | length == 0
+      - merge_cases_attempts > 0
+      - merge_cases_delay >= 0
+    fail_msg: The cases need an owner/name repository, the API address, the default branch, a workflow file and a prefix that ends in a slash.
+
+- name: validate | Require a token
+  ansible.builtin.assert:
+    that: merge_cases_token | length > 0
+    fail_msg: To start a case takes the token of a run in {{ merge_cases_repository }}, with the permission actions write.
+  no_log: true

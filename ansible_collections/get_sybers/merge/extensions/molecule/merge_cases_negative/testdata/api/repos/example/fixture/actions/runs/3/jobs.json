@@ -1,0 +1,29 @@
+{
+  "total_count": 4,
+  "jobs": [
+    {
+      "id": 31,
+      "run_id": 3,
+      "name": "screen / Screen",
+      "conclusion": "success"
+    },
+    {
+      "id": 32,
+      "run_id": 3,
+      "name": "lint / Lint",
+      "conclusion": "failure"
+    },
+    {
+      "id": 33,
+      "run_id": 3,
+      "name": "go",
+      "conclusion": "skipped"
+    },
+    {
+      "id": 34,
+      "run_id": 3,
+      "name": "all_green",
+      "conclusion": "failure"
+    }
+  ]
+}

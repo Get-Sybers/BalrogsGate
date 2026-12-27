@@ -1,0 +1,23 @@
+---
+- name: Validate the inputs
+  ansible.builtin.import_tasks: validate.yml
+
+- name: Find the cases
+  ansible.builtin.import_tasks: find.yml
+
+# A dry run ends here: to go on it would have to start something.
+- name: Start them
+  ansible.builtin.import_tasks: start.yml
+  when: not ansible_check_mode
+
+- name: Wait for them
+  ansible.builtin.import_tasks: follow.yml
+  when: not ansible_check_mode
+
+- name: Read how they ended
+  ansible.builtin.import_tasks: read.yml
+  when: not ansible_check_mode
+
+- name: Judge them
+  ansible.builtin.import_tasks: judge.yml
+  when: not ansible_check_mode

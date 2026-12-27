@@ -7,7 +7,7 @@ license:
   - MIT
 authors:
   - Get-Sybers
-description: Holds the rules that GitHub enforces on the default branch to the gate and to the rule files of the repository.
+description: Holds the rules of the default branch to the files of the repository, and the gates to their test cases.
 tags:
   - tools
 dependencies:

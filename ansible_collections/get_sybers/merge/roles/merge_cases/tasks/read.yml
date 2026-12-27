@@ -1,0 +1,33 @@
+---
+- name: read | Read how the runs ended
+  block:
+    - name: read | Read the jobs of each run
+      ansible.builtin.uri:
+        url: "{{ merge_cases_address }}/actions/runs/{{ item['id'] }}/jobs?per_page=100"
+        headers: "{{ merge_cases_headers }}"
+        return_content: true
+      loop: "{{ __merge_cases_runs }}"
+      register: __merge_cases_listed
+      until: __merge_cases_listed is succeeded
+      retries: 3
+      delay: 5
+      no_log: true
+
+    # GitHub sends the reader on to where it keeps its logs. The token is not for there.
+    - name: read | Read the log of each job that failed
+      ansible.builtin.uri:
+        url: "{{ merge_cases_address }}/actions/jobs/{{ item['id'] }}/logs"
+        headers: "{{ merge_cases_headers }}"
+        unredirected_headers:
+          - Authorization
+        return_content: true
+      loop: "{{ __merge_cases_failed }}"
+      register: __merge_cases_logs
+      until: __merge_cases_logs is succeeded
+      retries: 3
+      delay: 5
+      no_log: true
+  rescue:
+    - name: read | Report the failed read without its details
+      ansible.builtin.fail:
+        msg: The runs of {{ merge_cases_repository }} have ended, and their jobs or logs could not be read.

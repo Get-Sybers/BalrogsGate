@@ -1,0 +1,10 @@
+{
+  "behind_by": 0,
+  "commits": [
+    {
+      "commit": {
+        "message": "docs: point to the guide\n\nRefused-because: docs/guide.md\n"
+      }
+    }
+  ]
+}

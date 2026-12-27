@@ -1,0 +1,40 @@
+{# What is wrong with each run. The default branch has to be green. A case has to be refused by the gate in its name, by no other, with
+    nothing started behind that gate, and with its reason in the log. The name of a job begins with that of its gate. #}
+{% set found = namespace(results=[]) %}
+{% for run in __merge_cases_runs %}
+{%   set jobs = __merge_cases_jobs | selectattr('run_id', 'equalto', run['id']) | list %}
+{%   set failed = __merge_cases_failed | selectattr('run_id', 'equalto', run['id']) | list %}
+{%   set wrong = namespace(problems=[]) %}
+{%   if run['head_branch'] == merge_cases_branch %}
+{%     if run['conclusion'] != 'success' %}
+{%       set wrong.problems = ['it has no mistake in it and ended as ' ~ run['conclusion'] ~ (': ' ~ failed | map(attribute='name') | join(', ') if failed else '')] %}
+{%     endif %}
+{%   else %}
+{%     set case = __merge_cases_wanted | selectattr('branch', 'equalto', run['head_branch']) | first %}
+{%     set gate = '^' ~ case['gate'] ~ '( / |$)' %}
+{%     set open = merge_cases_order[:merge_cases_order.index(case['gate']) + 1] if case['gate'] in merge_cases_order else [] %}
+{%     set mine = failed | selectattr('name', 'match', gate) | list %}
+{%     set others = failed | rejectattr('name', 'match', gate) | map(attribute='name') | list %}
+{%     set logs = __merge_cases_logs['results'] | selectattr('item.id', 'in', mine | map(attribute='id') | list) | map(attribute='content') | join('\n') %}
+{%     if not mine %}
+{%       set wrong.problems = wrong.problems + ['the gate ' ~ case['gate'] ~ ' has let it through'] %}
+{%     endif %}
+{%     if others %}
+{%       set wrong.problems = wrong.problems + ['this failed as well: ' ~ others | join(', ')] %}
+{%     endif %}
+{%     if jobs | selectattr('name', 'equalto', merge_cases_required) | selectattr('conclusion', 'equalto', 'failure') | length == 0 %}
+{%       set wrong.problems = wrong.problems + [merge_cases_required ~ ' did not fail'] %}
+{%     endif %}
+{%     if open %}
+{%       set behind = jobs | rejectattr('name', 'match', '^(' ~ (open + [merge_cases_required]) | join('|') ~ ')( / |$)') | rejectattr('conclusion', 'equalto', 'skipped') | map(attribute='name') | list %}
+{%       if behind %}
+{%         set wrong.problems = wrong.problems + ['this started behind the gate ' ~ case['gate'] ~ ': ' ~ behind | join(', ')] %}
+{%       endif %}
+{%     endif %}
+{%     for reason in case['reasons'] if mine and reason not in logs %}
+{%       set wrong.problems = wrong.problems + ['the log of the gate does not say: ' ~ reason] %}
+{%     endfor %}
+{%   endif %}
+{%   set found.results = found.results + [{'branch': run['head_branch'], 'url': run['html_url'], 'problems': wrong.problems}] %}
+{% endfor %}
+{{ found.results | ansible.builtin.to_json }}

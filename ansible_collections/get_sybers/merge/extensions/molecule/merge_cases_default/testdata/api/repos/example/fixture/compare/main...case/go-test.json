@@ -1,0 +1,10 @@
+{
+  "behind_by": 0,
+  "commits": [
+    {
+      "commit": {
+        "message": "fix: greet\n\nRefused-because: FAIL\nRefused-because: TestGreet\n"
+      }
+    }
+  ]
+}

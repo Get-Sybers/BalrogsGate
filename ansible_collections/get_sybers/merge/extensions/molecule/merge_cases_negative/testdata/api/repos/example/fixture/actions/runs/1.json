@@ -1,0 +1,7 @@
+{
+  "id": 1,
+  "head_branch": "main",
+  "status": "completed",
+  "conclusion": "failure",
+  "html_url": "https://example.com/runs/1"
+}

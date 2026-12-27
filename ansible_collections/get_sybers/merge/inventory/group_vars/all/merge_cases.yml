@@ -1,0 +1,5 @@
+---
+merge_cases_repository: "{{ lookup('ansible.builtin.env', 'GITHUB_REPOSITORY') }}"
+merge_cases_branch: "{{ lookup('ansible.builtin.env', 'CI_DEFAULT_BRANCH') }}"
+merge_cases_api: "{{ lookup('ansible.builtin.env', 'GITHUB_API_URL', default='https://api.github.com') }}"
+merge_cases_token: "{{ lookup('ansible.builtin.env', 'CI_GITHUB_TOKEN') }}"
