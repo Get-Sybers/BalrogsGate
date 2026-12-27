@@ -8,7 +8,7 @@ calls BalrogsGate gets.
 | --- | --- | --- |
 | What it is | The scripts in `tests/`, the Molecule scenarios, and each gate run on a stand-in | An ordinary repository: hello, world, in every language that has a gate |
 | What it runs | The commit of the pull request | `main` of BalrogsGate, or [a branch](#trying-a-branch-before-it-is-merged) |
-| When | On every pull request, and on `main` | Every night, and when somebody asks for it |
+| When | On every pull request, and on `main` | When BalrogsGate has a new release, and when somebody asks for it |
 | It passes when | It is green | The clean repository is green, and each mistake is refused by the right gate |
 
 ## In BalrogsFurnace
@@ -46,7 +46,8 @@ A case that is green, or red somewhere else, shows a fault of BalrogsGate.
 ### Running the cases
 
 [`cases.yml`](https://github.com/Get-Sybers/BalrogsFurnace/blob/main/.github/workflows/cases.yml)
-of BalrogsFurnace runs all of them every night, and a clean `main` with them. To run them now:
+of BalrogsFurnace runs all of them, and a clean `main` with them. A new release of BalrogsGate
+[starts it](#what-starts-them-for-a-release), and nothing does at a set time. Before a release, start it by hand:
 
 ```bash
 gh workflow run cases.yml --repo Get-Sybers/BalrogsFurnace
@@ -78,6 +79,25 @@ gh pr create --repo Get-Sybers/BalrogsFurnace --draft --base main \
   again, on a closed pull request too.
 - **A pull request tests the case merged with `main`, and the play tests the branch as it is.** A case in
   conflict with `main` does not run as a pull request at all. Rebase it.
+
+### What starts them for a release
+
+The token of a run reaches its own repository alone, so a release here cannot start anything there with it.
+[`cases.yml`](../.github/workflows/cases.yml) of BalrogsGate has a token for that, and for that alone:
+
+| | |
+| --- | --- |
+| Token | Fine-grained, of the owner, for the repository BalrogsFurnace alone, with **Actions: read and write**. It runs out after 90 days |
+| Kept as | `BALROGSGATE_STARTS_FURNACE_CASES`, a secret of the environment `furnace-cases` of BalrogsGate. Never a secret of the whole repository: a workflow on any branch could read that |
+| Environment | **Selected branches and tags**: the tags `v*` and nothing else. No required reviewer, for the release was the owner's step |
+| Who may make such a tag | A ruleset lets the owner alone make a tag `v*`, and nobody move or delete one |
+| Given to | One job without a checkout and without an action |
+
+GitHub has no smaller permission that can start a run. Whoever has the token can also cancel and delete the runs of
+BalrogsFurnace, and approve one that waits. It changes no code and no setting, and reaches no other repository. If it is lost,
+delete it: the cases can still be started by hand. When it has run out, the job of the next release fails and
+says so; make a new one, put it in its place, and start the job again with
+`gh workflow run cases.yml --repo Get-Sybers/BalrogsGate --ref vX.Y.Z`.
 
 ### Trying a branch before it is merged
 
@@ -113,10 +133,9 @@ A gate that refuses something new gets a case, and so does a fault that a caller
 
 Its cases are broken on purpose and everybody can read them, so nothing may depend on it:
 
-- **It holds no secret** and has no runner of its own.
+- **BalrogsFurnace holds no secret** and has no runner of its own.
 - **BalrogsGate takes nothing from it.** No workflow here checks it out or reads a result of it.
-- **No token joins the two.** The token of a run reaches its own repository alone. So BalrogsFurnace
-  fetches the play and starts its own cases with the token that GitHub makes for each run. That token ends with
+- **It starts its own cases**, with the play from BalrogsGate and the token that GitHub makes for each run. That token ends with
   the job. It may start, cancel and delete the runs of BalrogsFurnace and read its code, and it cannot change the code.
 - **Its settings are [those of every public repository](caller-implementation.md#required-settings-in-every-calling-repository).**
   The one that counts most is the approval for pull requests from outside: without it a

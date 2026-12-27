@@ -1,0 +1,62 @@
+---
+# A new release of BalrogsGate starts the test cases in BalrogsFurnace. Their result is there.
+#
+# That takes a token, for the one of a run reaches its own repository alone. It may manage the runs of BalrogsFurnace and
+# nothing else, and lies in the environment furnace-cases, which lets in the tags v* alone. The job that is given it has no
+# checkout and runs only the runner's own gh.
+name: Cases
+
+on:
+  release:
+    types:
+      - published
+  # Once more for a release that is out: gh workflow run cases.yml --ref vX.Y.Z
+  workflow_dispatch:
+  # A pull request that changes this file runs the first job alone.
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/cases.yml
+
+permissions:
+  contents: none
+
+jobs:
+  ready:
+    name: BalrogsFurnace can be started
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Its workflow is there and takes a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/Get-Sybers/BalrogsFurnace/contents/.github/workflows/cases.yml --jq .content | base64 -d > cases.yml
+          yq -e '.on.workflow_dispatch.inputs.release.type == "string"' cases.yml
+
+  start:
+    name: Start the cases
+    needs:
+      - ready
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: furnace-cases
+    permissions:
+      contents: none
+    steps:
+      - name: Start them for this release
+        env:
+          GH_TOKEN: ${{ secrets.BALROGSGATE_STARTS_FURNACE_CASES }}
+          RELEASE: ${{ github.ref_name }}
+        run: |
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::The environment furnace-cases holds no secret BALROGSGATE_STARTS_FURNACE_CASES. docs/testing.md says how it is set up."
+            exit 1
+          fi
+          run="$(gh api -X POST repos/Get-Sybers/BalrogsFurnace/actions/workflows/cases.yml/dispatches \
+            -f ref=main -f "inputs[release]=$RELEASE" -F return_run_details=true --jq .html_url)"
+          echo "The cases for $RELEASE: $run" | tee -a "$GITHUB_STEP_SUMMARY"

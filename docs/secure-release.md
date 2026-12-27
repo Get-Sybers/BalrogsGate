@@ -10,7 +10,7 @@ adapters `lint.sh`, `test.sh`, `build.sh` and `deploy.sh`. Use the same `staging
 
 | Caller | Distribution | Trust boundary |
 | --- | --- | --- |
-| Private and public | Thin caller uses `Get-Sybers/BalrogsGate/.github/workflows/<file>@vX.Y.Z`. No access setting or token is needed because BalrogsGate is public. | Pin an exact, immutable release and review version bumps. BalrogsGate holds no secrets; its workflow definitions and logs are public. |
+| Private and public | Thin caller uses `Get-Sybers/BalrogsGate/.github/workflows/<file>@vX.Y.Z`. No access setting or token is needed because BalrogsGate is public. | Pin an exact, immutable release and review version bumps. No caller is given a secret of BalrogsGate; its workflow definitions and logs are public. |
 
 Copy the matching `templates/ci-*.yml` and, where needed, `release.yml`,
 `links.yml`, `update.yml` and `scorecard.yml`, replacing
