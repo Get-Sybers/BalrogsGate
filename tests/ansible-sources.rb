@@ -77,6 +77,7 @@ GALAXY = "ansible-galaxy"
   "setup.sh" => "\"$VENV/bin/#{GALAXY}\" collection install \\\n  -r requirements.yml \\\n  --offline || exit 1\n",
   "verify.sh" => "#{GALAXY} collection verify --offline ansible.posix\n", "roles.sh" => "#{GALAXY} role install --no-deps -r requirements.yml\n",
   "words.rb" => "run!(\"#{GALAXY}\", \"role\", \"install\", \"--no-deps\", \"-r\", list)\nrun!('#{GALAXY}', 'collection', 'install', '--offline', '-r', list)\n",
+  "bake.yml" => "fail_msg: Install them (#{GALAXY} collection install -r requirements.yml -p <path>), then run again.\n",
   "other.sh" => "#{GALAXY} collection build --force; #{GALAXY} collection list\n", "note.sh" => "# #{GALAXY} collection install ansible.posix\n",
   "README.md" => "Run `#{GALAXY} collection install` first.\n\n```sh\nmake deps\n```\n\nThen `#{GALAXY} collection verify`.\n",
   "CHANGELOG.md" => "```sh\n#{GALAXY} collection install ansible.posix\n```\n" }.each do |path, body|
@@ -93,6 +94,7 @@ end
   "role.sh" => ["#{GALAXY} role install --no-deps geerlingguy.docker\n", 1, "write --no-deps -r <list>"],
   "roles.sh" => ["#{GALAXY} role install -r requirements.yml\n", 1, "write --no-deps -r <list>"],
   "both.sh" => ["#{GALAXY} install -r requirements.yml\n", 1, "write #{GALAXY} collection install --offline, or role install"],
+  "docs/how.md" => ["```sh\n#{GALAXY} collection install -r requirements.yml -p <path>\n```\n", 2, "write --offline"],
   "README.md" => ["Install it:\n\n```sh\n#{GALAXY} collection install ansible.posix\n```\n", 4, "write --offline"] }.each do |path, (body, line, message)|
   ok, found = judge(path => body)
   fail!("#{path}: #{found}") if ok || found.size != 1 || !found.first.start_with?("::error file=#{path},line=#{line}::") || !found.first.include?(message)

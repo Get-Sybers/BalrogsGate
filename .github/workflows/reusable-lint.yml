@@ -159,12 +159,14 @@ jobs:
               if (call ~ /collection/ && call !~ /download/) return args ~ /--offline/ ? "" : "--offline"
               return args ~ /--no-deps/ && args ~ /[ \t"\047](-r|--role-file|--requirements-file)[ \t="\047]/ ? "" : "--no-deps -r <list>"
             }
-            function judge(text,   call, flags) {
+            function judge(text,   call, args, flags) {
               while (match(text, /ansible-galaxy["\047]?,?[ \t]+(["\047]?(collection|role)["\047]?,?[ \t]+)?["\047]?(install|verify|download)/)) {
                 call = substr(text, RSTART, RLENGTH)
                 text = substr(text, RSTART + RLENGTH)
                 match(text, /[;|&\140)]|$/)
-                flags = lacks(call, substr(text, 1, RSTART - 1))
+                args = substr(text, 1, RSTART - 1)
+                # Outside Markdown a <placeholder> stands in a message, which nothing runs.
+                flags = FILENAME !~ /\.md$/ && args ~ /<[a-z-]+>/ ? "" : lacks(call, args)
                 gsub(/["\047,]/, "", call)
                 if (flags != "") print FILENAME "|" from "|" call "|" flags
               }

@@ -154,7 +154,8 @@ check off. It reads two things:
 - **The commands:** `ansible-galaxy collection install` and `collection verify` carry
   `--offline`, and `role install` carries `--no-deps` and a list. Without the flag,
   `ansible-galaxy` fetches from Galaxy whatever a list forgets. The check reads
-  workflows, scripts, Makefiles, plays and the fenced blocks of Markdown.
+  workflows, scripts, Makefiles, plays and the fenced blocks of Markdown. A
+  message in a play, which has a `<placeholder>` where a command has a path, is left alone.
 
 ```yaml
 collections:
