@@ -1,18 +1,32 @@
 ---
-# One row to a role. Its files are patterns of names, in the order in which they count: the first that any file
-# of the repository matches says in which folders the language is, and each of those is linted by itself. With
-# `whole` the repository is linted as one. A new language is a role named lint_<language> and a row here.
+# One row to a language: its role, and the names of the files it is managed with, as patterns. Every folder with a file
+# of the first name is linted by itself. Where none has one, the second name says that the language is here. A language
+# with `whole` is linted once for the repository. A new language is a role named lint_<language> and a row here.
 lint_find_languages:
   - role: lint_common
-    files: ['.+']
+    name: '.+'
+    otherwise: '.+'
     whole: true
   - role: lint_go
-    files: ['go\.mod', 'go\.sum']
+    name: 'go\.mod'
+    otherwise: 'go\.sum'
+    whole: false
   - role: lint_ansible
-    files: ['galaxy\.yml', 'ansible\.cfg']
+    name: 'galaxy\.yml'
+    otherwise: 'ansible\.cfg'
+    whole: false
   - role: lint_container
-    files: ['(Dockerfile|Containerfile)(\.(?!j2$|dockerignore$)[^/]*)?|[^/]+\.(Dockerfile|Containerfile)']
+    name: '(Dockerfile|Containerfile)(\.(?!j2$|dockerignore$)[^/]*)?|[^/]+\.(Dockerfile|Containerfile)'
+    otherwise: '(Dockerfile|Containerfile)'
     whole: true
 # Test data and other people's code are not the repository's.
 lint_find_elsewhere: '(^|/)(testdata|vendor|third_party|node_modules)/'
+lint_find_folder_name: '^[A-Za-z0-9._/-]+\Z'
+lint_find_hooks_files:
+  - .github/.pre-commit-config.yaml
+  - .pre-commit-config.yaml
 lint_find_separator: "\0"
+# What the tasks add to.
+__lint_find_units: []
+__lint_find_hooks:
+  repos: []

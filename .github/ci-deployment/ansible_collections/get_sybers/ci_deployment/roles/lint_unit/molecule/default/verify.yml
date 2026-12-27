@@ -1,0 +1,38 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: lint_unit-verify | find the reports
+      ansible.builtin.find:
+        paths: "{{ ci_deployment_lint_work }}/reports"
+        patterns: "*.log"
+      register: __lint_unit_reports
+
+    - name: lint_unit-verify | require one report to a check
+      ansible.builtin.assert:
+        that: __lint_unit_reports['matched'] == 2
+        fail_msg: "Expected 2 reports, and found {{ __lint_unit_reports['files'] | map(attribute='path') | map('basename') | join(', ') }}."
+
+    - name: lint_unit-verify | require the ending of each check
+      ansible.builtin.assert:
+        that: lookup('ansible.builtin.file', __lint_unit_path).splitlines() | first == item['ending']
+        fail_msg: "{{ item['check'] }} has to have {{ item['ending'] }}: {{ lookup('ansible.builtin.file', __lint_unit_path) }}"
+        quiet: true
+      loop:
+        - check: tool
+          ending: passed
+        - check: clone
+          ending: passed
+      loop_control:
+        label: "{{ item['check'] }}"
+
+    - name: lint_unit-verify | read the clone
+      ansible.builtin.slurp:
+        src: "{{ ci_deployment_lint_work }}/units/{{ inventory_hostname }}/checkout/README.md"
+      register: __lint_unit_readme
+
+    - name: lint_unit-verify | require a clone of the fixture
+      ansible.builtin.assert:
+        that: __lint_unit_readme['content'] | ansible.builtin.b64decode == '# A repository to clone\n'
+        fail_msg: The clone does not hold the file of the fixture.

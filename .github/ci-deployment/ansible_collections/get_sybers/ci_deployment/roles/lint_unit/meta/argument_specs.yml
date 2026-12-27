@@ -1,35 +1,171 @@
 ---
 argument_specs:
   main:
-    short_description: Lint one host of the inventory that lint_find has made.
+    short_description: Give a host its own clone of a repository to lint.
     options:
-      lint_unit_role:
-        type: str
-        required: true
-        description: The role of the language.
-      lint_unit_folder:
-        type: str
-        description: The folder that is linted, relative to the checkout.
-      lint_unit_files:
-        type: list
-        elements: str
-        description: The files that the language was found by.
-      lint_unit_repository:
-        type: list
-        elements: str
-        required: true
-        description: Every tracked file that is the repository's own.
-      lint_unit_hooks:
-        type: dict
-        description: The hooks' file, which names the versions of the linters.
       lint_unit_source:
         type: str
-        required: true
-        description: Absolute path to the checkout. Each host works on a copy of it.
+        description: Absolute path of the checkout that is linted.
+      lint_unit_commit:
+        type: str
+        description: Full commit of the checkout.
       lint_unit_work:
         type: str
-        required: true
-        description: Absolute path to the folder that holds the copies and the reports.
-      lint_unit_runner:
+        description: Absolute path of a folder to work in.
+      lint_unit_place:
         type: str
-        description: The program that runs one check, given its log and its script.
+        description: The folder of this host alone.
+      lint_unit_checkout:
+        type: str
+        description: Its clone of the checkout.
+      lint_unit_temp:
+        type: str
+        description: Its folder for what a check writes.
+      lint_unit_bin:
+        type: str
+        description: The folder of the programs, which comes first on the path of a check.
+      lint_unit_downloads:
+        type: str
+        description: The folder of the releases that were downloaded.
+      lint_unit_programs:
+        type: str
+        description: The folder that they are unpacked into.
+      lint_unit_reports:
+        type: str
+        description: The folder of the reports, one to a check.
+      lint_unit_owner:
+        type: str
+        description: Owner of the files that are written.
+      lint_unit_group:
+        type: str
+        description: Group of the files that are written.
+      lint_unit_command:
+        type: list
+        elements: str
+        description: What stands in front of every check.
+      lint_unit_environment:
+        type: dict
+        description: The environment of every check.
+  check:
+    short_description: Run one linter and keep a report of what it said.
+    options:
+      lint_unit_check:
+        type: dict
+        required: true
+        description: The linter to run.
+        options:
+          name:
+            type: str
+            required: true
+            description: Name of the check, and of its report.
+          argv:
+            type: list
+            elements: str
+            required: true
+            description: The command, one entry to an argument.
+          folder:
+            type: str
+            required: true
+            description: Folder in the checkout to run in.
+          environment:
+            type: dict
+            required: true
+            description: What to add to lint_unit_environment.
+          silent:
+            type: bool
+            required: true
+            description: Whether any output is a failure, for a linter that ends well all the same.
+          timing:
+            type: str
+            required: true
+            description: Pattern of the time it took, which the report leaves out.
+          enabled:
+            type: bool
+            description: Whether the caller runs it. The caller has read it already.
+  tool:
+    short_description: Download a release and put its program on the path.
+    options:
+      lint_unit_tool:
+        type: dict
+        required: true
+        description: The release to install.
+        options:
+          name:
+            type: str
+            required: true
+            description: Name of the program on the path.
+          url:
+            type: str
+            required: true
+            description: Address of the release.
+          checksum:
+            type: str
+            required: true
+            description: Checksum of the release as algorithm and digest, or nothing where the caller verifies it.
+          packed:
+            type: bool
+            required: true
+            description: Whether the release is an archive.
+          program:
+            type: str
+            required: true
+            description: Path of the program in the archive.
+  download:
+    short_description: Download a release, held to its checksum.
+    options:
+      lint_unit_tool:
+        type: dict
+        required: true
+        description: The release to install.
+        options:
+          name:
+            type: str
+            required: true
+            description: Name of the program on the path.
+          url:
+            type: str
+            required: true
+            description: Address of the release.
+          checksum:
+            type: str
+            required: true
+            description: Checksum of the release as algorithm and digest, or nothing where the caller verifies it.
+          packed:
+            type: bool
+            required: true
+            description: Whether the release is an archive.
+          program:
+            type: str
+            required: true
+            description: Path of the program in the archive.
+  program:
+    short_description: Put the program of a downloaded release on the path.
+    options:
+      lint_unit_tool:
+        type: dict
+        required: true
+        description: The release to install.
+        options:
+          name:
+            type: str
+            required: true
+            description: Name of the program on the path.
+          url:
+            type: str
+            required: true
+            description: Address of the release.
+          checksum:
+            type: str
+            required: true
+            description: Checksum of the release as algorithm and digest, or nothing where the caller verifies it.
+          packed:
+            type: bool
+            required: true
+            description: Whether the release is an archive.
+          program:
+            type: str
+            required: true
+            description: Path of the program in the archive.
+  verdict:
+    short_description: Fail the host when a check has failed.
+    options: {}

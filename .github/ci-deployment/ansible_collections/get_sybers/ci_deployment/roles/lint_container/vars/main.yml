@@ -1,16 +1,20 @@
 ---
-lint_container_tools:
-  - {name: hadolint, script: install-hadolint, needed: true, when: true, at: ../temp}
+lint_container_settings: "{{ ['.github/.hadolint.yaml'] | select('in', lint_container_tracked) | list }}"
 
 lint_container_checks:
   - name: hadolint
-    script: hadolint
-    when: true
-    env:
-      DOCKERFILES: "{{ lint_unit_files | ansible.builtin.to_json }}"
+    enabled: true
+    silent: false
+    timing: ""
+    folder: .
+    argv: "{{ ['hadolint'] + (['--config', lint_container_settings | first] if lint_container_settings else []) + lint_container_files }}"
+    environment: {}
   - name: image version
-    script: image-version
-    when: "{{ lint_container_version_arg != '' }}"
-    env:
-      EVENT: "{{ lookup('ansible.builtin.env', 'GITHUB_EVENT_NAME') }}"
-      VERSION_ARG: "{{ lint_container_version_arg }}"
+    enabled: "{{ lint_container_version_argument | length > 0 }}"
+    silent: false
+    timing: ""
+    folder: .
+    argv: "{{ ['bash', '--noprofile', '--norc', '-eo', 'pipefail', role_path ~ '/files/image-version.sh'] }}"
+    environment:
+      EVENT: "{{ lint_container_event }}"
+      VERSION_ARG: "{{ lint_container_version_argument }}"

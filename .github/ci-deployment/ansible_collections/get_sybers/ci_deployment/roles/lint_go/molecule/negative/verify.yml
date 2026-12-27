@@ -1,0 +1,15 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: lint_go-verify | read what the role said
+      ansible.builtin.set_fact:
+        __lint_go_said: "{{ lookup('ansible.builtin.file', ci_deployment_lint_source ~ '/../refused.json') }}"
+
+    - name: lint_go-verify | require a clean error that names the fault
+      ansible.builtin.assert:
+        that:
+          - "'Go is here, and tool/go.sum is missing.' in __lint_go_said"
+          - "'Go is here, and tool/.golangci.yml is missing.' in __lint_go_said"
+        fail_msg: "The role has to refuse it by name, and said {{ __lint_go_said }}."

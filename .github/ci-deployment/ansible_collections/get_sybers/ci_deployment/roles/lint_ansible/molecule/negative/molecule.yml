@@ -1,0 +1,30 @@
+---
+# The negative scenario: what the role has to refuse, and that it does so with a clean error.
+prerun: false
+driver:
+  name: default
+platforms:
+  - name: collection
+provisioner:
+  name: ansible
+  env:
+    ANSIBLE_COLLECTIONS_PATH: ${MOLECULE_PROJECT_DIRECTORY}/../../../../..
+    ANSIBLE_INJECT_FACTS_AS_VARS: "false"
+  inventory:
+    group_vars:
+      all:
+        ansible_connection: local
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+        ci_deployment_lint_source: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/source"
+        ci_deployment_lint_work: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/work"
+        # Git keeps the commit in the file that HEAD names.
+        ci_deployment_lint_commit: >-
+          {{ lookup('ansible.builtin.file', ci_deployment_lint_source ~ '/.git/refs/heads/'
+             ~ (lookup('ansible.builtin.file', ci_deployment_lint_source ~ '/.git/HEAD') | basename)) }}
+        ci_deployment_lint_tracked:
+          - collection/galaxy.yml
+        ci_deployment_lint_linters:
+          https://github.com/ansible/ansible-lint: v26.11.1
+        ci_deployment_lint_folder: collection
+        lint_ansible_python_version: "3"
+        __lint_ansible_path: "{{ ci_deployment_lint_work }}/reports/{{ inventory_hostname }} {{ item['check'] }}.log"

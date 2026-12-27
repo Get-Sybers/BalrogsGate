@@ -1,60 +1,26 @@
 ---
-- name: lint_ansible-main | require the files that Ansible is managed with
+- name: lint_ansible-main | read what the collection is
+  ansible.builtin.import_tasks: inspect.yml
+
+- name: lint_ansible-main | validate the inputs and the collection
+  ansible.builtin.import_tasks: validate.yml
+
+- name: lint_ansible-main | install the toolchain
+  ansible.builtin.import_tasks: install.yml
+  when: not ansible_check_mode
+  tags:
+    - install
+
+- name: lint_ansible-main | run every check that is enabled
   ansible.builtin.include_role:
     name: get_sybers.ci_deployment.lint_unit
-    tasks_from: needs.yml
-  vars:
-    lint_unit_needs: "{{ lint_ansible_needs }}"
-
-- name: lint_ansible-main | make a home of its own
-  ansible.builtin.file:
-    path: "{{ lint_unit_place }}/home"
-    state: directory
-    mode: "0755"
-
-- name: lint_ansible-main | make a Python of its own
-  ansible.builtin.command:
-    argv: ["python{{ lint_ansible_python }}", -m, venv, "{{ lint_unit_place }}/venv"]
-    creates: "{{ lint_unit_place }}/venv/bin/python3"
-
-- name: lint_ansible-main | run every check over the collection
-  ansible.builtin.include_role:
-    name: get_sybers.ci_deployment.lint_unit
-    tasks_from: check.yml
-  loop: "{{ lint_ansible_checks | selectattr('when') }}"
+    tasks_from: check
+  loop: "{{ lint_ansible_checks | selectattr('enabled') }}"
   loop_control:
     loop_var: lint_unit_check
-    label: "{{ lint_unit_check.name }}"
+    label: "{{ lint_unit_check['name'] }}"
+  when: not ansible_check_mode
 
-- name: lint_ansible-main | run the sanity tests that tox-ansible finds
-  when: lint_ansible_sanity
-  vars:
-    lint_ansible_found: >-
-      {{ (lint_ansible_output.content | ansible.builtin.b64decode
-          | ansible.builtin.regex_search('envlist[^\[]*(\[.*\])', '\1') | default(['[]'], true) | first
-          | ansible.builtin.from_json) | map(attribute='name') | list }}
-  block:
-    - name: lint_ansible-main | read the environments
-      ansible.builtin.slurp:
-        src: "{{ lint_unit_place }}/temp/output"
-      register: lint_ansible_output
-
-    - name: lint_ansible-main | require at least one
-      ansible.builtin.assert:
-        that: lint_ansible_found | length > 0
-        fail_msg: tox-ansible found no sanity environment.
-        quiet: true
-
-    - name: lint_ansible-main | run each environment
-      ansible.builtin.include_role:
-        name: get_sybers.ci_deployment.lint_unit
-        tasks_from: check.yml
-      loop: "{{ lint_ansible_found }}"
-      loop_control:
-        loop_var: lint_ansible_environment
-      vars:
-        lint_unit_check:
-          name: "{{ lint_ansible_environment }}"
-          script: sanity
-          at: "{{ lint_unit_folder }}"
-          env: "{{ lint_ansible_env | combine({'TOX_ENV': lint_ansible_environment}) }}"
+- name: lint_ansible-main | run the sanity tests
+  ansible.builtin.include_tasks: sanity.yml
+  when: lint_ansible_sanity_enabled and not ansible_check_mode

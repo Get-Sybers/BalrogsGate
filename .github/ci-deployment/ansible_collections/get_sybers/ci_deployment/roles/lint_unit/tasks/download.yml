@@ -1,0 +1,15 @@
+---
+# Hosts of one language share the file: the first downloads it, and the others find it there.
+- name: lint_unit-download | download {{ lint_unit_tool['name'] }}
+  ansible.builtin.get_url:
+    url: "{{ lint_unit_tool['url'] }}"
+    dest: "{{ lint_unit_downloads }}/{{ lint_unit_tool['url'] | basename }}"
+    checksum: "{{ lint_unit_tool['checksum'] }}"
+    owner: "{{ lint_unit_owner }}"
+    group: "{{ lint_unit_group }}"
+    mode: "0644"
+  register: __lint_unit_download
+  until: __lint_unit_download is succeeded
+  retries: 5
+  delay: 5
+  throttle: 1

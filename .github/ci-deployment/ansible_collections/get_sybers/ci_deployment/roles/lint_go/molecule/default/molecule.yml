@@ -1,0 +1,37 @@
+---
+# Runs on the machine itself, below the ephemeral folder of the scenario.
+prerun: false
+driver:
+  name: default
+platforms:
+  - name: module
+provisioner:
+  name: ansible
+  env:
+    ANSIBLE_COLLECTIONS_PATH: ${MOLECULE_PROJECT_DIRECTORY}/../../../../..
+    ANSIBLE_INJECT_FACTS_AS_VARS: "false"
+    # The structure of a module holds its path to the repository it is in.
+    GITHUB_REPOSITORY: Example/fixture
+  inventory:
+    group_vars:
+      all:
+        ansible_connection: local
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+        ci_deployment_lint_source: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/source"
+        ci_deployment_lint_work: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/work"
+        # Git keeps the commit in the file that HEAD names.
+        ci_deployment_lint_commit: >-
+          {{ lookup('ansible.builtin.file', ci_deployment_lint_source ~ '/.git/refs/heads/'
+             ~ (lookup('ansible.builtin.file', ci_deployment_lint_source ~ '/.git/HEAD') | basename)) }}
+        ci_deployment_lint_tracked:
+          - .golangci.yml
+          - tool/go.mod
+          - tool/greet.go
+          - tool/greet_test.go
+        ci_deployment_lint_linters:
+          https://github.com/golangci/golangci-lint: v2.16.0
+        ci_deployment_lint_folder: tool
+        lint_go_token: "{{ lookup('ansible.builtin.env', 'CI_GITHUB_TOKEN') }}"
+        lint_go_tags:
+          - slow
+        __lint_go_path: "{{ ci_deployment_lint_work }}/reports/{{ inventory_hostname }} {{ item['check'] }}.log"

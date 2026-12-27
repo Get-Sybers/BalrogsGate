@@ -1,0 +1,26 @@
+---
+# Runs on the machine itself, below the ephemeral folder of the scenario.
+prerun: false
+driver:
+  name: default
+platforms:
+  - name: localhost
+provisioner:
+  name: ansible
+  env:
+    ANSIBLE_COLLECTIONS_PATH: ${MOLECULE_PROJECT_DIRECTORY}/../../../../..
+    ANSIBLE_INJECT_FACTS_AS_VARS: "false"
+  inventory:
+    group_vars:
+      all:
+        ansible_connection: local
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+        ci_deployment_lint_source: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/source"
+        ci_deployment_lint_work: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/work"
+        __lint_find_known: "{{ lookup('ansible.builtin.file', ci_deployment_lint_source ~ '/../lint_go__tools__one.json') | ansible.builtin.from_json }}"
+        __lint_find_expected:
+          - lint_ansible__..json
+          - lint_common__..json
+          - lint_container__..json
+          - lint_go__tools__one.json
+          - lint_go__two.json

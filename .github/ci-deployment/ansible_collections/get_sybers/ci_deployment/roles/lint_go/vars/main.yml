@@ -1,40 +1,75 @@
 ---
 lint_go_linter: https://github.com/golangci/golangci-lint
-lint_go_pin: "{{ lint_unit_hooks.repos | selectattr('repo', 'equalto', lint_go_linter) | map(attribute='rev') | first | default('') }}"
-lint_go_at: "{{ '' if lint_unit_folder == '.' else lint_unit_folder ~ '/' }}"
-lint_go_mod: "{{ lookup('ansible.builtin.file', lint_unit_source ~ '/' ~ lint_go_at ~ 'go.mod') if lint_go_at ~ 'go.mod' in lint_unit_repository else '' }}"
-# golangci-lint looks for its settings in the module's folder and in each above it, and .github/ is the gate's own.
-lint_go_settings: "{{ lint_unit_repository | select('search', '(^|/)\\.golangci\\.[a-z]+$') | map('dirname') | unique | list }}"
-lint_go_set: >-
-  {{ lint_go_settings | select('in', ['', '.github']) | length > 0 or
-     (lint_go_settings | length > 0 and
-      (lint_unit_folder ~ '/') is match('(?:' ~ lint_go_settings | map('ansible.builtin.regex_escape') | join('|') ~ ')/')) }}
+lint_go_linter_version: '^v2\.[0-9]+\.[0-9]+\Z'
+lint_go_linter_settings:
+  - .golangci.yml
+  - .golangci.yaml
+  - .golangci.toml
+  - .golangci.json
 
+# The files that Go is managed with. __lint_go_* is what tasks/inspect.yml has read.
 lint_go_needs:
-  - file: "{{ lint_go_at }}go.mod"
-    here: "{{ lint_go_at ~ 'go.mod' in lint_unit_repository }}"
+  - file: "{{ __lint_go_prefix }}go.mod"
+    present: "{{ __lint_go_prefix ~ 'go.mod' in lint_go_tracked }}"
     hint: "'go mod init' writes it."
-  # A module that requires nothing has no go.sum, and Go writes none.
-  - file: "{{ lint_go_at }}go.sum"
-    here: "{{ lint_go_at ~ 'go.sum' in lint_unit_repository or lint_go_mod is not search('(?m)^require[\\s(]') }}"
+  - file: "{{ __lint_go_prefix }}go.sum"
+    present: "{{ __lint_go_prefix ~ 'go.sum' in lint_go_tracked or not __lint_go_requires }}"
     hint: "Commit what 'go mod tidy' writes."
-  - file: "{{ lint_go_at }}.golangci.yml"
-    here: "{{ lint_go_set }}"
+  - file: "{{ __lint_go_prefix }}.golangci.yml"
+    present: "{{ __lint_go_configured }}"
     hint: It may also stand in a folder above, at the root or under .github/.
 
-lint_go_env:
+lint_go_tool:
+  name: golangci-lint
+  url: "{{ lint_go_linter }}/releases/download/{{ __lint_go_version }}/{{ __lint_go_archive }}.tar.gz"
+  # The version is the repository's, so no checksum of it can stand here. tasks/install.yml asks who built it.
+  checksum: ""
+  packed: true
+  program: "{{ __lint_go_archive }}/golangci-lint"
+
+lint_go_environment:
   GOTOOLCHAIN: auto
   GOWORK: "off"
-  MODULE: "{{ lint_unit_folder }}"
-  GET_ACCESSORS: "{{ lint_go_get_accessors | string | lower }}"
-  VET_FLAGS: "{{ lint_go_vet_flags }}"
-  TAGS: "{{ lint_go_tags }}"
-  # gofmt is no part of the go command, so the one of the module's own toolchain comes first.
-  PATH: "{{ lint_go_root.stdout }}/bin:{{ lookup('ansible.builtin.env', 'PATH') }}"
+  MODULE: "{{ lint_go_folder }}"
+  GET_ACCESSORS: "{{ lint_go_get_accessors_enabled | string | lower }}"
 
 lint_go_checks:
-  - {name: structure, script: structure, at: "{{ lint_unit_folder }}", env: "{{ lint_go_env }}"}
-  - {name: gofmt, script: gofmt, at: "{{ lint_unit_folder }}", env: "{{ lint_go_env }}"}
-  - {name: go vet, script: vet, at: "{{ lint_unit_folder }}", env: "{{ lint_go_env }}"}
-  - {name: go mod tidy, script: tidy, at: "{{ lint_unit_folder }}", env: "{{ lint_go_env }}"}
-  - {name: golangci-lint, script: golangci-lint, at: "{{ lint_unit_folder }}", env: "{{ lint_go_env }}"}
+  - name: structure
+    silent: false
+    timing: ""
+    folder: "{{ lint_go_folder }}"
+    argv: "{{ ['bash', '--noprofile', '--norc', '-eo', 'pipefail', role_path ~ '/files/structure.sh'] }}"
+    environment: "{{ lint_go_environment }}"
+  # gofmt names the files that it would change and ends well.
+  - name: gofmt
+    silent: true
+    timing: ""
+    folder: "{{ lint_go_folder }}"
+    argv: "{{ [__lint_go_root['stdout'] ~ '/bin/gofmt', '-l'] + __lint_go_files }}"
+    environment: "{{ lint_go_environment }}"
+  - name: go vet
+    silent: false
+    timing: ""
+    folder: "{{ lint_go_folder }}"
+    argv: "{{ ['go', 'vet'] + lint_go_vet_flags + ['./...'] }}"
+    environment: "{{ lint_go_environment }}"
+  - name: go mod tidy
+    silent: false
+    timing: ""
+    folder: "{{ lint_go_folder }}"
+    argv: "{{ ['go', 'mod', 'tidy', '-diff'] }}"
+    environment: "{{ lint_go_environment }}"
+  - name: golangci-lint settings
+    silent: false
+    timing: ""
+    folder: "{{ lint_go_folder }}"
+    argv: "{{ ['golangci-lint', 'config', 'verify'] + __lint_go_config }}"
+    environment: "{{ lint_go_environment }}"
+  - name: golangci-lint
+    silent: false
+    timing: ""
+    folder: "{{ lint_go_folder }}"
+    argv: "{{ ['golangci-lint', 'run'] + __lint_go_config + ['./...'] }}"
+    environment: "{{ lint_go_environment }}"
+# What lies behind a build tag is seen only with that tag: one more check to each set.
+lint_go_tag_checks: "{{ lookup('ansible.builtin.template', 'tag-checks.yml.j2') | ansible.builtin.from_yaml }}"

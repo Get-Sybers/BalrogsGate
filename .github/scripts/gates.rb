@@ -1,8 +1,8 @@
 #!/usr/bin/env ruby
-# Writes what the gates take from the tiers and the technology gates: reusable-gate-screen.yml, and for
-# reusable-gate-lint.yml the scripts and pins that the lint roles of get_sybers.ci_deployment run. Each check is
-# taken over word for word from the workflow that holds it, so it is changed there alone. Run this after such a
-# change; tests/gates.rb holds the files to what this writes.
+# Writes what the gates take from the tiers and the technology gates: reusable-gate-screen.yml, and for the lint
+# roles of get_sybers.ci_deployment the pinned releases and the checks that are programs of their own. Each is taken
+# over word for word from the workflow that holds it, so it is changed there alone. Run this after such a change;
+# tests/gates.rb holds the files to what this writes, and the tables of the roles to the flags of the workflows.
 require "yaml"
 require_relative "tiers"
 
@@ -123,53 +123,46 @@ ABOUT
   *hooks("screen", "The hooks of the screen over every file", %([[ " $EARLY " == *" $hook "* ]] || skip+=",$hook"))
 ])
 
-# ---- the lint gate: one script to a check, for the role of its language
+# ---- the lint gate: what its roles take over
 ROLES = ".github/ci-deployment/ansible_collections/get_sybers/ci_deployment/roles"
+# A check is a command in the table of its role. These three are programs of their own, and no module does their work.
 SCRIPTS = {
-  "lint_common" => {
-    "install-prek" => ["lint", "hooks", "Install prek"], "hooks" => ["lint", "hooks", HOOKS],
-    "install-lychee" => ["docs", "links", "Install lychee (checksum pinned)"], "links" => ["docs", "links", "Relative links and anchors"],
-    "install-typos" => ["docs", "spelling", "Install typos (checksum pinned)"], "spelling" => ["docs", "spelling", "Spelling in documentation"],
-    "install-scc" => ["lint", "comments", "Install scc (checksum pinned)"],
-    "comments" => ["lint", "comments", "Count comment and code lines", "Hold every file and the repository to the budget"]
-  },
-  "lint_go" => {
-    "install-golangci-lint" => ["go", "lint", "Install golangci-lint from its release"], "structure" => ["go", "lint", "Structure of the module"],
-    "gofmt" => ["go", "lint", "gofmt"], "vet" => ["go", "lint", "go vet"], "tidy" => ["go", "lint", "go mod tidy"],
-    "golangci-lint" => ["go", "lint", "golangci-lint (.golangci.yml, config verified)"]
-  },
-  "lint_ansible" => {
-    "install-toolchain" => ["ansible", "collection", "Install toolchain"], "install-collections" => ["ansible", "collection", "Install pinned collections"],
-    "ansible-lint" => ["ansible", "collection", "ansible-lint (production profile)"], "pins" => ["ansible", "collection", "Pin discipline"],
-    "changelog" => ["ansible", "collection", "Changelog fragments"], "build" => ["ansible", "collection", "Build artifact"],
-    "sanity-environments" => ["ansible", "collection", "Generate supported sanity environments"],
-    "sanity-collections" => ["ansible", "sanity", "Install pinned collections"],
-    "sanity" => ["ansible", "sanity", "Give them to the environment", "Run tox-ansible sanity environment"]
-  },
-  "lint_container" => {
-    "install-hadolint" => ["container", "hadolint", "Install hadolint (checksum pinned)"], "hadolint" => ["container", "hadolint", "Lint the Dockerfile of every image"],
-    "image-version" => ["image-version", "version", "Hold every Dockerfile to its version"]
-  }
+  "lint_common/files/comment-budget.sh" => ["lint", "comments", "Hold every file and the repository to the budget"],
+  "lint_go/files/structure.sh" => ["go", "lint", "Structure of the module"],
+  "lint_container/files/image-version.sh" => ["image-version", "version", "Hold every Dockerfile to its version"]
 }.freeze
-
-SCRIPTS.each do |role, scripts|
-  scripts.each do |file, (name, job, *titles)|
-    steps = YAML.safe_load(Tiers.source(name)).dig("jobs", job, "steps")
-    runs = titles.map { |title| steps.find { |step| step["name"] == title }&.fetch("run") || raise("reusable-#{name}.yml: #{job} has no step #{title}") }
-    Tiers.put("#{ROLES}/#{role}/files/#{file}.sh", <<~HEAD + runs.map { |run| "#{run.rstrip}\n" }.join)
-      # shellcheck shell=bash
-      # Written by .github/scripts/gates.rb from reusable-#{name}.yml; do not edit.
-    HEAD
-  end
+SCRIPTS.each do |file, (name, job, title)|
+  run = YAML.safe_load(Tiers.source(name)).dig("jobs", job, "steps").find { |step| step["name"] == title }&.fetch("run") or raise "reusable-#{name}.yml: #{job} has no step #{title}"
+  Tiers.put("#{ROLES}/#{file}", <<~HEAD + run)
+    # shellcheck shell=bash
+    # Written by .github/scripts/gates.rb from reusable-#{name}.yml; do not edit.
+  HEAD
 end
 
-pins = Tiers.pins(%w[lint docs container]).map { |pin| "  #{pin.strip}\n" }
-Tiers.put("#{ROLES}/lint_unit/vars/main.yml", <<~HEAD + pins.join + <<~TAIL + EARLY.map { |hook| "  - #{hook}\n" }.join)
+PINS = Tiers.pins(%w[lint docs container]).to_h { |pin| pin.strip.delete('"').split(": ", 2) }.freeze
+hashes = HOOK_STEPS.fetch("Install prek")[/^ *prek==.*?(?=^ *EOF)/m].gsub(/^ {10}/, "").gsub("$PREK_VERSION", PINS.fetch("PREK_VERSION"))
+Tiers.put("#{ROLES}/lint_common/files/prek.txt", "# Written by .github/scripts/gates.rb from reusable-lint.yml; do not edit.\n#{hashes}")
+
+# Where a release is stands in tool-pins.yml, its version and checksum in the tiers. The program is its name in the archive.
+LISTED = YAML.safe_load_file(File.join(Tiers::ROOT, ".github/tool-pins.yml"))["pins"].to_h { |pin| [pin["version"], pin] }.freeze
+tools = { "lychee" => "lychee-x86_64-unknown-linux-gnu/lychee", "typos" => "typos", "scc" => "scc", "hadolint" => "hadolint" }.map do |name, program|
+  pin = LISTED.fetch("#{name.upcase}_VERSION")
+  version = PINS.fetch(pin["version"])
+  tag, asset = [pin.fetch("tag", "v{version}"), pin["asset"]].map { |text| text.gsub("{version}", version) }
+  <<~TOOL.gsub(/^/, "  ")
+    #{name}:
+      name: #{name}
+      url: https://github.com/#{pin['github']}/releases/download/#{tag}/#{asset}
+      checksum: sha256:#{PINS.fetch(pin['checksum'])}
+      packed: #{asset.end_with?('.tar.gz')}
+      program: #{program}
+  TOOL
+end
+Tiers.put("#{ROLES}/lint_unit/vars/main.yml", <<~HEAD + tools.join)
   ---
-  # Written by .github/scripts/gates.rb from the tiers; do not edit.
-  # The version and checksum of each tool, as the scripts that install them read it.
-  lint_unit_pins:
+  # Written by .github/scripts/gates.rb from the tiers and .github/tool-pins.yml; do not edit.
+  # The checks of this unit that failed. tasks/check.yml adds to it.
+  __lint_unit_refused: []
+  # The releases that more than one repository is linted with, each held to its checksum.
+  lint_unit_tools:
 HEAD
-  # The hooks that the gate before this one has run.
-  lint_unit_screened:
-TAIL

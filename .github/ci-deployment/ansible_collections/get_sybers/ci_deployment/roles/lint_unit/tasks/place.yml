@@ -1,0 +1,25 @@
+---
+- name: lint_unit-place | make the folders
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ lint_unit_owner }}"
+    group: "{{ lint_unit_group }}"
+    mode: "0755"
+  loop:
+    - "{{ lint_unit_place }}"
+    - "{{ lint_unit_temp }}"
+    - "{{ lint_unit_bin }}"
+    - "{{ lint_unit_downloads }}"
+    - "{{ lint_unit_programs }}"
+    - "{{ lint_unit_reports }}"
+
+# A hook that repairs a file must not change it under the feet of another linter, and what it repaired is taken back.
+- name: lint_unit-place | clone the checkout
+  ansible.builtin.git:
+    repo: "file://{{ lint_unit_source }}"
+    dest: "{{ lint_unit_checkout }}"
+    version: "{{ lint_unit_commit }}"
+    force: true
+  # A dry run cannot look up a commit, and makes no clone to lint: it says what is here and which files are missing.
+  when: not ansible_check_mode

@@ -23,6 +23,7 @@ reviewed, immutable `vX.Y.Z` release tag.
 - [`.github/ci-deployment/`](.github/ci-deployment/): the `get_sybers.ci_deployment` collection, installed by callers from GitHub through their manifest.
 - [`docs/`](docs/): the [CI workflow standard](docs/ci-workflow-standard.md), [caller implementation guide](docs/caller-implementation.md) and [secure release design](docs/secure-release.md).
 
-Run the checks locally with `make lint` and `make test`, or both with
-`make conform` (needs Go, Ruby, Git, `jq`, `yq` and the pinned
-Ansible from `.github/ci-deployment/ansible_collections/get_sybers/ci_deployment/requirements.txt`).
+Run the checks locally with `make lint`, `make test` and `make molecule`, or all of
+them with `make conform` (needs Go, Ruby, Git, `gh`, `jq`, `yq` and the pinned Ansible and
+Molecule from `requirements.txt` and `molecule-requirements.txt` in
+`.github/ci-deployment/ansible_collections/get_sybers/ci_deployment/`).

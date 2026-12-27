@@ -4,7 +4,8 @@
 # -> all_green. Documentation runs only the docs tier; any workflow change runs
 # everything. `lint-tier` runs the lint tier on this repository and `checks` both
 # tiers in one job, `gate-screen` and `gate-lint` are the gates of templates/ci.yml
-# in their order, `test` runs the tests through the conform gate, `ansible` the
+# in their order, `molecule` runs the scenarios of the roles behind the second,
+# `test` runs the tests through the conform gate, `ansible` the
 # Ansible gate on the stand-in collection under tests/collections/, `go`,
 # `version` and `release-go` the Go gate and the two release workflows on the
 # stand-in module under tests/gomodule/, `image` and `image-version` the
@@ -158,6 +159,42 @@ jobs:
     with:
       version-arg: IMAGE_VERSION
       go-tags: slow
+
+  # The scenarios of the lint roles, as `make molecule` runs them. The conform gate gives its target
+  # no token, and one scenario asks GitHub who built golangci-lint.
+  molecule:
+    name: Molecule
+    needs:
+      - changes
+      - lint
+      - docs
+    if: needs.changes.outputs.run != 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - name: Install Ansible and Molecule
+        env:
+          COLLECTION: .github/ci-deployment/ansible_collections/get_sybers/ci_deployment
+        run: python3 -m pip install -r "$COLLECTION/requirements.txt" -r "$COLLECTION/molecule-requirements.txt"
+      - name: Every scenario
+        env:
+          CI_GITHUB_TOKEN: ${{ github.token }}
+        run: make molecule
 
   # The tests, run through the conform gate with every input it takes.
   test:
@@ -319,6 +356,7 @@ jobs:
       - checks
       - gate-screen
       - gate-lint
+      - molecule
       - test
       - ansible
       - go
@@ -334,7 +372,7 @@ jobs:
     with:
       results: ${{ toJSON(needs) }}
       # Only a plan that said `false` lets the planned jobs off.
-      not-needed: ${{ needs.changes.outputs.run == 'false' && 'lint lint-tier checks gate-screen gate-lint test ansible go version release-go image image-version shell links' || '' }}
+      not-needed: ${{ needs.changes.outputs.run == 'false' && 'lint lint-tier checks gate-screen gate-lint molecule test ansible go version release-go image image-version shell links' || '' }}
 
   all_green:
     name: all_green

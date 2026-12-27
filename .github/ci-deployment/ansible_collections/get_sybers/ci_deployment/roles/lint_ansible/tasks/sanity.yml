@@ -1,0 +1,39 @@
+---
+# No module runs tox. It writes the list where GitHub's runner would read it.
+- name: lint_ansible-sanity | ask tox-ansible for the environments
+  ansible.builtin.command:
+    argv: "{{ lint_unit_command + ['tox', '--ansible', '--conf', 'tox-ansible.ini', '--gh-matrix', '--matrix-scope', 'sanity'] }}"
+    chdir: "{{ lint_unit_checkout }}/{{ lint_ansible_folder }}"
+  environment: "{{ lint_ansible_environment }}"
+  changed_when: false
+
+- name: lint_ansible-sanity | read the environments
+  ansible.builtin.slurp:
+    src: "{{ lint_unit_temp }}/environments"
+  register: __lint_ansible_listed
+
+- name: lint_ansible-sanity | take their names
+  ansible.builtin.set_fact:
+    __lint_ansible_environments: >-
+      {{ __lint_ansible_listed['content'] | ansible.builtin.b64decode | ansible.builtin.regex_findall('"name": *"([^"]+)"') | unique | sort }}
+
+- name: lint_ansible-sanity | require at least one
+  ansible.builtin.assert:
+    that: __lint_ansible_environments | length > 0
+    fail_msg: "{{ __lint_ansible_prefix }}tox-ansible.ini is here, and tox-ansible found no sanity environment."
+    quiet: true
+
+- name: lint_ansible-sanity | prepare the environments
+  ansible.builtin.import_tasks: environments.yml
+  tags:
+    - install
+
+- name: lint_ansible-sanity | run them
+  ansible.builtin.include_role:
+    name: get_sybers.ci_deployment.lint_unit
+    tasks_from: check
+  loop:
+    - "{{ lint_ansible_sanity_check }}"
+  loop_control:
+    loop_var: lint_unit_check
+    label: "{{ lint_unit_check['name'] }}"

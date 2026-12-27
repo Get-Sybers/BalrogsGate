@@ -1,0 +1,40 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: lint_ansible-verify | find the reports
+      ansible.builtin.find:
+        paths: "{{ ci_deployment_lint_work }}/reports"
+        patterns: "*.log"
+      register: __lint_ansible_reports
+
+    - name: lint_ansible-verify | require one report to a check
+      ansible.builtin.assert:
+        that: __lint_ansible_reports['matched'] == 2
+        fail_msg: "Expected 2 reports, and found {{ __lint_ansible_reports['files'] | map(attribute='path') | map('basename') | join(', ') }}."
+
+    - name: lint_ansible-verify | require the ending of each check
+      ansible.builtin.assert:
+        that: lookup('ansible.builtin.file', __lint_ansible_path).splitlines() | first == item['ending']
+        fail_msg: "{{ item['check'] }} has to have {{ item['ending'] }}: {{ lookup('ansible.builtin.file', __lint_ansible_path) }}"
+        quiet: true
+      loop:
+        - check: ansible-lint
+          ending: passed
+        - check: build
+          ending: passed
+      loop_control:
+        label: "{{ item['check'] }}"
+
+    - name: lint_ansible-verify | read the versions that were installed
+      ansible.builtin.slurp:
+        src: "{{ ci_deployment_lint_work }}/units/{{ inventory_hostname }}/temp/toolchain.txt"
+      register: __lint_ansible_pins
+
+    - name: lint_ansible-verify | require the collection's own ansible-core to count
+      ansible.builtin.assert:
+        that:
+          - "'ansible-core==' not in __lint_ansible_pins['content'] | ansible.builtin.b64decode"
+          - "'ansible-lint==26.11.1' in __lint_ansible_pins['content'] | ansible.builtin.b64decode"
+        fail_msg: The collection pins ansible-core, so no other version of it may be asked for.

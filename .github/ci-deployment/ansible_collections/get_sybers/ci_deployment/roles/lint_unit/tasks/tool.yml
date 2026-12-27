@@ -1,0 +1,7 @@
+---
+# In: lint_unit_tool, with `name`, `url`, `checksum`, `packed` and `program`. Out: the program in lint_unit_bin.
+- name: lint_unit-tool | download the release
+  ansible.builtin.import_tasks: download.yml
+
+- name: lint_unit-tool | install the program
+  ansible.builtin.import_tasks: program.yml

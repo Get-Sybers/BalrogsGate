@@ -1,0 +1,26 @@
+---
+- name: Converge
+  hosts: all
+  gather_facts: true
+  gather_subset:
+    - "!all"
+    - "!min"
+    - user
+  tasks:
+    - name: lint_ansible-converge | expect a refusal
+      block:
+        - name: lint_ansible-converge | run the role
+          ansible.builtin.include_role:
+            name: get_sybers.ci_deployment.lint_ansible
+
+        - name: lint_ansible-converge | fail where the role did not
+          ansible.builtin.fail:
+            msg: The role accepted a collection without its other files.
+      rescue:
+        - name: lint_ansible-converge | keep what it said
+          ansible.builtin.copy:
+            content: "{{ ansible_failed_result | ansible.builtin.to_json }}"
+            dest: "{{ ci_deployment_lint_source }}/../refused.json"
+            owner: "{{ ansible_facts['user_id'] }}"
+            group: "{{ ansible_facts['user_gid'] }}"
+            mode: "0644"

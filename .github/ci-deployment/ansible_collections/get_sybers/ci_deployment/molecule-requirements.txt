@@ -1,0 +1,2 @@
+# What runs the scenarios of the roles, beside requirements.txt.
+molecule==26.12.0

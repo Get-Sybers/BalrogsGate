@@ -15,5 +15,7 @@ build_ignore:
   - .ansible
   - .ansible-lint
   - requirements.txt
+  - molecule
+  - molecule-requirements.txt
   - roles/*/molecule
   - tests/output

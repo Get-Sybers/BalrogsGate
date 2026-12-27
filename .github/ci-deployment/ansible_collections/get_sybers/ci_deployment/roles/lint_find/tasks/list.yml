@@ -1,0 +1,32 @@
+---
+# No module reads the commit of a checkout without fetching.
+- name: lint_find-list | read the commit from git # noqa command-instead-of-module
+  ansible.builtin.command:
+    argv:
+      - git
+      - rev-parse
+      - --verify
+      - HEAD^{commit}
+    chdir: "{{ lint_find_source }}"
+  register: __lint_find_commit
+  check_mode: false
+  changed_when: false
+
+# No module lists what Git tracks. NUL separates the paths, so a file name cannot forge another entry.
+- name: lint_find-list | read the tracked files from git # noqa command-instead-of-module
+  ansible.builtin.command:
+    argv:
+      - git
+      - ls-files
+      - -z
+    chdir: "{{ lint_find_source }}"
+    strip_empty_ends: false
+  register: __lint_find_listed
+  check_mode: false
+  changed_when: false
+
+- name: lint_find-list | leave out what is not the repository's own
+  ansible.builtin.set_fact:
+    __lint_find_files: >-
+      {{ __lint_find_listed['stdout'] | ansible.builtin.split(lint_find_separator) | reject('equalto', '')
+         | reject('search', lint_find_elsewhere) | list }}

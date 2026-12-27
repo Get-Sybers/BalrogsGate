@@ -1,0 +1,39 @@
+---
+- name: lint_unit-program | make a folder for {{ lint_unit_tool['name'] }}
+  ansible.builtin.file:
+    path: "{{ lint_unit_programs }}/{{ lint_unit_tool['name'] }}"
+    state: directory
+    owner: "{{ lint_unit_owner }}"
+    group: "{{ lint_unit_group }}"
+    mode: "0755"
+
+- name: lint_unit-program | unpack {{ lint_unit_tool['name'] }}
+  ansible.builtin.unarchive:
+    src: "{{ lint_unit_downloads }}/{{ lint_unit_tool['url'] | basename }}"
+    dest: "{{ lint_unit_programs }}/{{ lint_unit_tool['name'] }}"
+    remote_src: true
+    creates: "{{ lint_unit_programs }}/{{ lint_unit_tool['name'] }}/{{ lint_unit_tool['program'] }}"
+    owner: "{{ lint_unit_owner }}"
+    group: "{{ lint_unit_group }}"
+  when: lint_unit_tool['packed']
+  throttle: 1
+
+- name: lint_unit-program | copy {{ lint_unit_tool['name'] }}
+  ansible.builtin.copy:
+    src: "{{ lint_unit_downloads }}/{{ lint_unit_tool['url'] | basename }}"
+    dest: "{{ lint_unit_programs }}/{{ lint_unit_tool['name'] }}/{{ lint_unit_tool['program'] }}"
+    remote_src: true
+    owner: "{{ lint_unit_owner }}"
+    group: "{{ lint_unit_group }}"
+    mode: "0755"
+  when: not lint_unit_tool['packed']
+  throttle: 1
+
+- name: lint_unit-program | put on the path {{ lint_unit_tool['name'] }}
+  ansible.builtin.file:
+    src: "{{ lint_unit_programs }}/{{ lint_unit_tool['name'] }}/{{ lint_unit_tool['program'] }}"
+    dest: "{{ lint_unit_bin }}/{{ lint_unit_tool['name'] }}"
+    state: link
+    owner: "{{ lint_unit_owner }}"
+    group: "{{ lint_unit_group }}"
+  throttle: 1

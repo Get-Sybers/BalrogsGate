@@ -102,17 +102,16 @@ screen ─> lint ─> all_green
 
 ### How Ansible drives the linting
 
-`reusable-gate-lint.yml` checks out the play `get_sybers.ci_deployment.lint` from the
-very commit of BalrogsGate that the workflow is of. A caller installs nothing and has
-no second pin to raise. The play has three steps:
+`reusable-gate-lint.yml` checks out the play `get_sybers.ci_deployment.lint_repository`
+from the very commit of BalrogsGate that the workflow is of. A caller installs nothing
+and has no second pin to raise. The play has two steps:
 
 1. **Find.** `lint_find` reads the tracked files and adds every language, and every
    folder of it, to the inventory.
-2. **Install.** What lints a language is installed once, at the version that the
-   repository or BalrogsGate pins.
-3. **Lint.** Each folder is a host of its own. All are linted side by side, each on a
-   copy of the checkout, so that a hook which repairs a file is no change under the
-   feet of another linter.
+2. **Lint.** Each folder is a host of its own. The role of its language installs what
+   lints it, at the version that the repository or BalrogsGate pins, and runs every
+   check. All folders are linted side by side, each in a clone of the checkout, so that
+   a hook which repairs a file is no change under the feet of another linter.
 
 | Role | Finds | Has to be there as well | Lints |
 | --- | --- | --- | --- |
@@ -128,8 +127,10 @@ no second pin to raise. The play has three steps:
   one said, the failed ones last.
 - **A new language is a role and a row.** The role is named `lint_<language>`, and the
   row stands in the table of `lint_find`. No workflow and no other role changes.
-- **Each check has one home.** The roles run copies of the steps of the workflows
-  above. `.github/scripts/gates.rb` writes them, and a test holds them to those.
+- **Each check has one home.** A role runs a linter as a row of its table, and a test
+  holds the row to the flags of the step in the workflows above. The three checks that
+  are programs of their own are copies, and `.github/scripts/gates.rb` writes them and
+  every pinned version.
 - **What lies below** `testdata/`, `vendor/`, `third_party/` or `node_modules/` is not
   the repository's own and is not looked at.
 
@@ -478,12 +479,14 @@ the pull request that makes it:
 | Job | Runs | On |
 | --- | --- | --- |
 | `gate-screen`, `gate-lint` | the gates of `templates/ci.yml`, in their order | the whole repository with its stand-ins |
+| `molecule` | `make molecule`: every scenario of every lint role | the fixture of each scenario |
 | `test` | the conform gate, `make test` | the tests |
 | `ansible` | the Ansible gate with every part of it | the stand-in collection under `tests/collections/`; ansible-lint covers the whole repository |
 | `go`, `version`, `release-go` | the Go gate; the version release and the GoReleaser release, both without publishing | the stand-in module under `tests/gomodule/` |
 | `image`, `image-version` | the container gate; the version rule | the stand-in images under `tests/images/` |
 
-Run the checks locally with `make lint` (Go and shellcheck) and `make test`
-(Ruby, Go, Git, Bash, `jq`, `yq`, the pinned Ansible and Docker; without Docker
-the one test that needs a registry says that it did not run), or both with
+Run the checks locally with `make lint` (Go and shellcheck), `make test` (Ruby, Go,
+Git, Bash, `jq`, `yq`, the pinned Ansible and Docker; without Docker the one test that
+needs a registry says that it did not run) and `make molecule` (the pinned Ansible and
+Molecule, Go, `gh` and a token in `CI_GITHUB_TOKEN`), or all of them with
 `make conform`.

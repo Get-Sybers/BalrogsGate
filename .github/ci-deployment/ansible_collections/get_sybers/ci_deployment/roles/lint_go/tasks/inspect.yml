@@ -1,0 +1,25 @@
+---
+- name: lint_go-inspect | read where the module and the linter's settings are
+  ansible.builtin.set_fact:
+    __lint_go_prefix: "{{ '' if lint_go_folder == '.' else lint_go_folder ~ '/' }}"
+    __lint_go_settings: >-
+      {{ lint_go_tracked | select('search', '(^|/)(' ~ lint_go_linter_settings | map('ansible.builtin.regex_escape') | join('|') ~ ')$') | list }}
+    __lint_go_version: "{{ lint_go_linters.get(lint_go_linter, '') }}"
+
+- name: lint_go-inspect | read what follows from them
+  ansible.builtin.set_fact:
+    __lint_go_archive: "golangci-lint-{{ __lint_go_version | ansible.builtin.regex_replace('^v', '') }}-linux-amd64"
+    # golangci-lint looks in the module's folder and in each above it, and is told of the settings under .github/, which win.
+    __lint_go_configured: >-
+      {{ __lint_go_prefix is match('(' ~ (__lint_go_settings | map('ansible.builtin.regex_replace', '^(\.github/)?[^/]+$', '')
+         | map('ansible.builtin.regex_replace', '[^/]+$', '') | map('ansible.builtin.regex_escape') | join('|')) ~ ')')
+         if __lint_go_settings | length > 0 else false }}
+    __lint_go_config: >-
+      {{ __lint_go_settings | select('match', '^\.github/[^/]+$') | map('ansible.builtin.regex_replace', '^', lint_unit_checkout ~ '/')
+         | map('ansible.builtin.regex_replace', '^', '--config=') | list | sort | reverse | list }}
+    __lint_go_requires: >-
+      {{ __lint_go_prefix ~ 'go.mod' in lint_go_tracked
+         and lookup('ansible.builtin.file', lint_go_source ~ '/' ~ __lint_go_prefix ~ 'go.mod') is search('(?m)^require[\s(]') }}
+    __lint_go_files: >-
+      {{ lint_go_tracked | select('match', __lint_go_prefix | ansible.builtin.regex_escape) | select('search', '\.go$')
+         | map('ansible.builtin.regex_replace', '^' ~ (__lint_go_prefix | ansible.builtin.regex_escape), '') | list }}

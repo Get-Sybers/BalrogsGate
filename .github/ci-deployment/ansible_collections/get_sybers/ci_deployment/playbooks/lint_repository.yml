@@ -1,0 +1,33 @@
+---
+- name: Find what is here to lint
+  hosts: localhost
+  gather_facts: false
+  any_errors_fatal: true
+  tags:
+    - always
+  roles:
+    - role: get_sybers.ci_deployment.lint_find
+
+- name: Lint everything that was found, side by side
+  hosts: lint_units
+  gather_facts: true
+  gather_subset:
+    - "!all"
+    - "!min"
+    - user
+  strategy: ansible.builtin.free
+  # What a repository has installed is code of its choice. The one task that needs the token of the run is given it by itself.
+  environment:
+    CI_GITHUB_TOKEN: ""
+  tags:
+    - always
+  tasks:
+    # Dynamic, because the role is what was found.
+    - name: lint_repository-lint | lint it with the role of its language
+      ansible.builtin.include_role:
+        name: "get_sybers.ci_deployment.{{ ci_deployment_lint_role }}"
+
+    - name: lint_repository-verdict | refuse what a check has refused
+      ansible.builtin.import_role:
+        name: get_sybers.ci_deployment.lint_unit
+        tasks_from: verdict

@@ -1,9 +1,19 @@
 ---
-- name: lint_container-main | run each check that is asked for
+- name: lint_container-main | validate the inputs
+  ansible.builtin.import_tasks: validate.yml
+
+- name: lint_container-main | install the linters
+  ansible.builtin.import_tasks: install.yml
+  when: not ansible_check_mode
+  tags:
+    - install
+
+- name: lint_container-main | run every check that is enabled
   ansible.builtin.include_role:
     name: get_sybers.ci_deployment.lint_unit
-    tasks_from: check.yml
-  loop: "{{ lint_container_checks | selectattr('when') }}"
+    tasks_from: check
+  loop: "{{ lint_container_checks | selectattr('enabled') }}"
   loop_control:
     loop_var: lint_unit_check
-    label: "{{ lint_unit_check.name }}"
+    label: "{{ lint_unit_check['name'] }}"
+  when: not ansible_check_mode

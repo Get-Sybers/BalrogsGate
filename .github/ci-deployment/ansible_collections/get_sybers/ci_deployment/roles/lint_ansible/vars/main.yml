@@ -1,59 +1,67 @@
 ---
 lint_ansible_linter: https://github.com/ansible/ansible-lint
-lint_ansible_pin: "{{ lint_unit_hooks.repos | selectattr('repo', 'equalto', lint_ansible_linter) | map(attribute='rev') | first | default('') }}"
-lint_ansible_at: "{{ '' if lint_unit_folder == '.' else lint_unit_folder ~ '/' }}"
-# The nearest file that pins the toolchain, and whether it pins ansible-core: two pins that differ cannot be installed.
-lint_ansible_toolchain: >-
-  {{ [lint_ansible_at ~ 'test-requirements.txt', lint_ansible_at ~ 'requirements.txt', 'test-requirements.txt', 'requirements.txt']
-     | select('in', lint_unit_repository) | first | default('') }}
-lint_ansible_own_core: >-
-  {{ lint_ansible_toolchain != '' and
-     lookup('ansible.builtin.file', lint_unit_source ~ '/' ~ lint_ansible_toolchain) is search('(?im)^ansible-core\s*==') }}
+lint_ansible_linter_version: '^v?[0-9]+\.[0-9]+\.[0-9]+\Z'
+# A home of its own, where Ansible keeps its collections, and the programs of its own toolchain first.
+lint_ansible_home: "{{ lint_unit_place }}/home"
+lint_ansible_venv: "{{ lint_unit_place }}/venv"
+lint_ansible_environment:
+  HOME: "{{ lint_ansible_home }}"
+  PIP_CACHE_DIR: "{{ lookup('ansible.builtin.env', 'HOME') }}/.cache/pip"
+  PATH: "{{ lint_ansible_venv }}/bin:{{ lookup('ansible.builtin.env', 'PATH') }}"
+  GITHUB_OUTPUT: "{{ lint_unit_temp }}/environments"
+lint_ansible_settings: "{{ ['.github/.ansible-lint'] | select('in', lint_ansible_tracked) | list }}"
 
+# The files that Ansible is managed with. __lint_ansible_* is what tasks/inspect.yml has read.
 lint_ansible_needs:
-  - file: "{{ lint_ansible_at }}galaxy.yml"
-    here: "{{ lint_ansible_at ~ 'galaxy.yml' in lint_unit_repository }}"
+  - file: "{{ __lint_ansible_prefix }}galaxy.yml"
+    present: "{{ __lint_ansible_prefix ~ 'galaxy.yml' in lint_ansible_tracked }}"
     hint: What is linted here is a collection.
-  - file: "{{ lint_ansible_at }}ansible.cfg"
-    here: "{{ ['ansible.cfg', lint_ansible_at ~ 'ansible.cfg'] | intersect(lint_unit_repository) | length > 0 }}"
+  - file: "{{ __lint_ansible_prefix }}ansible.cfg"
+    present: "{{ 'ansible.cfg' in lint_ansible_tracked or __lint_ansible_prefix ~ 'ansible.cfg' in lint_ansible_tracked }}"
     hint: It may also stand at the root.
-  - file: "{{ lint_ansible_at }}requirements.yml"
-    here: "{{ lint_ansible_at ~ 'requirements.yml' in lint_unit_repository }}"
+  - file: "{{ __lint_ansible_prefix }}requirements.yml"
+    present: "{{ __lint_ansible_prefix ~ 'requirements.yml' in lint_ansible_tracked }}"
     hint: It lists the collections that this one needs.
-  - file: "{{ lint_ansible_at }}test-requirements.txt"
-    here: "{{ lint_ansible_toolchain != '' }}"
+  - file: "{{ __lint_ansible_prefix }}test-requirements.txt"
+    present: "{{ __lint_ansible_toolchain | length > 0 }}"
     hint: It pins the toolchain, and may also be called requirements.txt or stand at the root.
 
-# A home of its own, where Ansible keeps its collections, and the tools of its own toolchain first.
-lint_ansible_env:
-  HOME: "{{ lint_unit_place }}/home"
-  PIP_CACHE_DIR: "{{ lookup('ansible.builtin.env', 'HOME') }}/.cache/pip"
-  PATH: "{{ lint_unit_place }}/venv/bin:{{ lookup('ansible.builtin.env', 'PATH') }}"
-  CORE: "{{ '' if lint_ansible_own_core else lint_ansible_core }}"
-  REQUIREMENTS: "{{ lint_ansible_toolchain }}"
-  COLLECTION: "{{ lint_unit_folder }}"
-
 # A part of the standard layout is linted where its file is.
+lint_ansible_sanity_enabled: "{{ __lint_ansible_prefix ~ 'tox-ansible.ini' in lint_ansible_tracked }}"
 lint_ansible_checks:
-  - {name: toolchain, script: install-toolchain, needed: true, env: "{{ lint_ansible_env }}", when: true}
-  - {name: collections, script: install-collections, needed: true, env: "{{ lint_ansible_env }}", when: true}
-  - {name: ansible-lint, script: ansible-lint, env: "{{ lint_ansible_env }}", when: true}
+  - name: ansible-lint
+    enabled: true
+    silent: false
+    timing: ""
+    folder: .
+    argv: >-
+      {{ ['ansible-lint', '--profile', 'production'] + (['--config-file', lint_ansible_settings | first] if lint_ansible_settings else []) }}
+    environment: "{{ lint_ansible_environment }}"
   - name: pins
-    script: pins
-    at: "{{ lint_unit_folder }}"
-    env: "{{ lint_ansible_env }}"
-    when: "{{ lint_ansible_at ~ 'scripts/check_pins.py' in lint_unit_repository }}"
+    enabled: "{{ __lint_ansible_prefix ~ 'scripts/check_pins.py' in lint_ansible_tracked }}"
+    silent: false
+    timing: ""
+    folder: "{{ lint_ansible_folder }}"
+    argv: "{{ ['python3', 'scripts/check_pins.py', '--resolve-git'] }}"
+    environment: "{{ lint_ansible_environment }}"
   - name: changelog
-    script: changelog
-    at: "{{ lint_unit_folder }}"
-    env: "{{ lint_ansible_env }}"
-    when: "{{ lint_ansible_at ~ 'changelogs/config.yaml' in lint_unit_repository }}"
-  - {name: build, script: build, at: "{{ lint_unit_folder }}", env: "{{ lint_ansible_env }}", when: true}
-  - name: sanity environments
-    script: sanity-environments
-    needed: true
-    at: "{{ lint_unit_folder }}"
-    env: "{{ lint_ansible_env }}"
-    when: "{{ lint_ansible_sanity }}"
-  - {name: sanity collections, script: sanity-collections, needed: true, env: "{{ lint_ansible_env }}", when: "{{ lint_ansible_sanity }}"}
-lint_ansible_sanity: "{{ lint_ansible_at ~ 'tox-ansible.ini' in lint_unit_repository }}"
+    enabled: "{{ __lint_ansible_prefix ~ 'changelogs/config.yaml' in lint_ansible_tracked }}"
+    silent: false
+    timing: ""
+    folder: "{{ lint_ansible_folder }}"
+    argv: "{{ ['antsibull-changelog', 'lint'] }}"
+    environment: "{{ lint_ansible_environment }}"
+  - name: build
+    enabled: true
+    silent: false
+    timing: ""
+    folder: "{{ lint_ansible_folder }}"
+    argv: "{{ ['ansible-galaxy', 'collection', 'build', '--force', '--output-path', lint_unit_temp ~ '/dist'] }}"
+    environment: "{{ lint_ansible_environment }}"
+lint_ansible_sanity_check:
+  name: sanity
+  silent: false
+  timing: '\(?[0-9.]+(=setup\[[^]]+\]\+cmd\[[^]]+\])? seconds\)?'
+  folder: "{{ lint_ansible_folder }}"
+  argv: "{{ ['tox', '--ansible', '--conf', 'tox-ansible.ini', '-e', __lint_ansible_environments | join(',')] }}"
+  environment: "{{ lint_ansible_environment }}"

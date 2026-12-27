@@ -1,26 +1,28 @@
 ---
-# In: lint_unit_check with `name` and `script`, and where they are needed `at`, a folder, `env`, and `needed` for a
-# check without which the others make no sense. Out: its log among the reports, and its name in lint_unit_refused.
-- name: "lint_unit-check | {{ lint_unit_check.name }}"
-  ansible.builtin.command:
-    argv:
-      - "{{ lint_unit_runner }}"
-      - "{{ lint_unit_reports }}/{{ (inventory_hostname ~ ' ' ~ lint_unit_check.name) | ansible.builtin.regex_replace('/', '__') }}"
-      - "{{ role_path | dirname }}/{{ lint_unit_role }}/files/{{ lint_unit_check.script }}.sh"
-    chdir: "{{ lint_unit_checkout }}/{{ lint_unit_check.at | default('.') }}"
-  environment: "{{ [lint_unit_environment, lint_unit_pins, lint_unit_check.env | default({})] | combine }}"
-  register: lint_unit_result
-  changed_when: false
-  failed_when: lint_unit_result.rc != 0 and lint_unit_check.needed | default(false)
-  vars:
-    lint_unit_environment:
-      GITHUB_WORKSPACE: "{{ lint_unit_checkout }}"
-      GITHUB_OUTPUT: "{{ lint_unit_place }}/temp/output"
-      GITHUB_ENV: "{{ lint_unit_place }}/temp/env"
-      GITHUB_PATH: "{{ lint_unit_place }}/temp/path"
-      RUNNER_TEMP: "{{ lint_unit_place }}/temp"
-
-- name: "lint_unit-check | note that it failed: {{ lint_unit_check.name }}"
-  ansible.builtin.set_fact:
-    lint_unit_refused: "{{ lint_unit_refused + [lint_unit_check.name] }}"
-  when: lint_unit_result.rc != 0
+# In: lint_unit_check, with `name`, `argv`, `folder` in the checkout, `environment`, `silent` for a linter that says
+# what is wrong and ends well all the same, and `timing`, the pattern of the time it took, which would make each run
+# differ from the last. Out: a report of what it said, and its name in __lint_unit_refused.
+- name: lint_unit-check | hold the repository to {{ lint_unit_check['name'] }}
+  block:
+    # No module runs a linter. It only reads: what a hook repairs is in this host's clone.
+    - name: lint_unit-check | run {{ lint_unit_check['name'] }}
+      ansible.builtin.command:
+        argv: "{{ lint_unit_command + lint_unit_check['argv'] }}"
+        chdir: "{{ lint_unit_checkout }}/{{ lint_unit_check['folder'] }}"
+      environment: "{{ lint_unit_environment | combine(lint_unit_check['environment']) }}"
+      register: __lint_unit_result
+      changed_when: false
+      failed_when: __lint_unit_result['rc'] != 0 or (lint_unit_check['silent'] and __lint_unit_result['stdout'] | length > 0)
+  rescue:
+    # The other checks still report. tasks/verdict.yml fails the host once all have.
+    - name: lint_unit-check | note the failure of {{ lint_unit_check['name'] }}
+      ansible.builtin.set_fact:
+        __lint_unit_refused: "{{ __lint_unit_refused + [lint_unit_check['name']] }}"
+  always:
+    - name: lint_unit-check | keep what was said by {{ lint_unit_check['name'] }}
+      ansible.builtin.template:
+        src: report.log.j2
+        dest: "{{ lint_unit_reports }}/{{ (inventory_hostname ~ ' ' ~ lint_unit_check['name']) | ansible.builtin.regex_replace('/', '__') }}.log"
+        owner: "{{ lint_unit_owner }}"
+        group: "{{ lint_unit_group }}"
+        mode: "0644"

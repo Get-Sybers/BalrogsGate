@@ -1,0 +1,13 @@
+---
+namespace: get_sybers
+name: fixture
+version: 1.0.0
+readme: README.md
+authors:
+  - Get-Sybers
+description: A collection to lint.
+license:
+  - MIT
+repository: https://github.com/Example/fixture
+tags:
+  - tools

@@ -1,0 +1,12 @@
+---
+- name: lint_unit-validate | require absolute paths
+  ansible.builtin.assert:
+    that:
+      - lint_unit_source is match('^/')
+      - lint_unit_source is directory
+      - lint_unit_work is match('^/')
+      - lint_unit_commit is match('^([0-9a-f]{40}|[0-9a-f]{64})\Z')
+    fail_msg: >-
+      lint_unit_source has to be the absolute path of a checkout, lint_unit_commit a full commit of it, and lint_unit_work the
+      absolute path of a folder to work in.
+    quiet: true

@@ -1,0 +1,23 @@
+---
+- name: lint_find-inventory | add each folder of each language
+  ansible.builtin.add_host:
+    name: "{{ item['role'] }}/{{ item['folder'] }}"
+    groups: "{{ lint_find_group }}"
+    ci_deployment_lint_role: "{{ item['role'] }}"
+    ci_deployment_lint_folder: "{{ item['folder'] }}"
+    ci_deployment_lint_files: "{{ item['files'] }}"
+    ci_deployment_lint_commit: "{{ __lint_find_commit['stdout'] }}"
+    ci_deployment_lint_tracked: "{{ __lint_find_files }}"
+    ci_deployment_lint_hooks_file: "{{ __lint_find_hooks_file }}"
+    ci_deployment_lint_hook_ids: "{{ __lint_find_hook_ids }}"
+    ci_deployment_lint_linters: "{{ __lint_find_linters }}"
+    ci_deployment_lint_languages: "{{ __lint_find_units | map(attribute='role') | unique | list }}"
+  loop: "{{ __lint_find_units }}"
+  loop_control:
+    label: "{{ item['role'] }}/{{ item['folder'] }}"
+  # The host is in the memory of this run alone, so nothing on any machine changes.
+  changed_when: false
+
+- name: lint_find-inventory | say what was found
+  ansible.builtin.debug:
+    msg: "{{ __lint_find_units | map(attribute='role') | unique | join(', ') }}"

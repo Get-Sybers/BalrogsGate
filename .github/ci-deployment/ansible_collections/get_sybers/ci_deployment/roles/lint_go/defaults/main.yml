@@ -1,5 +1,14 @@
 ---
-lint_go_vet_flags: "{{ lookup('ansible.builtin.env', 'LINT_GO_VET_FLAGS') }}"
-lint_go_tags: "{{ lookup('ansible.builtin.env', 'LINT_GO_TAGS') }}"
-lint_go_get_accessors: "{{ lookup('ansible.builtin.env', 'LINT_GO_GET_ACCESSORS') | default('false', true) | bool }}"
-lint_go_token: "{{ lookup('ansible.builtin.env', 'CI_GITHUB_TOKEN') }}"
+# The checkout, and what lint_find knows of it: its own files, the versions of its linters, and the module's folder.
+lint_go_source: "{{ ci_deployment_lint_source }}"
+lint_go_tracked: "{{ ci_deployment_lint_tracked }}"
+lint_go_linters: "{{ ci_deployment_lint_linters }}"
+lint_go_folder: "{{ ci_deployment_lint_folder }}"
+# Extra flags for go vet.
+lint_go_vet_flags: []
+# Sets of build tags, the tags of one joined by commas. golangci-lint also runs with each.
+lint_go_tags: []
+# Accept exported Get names, for a module that mirrors a foreign API.
+lint_go_get_accessors_enabled: false
+# A token for GitHub's API, to read who built golangci-lint. The inventory supplies it.
+lint_go_token: ""

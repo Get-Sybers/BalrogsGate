@@ -1,3 +1,5 @@
 ---
-lint_find_source: "{{ lookup('ansible.builtin.env', 'CI_SOURCE') }}"
-lint_find_work: "{{ lookup('ansible.builtin.env', 'CI_WORK') }}"
+# The checkout to search, as an absolute path.
+lint_find_source: "{{ ci_deployment_lint_source }}"
+# The inventory group that everything found is added to.
+lint_find_group: lint_units

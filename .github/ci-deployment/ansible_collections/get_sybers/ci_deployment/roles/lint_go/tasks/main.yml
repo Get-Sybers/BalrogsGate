@@ -1,29 +1,26 @@
 ---
-- name: lint_go-main | require the files that Go is managed with
+- name: lint_go-main | read what the module is
+  ansible.builtin.import_tasks: inspect.yml
+
+- name: lint_go-main | validate the inputs and the module
+  ansible.builtin.import_tasks: validate.yml
+
+- name: lint_go-main | install the linter
+  ansible.builtin.import_tasks: install.yml
+  when: not ansible_check_mode
+  tags:
+    - install
+
+- name: lint_go-main | find the toolchain of the module
+  ansible.builtin.import_tasks: toolchain.yml
+  when: not ansible_check_mode
+
+- name: lint_go-main | run every check
   ansible.builtin.include_role:
     name: get_sybers.ci_deployment.lint_unit
-    tasks_from: needs.yml
-  vars:
-    lint_unit_needs: "{{ lint_go_needs }}"
-
-- name: lint_go-main | find the toolchain that go.mod asks for
-  ansible.builtin.command:
-    argv: [go, env, GOROOT]
-    chdir: "{{ lint_unit_checkout }}/{{ lint_unit_folder }}"
-  environment:
-    GOTOOLCHAIN: auto
-    GOWORK: "off"
-  register: lint_go_root
-  retries: 3
-  delay: 15
-  until: lint_go_root.rc == 0
-  changed_when: false
-
-- name: lint_go-main | run every check over the module
-  ansible.builtin.include_role:
-    name: get_sybers.ci_deployment.lint_unit
-    tasks_from: check.yml
-  loop: "{{ lint_go_checks }}"
+    tasks_from: check
+  loop: "{{ lint_go_checks + lint_go_tag_checks }}"
   loop_control:
     loop_var: lint_unit_check
-    label: "{{ lint_unit_check.name }}"
+    label: "{{ lint_unit_check['name'] }}"
+  when: not ansible_check_mode

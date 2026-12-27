@@ -1,11 +1,24 @@
 ---
 argument_specs:
   main:
-    short_description: Lint one Ansible collection with its own toolchain.
+    short_description: Lint one Ansible collection.
     options:
-      lint_ansible_core:
+      lint_ansible_source:
         type: str
-        description: The version of ansible-core where the collection's toolchain pins none, defaulting to LINT_ANSIBLE_CORE.
-      lint_ansible_python:
+        description: Absolute path of the checkout.
+      lint_ansible_tracked:
+        type: list
+        elements: str
+        description: The repository's own files.
+      lint_ansible_linters:
+        type: dict
+        description: The versions that the hooks' file pins, by repository.
+      lint_ansible_folder:
         type: str
-        description: The version of Python for the toolchain, defaulting to LINT_ANSIBLE_PYTHON.
+        description: The folder of the collection.
+      lint_ansible_core_version:
+        type: str
+        description: The version of ansible-core where the collection's toolchain pins none.
+      lint_ansible_python_version:
+        type: str
+        description: The version of Python that the toolchain runs on.

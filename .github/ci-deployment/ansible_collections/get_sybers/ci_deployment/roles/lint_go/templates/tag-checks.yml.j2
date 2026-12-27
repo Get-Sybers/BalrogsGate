@@ -1,0 +1,11 @@
+---
+{% for tags in lint_go_tags %}
+- name: {{ ('golangci-lint with ' ~ tags) | ansible.builtin.to_json }}
+  silent: false
+  timing: ""
+  folder: {{ lint_go_folder | ansible.builtin.to_json }}
+  argv: {{ (['golangci-lint', 'run'] + __lint_go_config + ['--build-tags', tags, './...']) | ansible.builtin.to_json }}
+  environment: {{ lint_go_environment | ansible.builtin.to_json }}
+{% else %}
+[]
+{% endfor %}

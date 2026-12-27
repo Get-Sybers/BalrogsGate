@@ -1,7 +1,54 @@
 ---
-# The toolchain is each collection's own, so its role installs it. Here is only what all of them share.
-- name: lint_ansible-install | require the version of ansible-lint
-  ansible.builtin.assert:
-    that: lint_ansible_pin is match('^v?[0-9]+\.[0-9]+\.[0-9]+\Z')
-    fail_msg: "Ansible is here, and the hooks' file has to pin {{ lint_ansible_linter }} to a semantic version. It has '{{ lint_ansible_pin }}'."
-    quiet: true
+- name: lint_ansible-install | make a home
+  ansible.builtin.file:
+    path: "{{ lint_ansible_home }}"
+    state: directory
+    owner: "{{ lint_unit_owner }}"
+    group: "{{ lint_unit_group }}"
+    mode: "0755"
+
+- name: lint_ansible-install | write the pins of the toolchain
+  ansible.builtin.template:
+    src: toolchain.txt.j2
+    dest: "{{ lint_unit_temp }}/toolchain.txt"
+    owner: "{{ lint_unit_owner }}"
+    group: "{{ lint_unit_group }}"
+    mode: "0644"
+
+- name: lint_ansible-install | install the toolchain
+  ansible.builtin.pip:
+    requirements: "{{ lint_unit_temp }}/toolchain.txt"
+    virtualenv: "{{ lint_ansible_venv }}"
+    virtualenv_command: "python{{ lint_ansible_python_version }} -m venv"
+  register: __lint_ansible_installed
+  until: __lint_ansible_installed is succeeded
+  retries: 3
+  delay: 15
+
+# No module of ansible.builtin installs a collection, and ansible-galaxy fetches one from Git again each time. The stamp is
+# written once it has, and is named after what it installed.
+- name: lint_ansible-install | install the collections that this one needs
+  ansible.builtin.command:
+    argv:
+      - "{{ lint_ansible_venv }}/bin/ansible-galaxy"
+      - collection
+      - install
+      - --offline
+      - -r
+      - "{{ lint_ansible_folder }}/requirements.yml"
+    chdir: "{{ lint_unit_checkout }}"
+    creates: "{{ lint_unit_temp }}/collections-{{ __lint_ansible_stamp }}"
+  environment: "{{ lint_ansible_environment }}"
+  register: __lint_ansible_collections
+  until: __lint_ansible_collections['rc'] == 0
+  retries: 3
+  delay: 15
+  changed_when: "'was installed successfully' in __lint_ansible_collections['stdout']"
+
+- name: lint_ansible-install | stamp what was installed
+  ansible.builtin.copy:
+    content: ""
+    dest: "{{ lint_unit_temp }}/collections-{{ __lint_ansible_stamp }}"
+    owner: "{{ lint_unit_owner }}"
+    group: "{{ lint_unit_group }}"
+    mode: "0644"

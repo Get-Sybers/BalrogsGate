@@ -12,3 +12,5 @@ exclude_paths:
   # Workflows are no plays: actionlint and the tests check them.
   - .github/workflows/
   - templates/
+  # What the scenarios of the lint roles lint. Some of it is wrong on purpose.
+  - .github/ci-deployment/ansible_collections/get_sybers/ci_deployment/roles/*/molecule/*/testdata/

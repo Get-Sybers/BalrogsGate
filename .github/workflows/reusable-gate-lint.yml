@@ -1,7 +1,7 @@
 ---
 # The lint gate: all linting of a repository, in one job that Ansible drives. The
-# play get_sybers.ci_deployment.lint finds the languages by the files they are
-# managed with, such as go.mod or galaxy.yml, installs what lints them, and lints
+# play get_sybers.ci_deployment.lint_repository finds the languages by the files
+# they are managed with, such as go.mod or galaxy.yml, installs what lints them, and lints
 # everything side by side. No caller names a language.
 #
 # A language is a role of that collection, lint_<language>, and a row in the table
@@ -132,19 +132,9 @@ jobs:
             -r controller/.github/ci-deployment/ansible_collections/get_sybers/ci_deployment/requirements.txt
       - name: Lint with Ansible
         id: lint
-        working-directory: lint
+        # The project of the play: its ansible.cfg and its inventory, and nothing of the change's.
+        working-directory: controller/.github/ci-deployment
         env:
-          # Fixed runtime: no ansible.cfg of the change, no fact cache, retry files or syslog; log only changes and errors.
-          ANSIBLE_HOME: ${{ github.workspace }}/lint/ansible/home
-          ANSIBLE_COLLECTIONS_PATH: ${{ github.workspace }}/controller/.github/ci-deployment
-          ANSIBLE_COLLECTIONS_SCAN_SYS_PATH: "false"
-          ANSIBLE_GATHERING: explicit
-          ANSIBLE_CACHE_PLUGIN: memory
-          ANSIBLE_CALLBACK_RESULT_FORMAT: yaml
-          ANSIBLE_RETRY_FILES_ENABLED: "false"
-          ANSIBLE_NO_TARGET_SYSLOG: "true"
-          ANSIBLE_DISPLAY_OK_HOSTS: "false"
-          ANSIBLE_DISPLAY_SKIPPED_HOSTS: "false"
           # Reads who built golangci-lint, and may read contents and nothing more. No linter is given it.
           CI_GITHUB_TOKEN: ${{ github.token }}
           LINT_SKIP_HOOKS: ${{ inputs.skip-hooks }}
@@ -160,24 +150,36 @@ jobs:
           LINT_GO_GET_ACCESSORS: ${{ inputs.go-get-accessors }}
           LINT_ANSIBLE_CORE: ${{ inputs.ansible-core }}
           LINT_ANSIBLE_PYTHON: ${{ inputs.ansible-python }}
-        run: ansible/bin/ansible-playbook -i localhost, get_sybers.ci_deployment.lint
+        # A linter may quote the change, so nothing in the play's own log is a command to the runner. The next step shows
+        # what each check said, and there it may be one.
+        run: |
+          token="$(< /proc/sys/kernel/random/uuid)"
+          trap 'echo "::$token::"' EXIT
+          echo "::stop-commands::$token"
+          "$CI_WORK/ansible/bin/ansible-playbook" get_sybers.ci_deployment.lint_repository
       - name: What each check said
-        # Those that failed come last and open, where the log ends.
+        # Each report begins with how the check ended. Those that failed come last and open, where the log ends.
         if: ${{ !cancelled() }}
         run: |
           shopt -s nullglob
-          title() { local file="${1##*/}"; printf '%s' "${file%.*}" | sed 's/^lint_//; s/__/\//g'; }
-          for log in "$CI_WORK"/reports/*.passed; do
+          title() { basename "$1" .log | sed 's/^lint_//; s/__/\//g'; }
+          passed=()
+          failed=()
+          for log in "$CI_WORK"/reports/*.log; do
+            if [[ "$(head -n 1 "$log")" == passed ]]; then passed+=("$log"); else failed+=("$log"); fi
+          done
+          for log in "${passed[@]}"; do
             echo "::group::passed: $(title "$log")"
-            cat "$log"
+            tail -n +2 "$log"
             echo "::endgroup::"
           done
           {
             echo "| Check | Result |"
             echo "| --- | --- |"
-            for log in "$CI_WORK"/reports/*.failed "$CI_WORK"/reports/*.passed; do echo "| $(title "$log") | ${log##*.} |"; done
+            for log in "${failed[@]}"; do echo "| $(title "$log") | failed |"; done
+            for log in "${passed[@]}"; do echo "| $(title "$log") | passed |"; done
           } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
-          for log in "$CI_WORK"/reports/*.failed; do
+          for log in "${failed[@]}"; do
             printf '\n==== failed: %s\n' "$(title "$log")"
-            cat "$log"
+            tail -n +2 "$log"
           done
