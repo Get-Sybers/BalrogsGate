@@ -15,7 +15,7 @@ role=$1 scenario=$2
 log="$(mktemp)"
 trap 'rm -f -- "$log"' EXIT
 export ANSIBLE_FORCE_COLOR=0 PY_COLORS=0
-if (cd "$roles/$role" && molecule test --scenario-name "$scenario") > "$log" 2>&1; then
+if (cd "$roles/$role" && molecule test --scenario-name "$scenario") >"$log" 2>&1; then
   echo "passed $role $scenario ($SECONDS s)"
 else
   echo "FAILED $role $scenario ($SECONDS s)"
