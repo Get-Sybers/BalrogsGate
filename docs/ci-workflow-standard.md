@@ -122,9 +122,19 @@ stage has one of its own. The play has two steps:
 | `pre_commit_container` | `Dockerfile` and `Containerfile`, also with a name before or behind | Nothing | hadolint, the version of a changed image |
 
 - **The roles follow the Ansible standards**, in every collection. `tests/ansible-standards.rb`
-  holds each role, play and scenario to them where ansible-lint cannot. Three things differ:
-  nothing comes from Ansible Galaxy, a scenario does not run its role twice, because nothing here
-  deploys, and the scenarios stand in `extensions/molecule/`, as a collection keeps them.
+  holds each role, play and scenario to them where ansible-lint cannot. What differs here:
+
+  | The standards | BalrogsGate | Why |
+  | --- | --- | --- |
+  | Collections from Ansible Galaxy or Git | From GitHub alone | [Ansible comes from GitHub](#ansible-comes-from-github) |
+  | A second run of each scenario | One run | A second run proves a deployment, and nothing here deploys |
+  | Scenarios in Podman | On the machine that runs CI | The lint roles make an account there, and the scenarios prove what that account cannot do |
+  | `molecule/default/` in each role | `extensions/molecule/<role>_default/` and `_negative/` | A collection keeps its scenarios there |
+  | Task names as `<role>-<stage>`, in lower case | `<stage>`, then the description with a capital | The production profile of ansible-lint asks for it |
+  | `ansible_managed` in `ansible.cfg` | A variable of the inventory | ansible-core has deprecated the setting |
+
+  These are for BalrogsGate alone. A role that installs or configures something is tested in
+  Podman and run twice, as the standards say.
 - **Nothing runs with more rights than it needs.** Hooks, packages, toolchains and
   linters are code that the repository chooses, so they run as an account of their own,
   `balrogsgate-lint`. It cannot become root, reads neither the checkout nor the
