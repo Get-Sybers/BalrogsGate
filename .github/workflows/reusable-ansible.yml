@@ -274,7 +274,7 @@ jobs:
           tox --ansible -e "$TOX_ENV" --conf tox-ansible.ini --notest
           for site in ".tox/$TOX_ENV"/lib/python3*/site-packages; do
             rm -rf "$site/ansible_collections"
-            cp -r "$RUNNER_TEMP/collections/ansible_collections" "$site/"
+            cp -R "$RUNNER_TEMP/collections/ansible_collections" "$site/"
           done
       - name: Run tox-ansible sanity environment
         env:
@@ -344,7 +344,7 @@ jobs:
           tox --ansible -e "$TOX_ENV" --conf tox-ansible.ini --notest
           for site in ".tox/$TOX_ENV"/lib/python3*/site-packages; do
             rm -rf "$site/ansible_collections"
-            cp -r "$RUNNER_TEMP/collections/ansible_collections" "$site/"
+            cp -R "$RUNNER_TEMP/collections/ansible_collections" "$site/"
           done
       - name: Run tox-ansible unit environment
         env:
@@ -455,7 +455,7 @@ jobs:
           tox --ansible -e "$TOX_ENV" --conf tox-ansible.ini --notest
           for site in ".tox/$TOX_ENV"/lib/python3*/site-packages; do
             rm -rf "$site/ansible_collections"
-            cp -r "$RUNNER_TEMP/collections/ansible_collections" "$site/"
+            cp -R "$RUNNER_TEMP/collections/ansible_collections" "$site/"
           done
       - name: Run tox-ansible integration environment
         env:

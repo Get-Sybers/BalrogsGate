@@ -7,6 +7,8 @@ offline: true
 skip_list:
   - name[casing] # Handbook task names start with the lowercase role-stage prefix.
 exclude_paths:
+  # The collections that the gate installs are dependencies, not content.
+  - .ansible/
   # Workflows are no plays: actionlint and the tests check them.
   - .github/workflows/
   - templates/
