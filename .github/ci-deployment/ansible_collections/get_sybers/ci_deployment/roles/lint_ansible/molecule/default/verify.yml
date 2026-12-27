@@ -35,8 +35,11 @@
           - config
           - get
           - install.compile
+      become: true
+      become_user: balrogsgate-lint
       environment:
         HOME: "{{ ci_deployment_lint_work }}/account/units/{{ inventory_hostname }}/home"
+        XDG_CONFIG_HOME: "{{ ci_deployment_lint_work }}/account/units/{{ inventory_hostname }}/home/.config"
         XDG_CONFIG_DIRS: "{{ ci_deployment_lint_source }}/machine"
       register: __lint_ansible_compile
       changed_when: false
