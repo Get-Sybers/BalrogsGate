@@ -32,7 +32,7 @@ def step(name) = STEPS.find { |item| item["name"] == name } || fail!("no step #{
 HOOKS = "Every hook over every file"
 EARLY_HOOKS, LATER_HOOKS = "The hooks of the screen over every file", "Every other hook over every file"
 theirs = %w[lint docs latest-release openssf].flat_map { |name| load("reusable-#{name}.yml")["jobs"].values.flat_map { |job| Array(job["steps"]) } }
-theirs += [["go", "lint", "gofmt"], ["container", "hadolint", nil], ["image-version", "version", nil], ["changes", "plan", "Name the modules that the change touches"]]
+theirs += [["go", "lint", "gofmt"], ["container", "hadolint", nil], ["image-version", "version", nil]]
           .flat_map { |name, job, only| load("reusable-#{name}.yml").dig("jobs", job, "steps").select { |item| only.nil? || item["name"] == only } }
 theirs.reject { |item| checkout?(item) || item["name"] == HOOKS }.each do |item|
   mine = step(item["name"])
@@ -47,9 +47,9 @@ DEFAULTS = inputs(SCREEN).transform_values { |input| input["default"] }.freeze
 OFTEN = ["Checkout", "Which hook runs in which stage", "Cache hook environments", "Install prek"].freeze
 
 # The steps that run, in order; `failing` names the ones that end in a failure.
-def steps_run(stage, failing: [], given: {}, event: "pull_request", present: '["go"]')
-  outputs = { "modules" => { "outputs" => stage == "quick" ? {} : { "present" => present } }, "repository" => { "outputs" => { "private" => "false" } }, "dockerfiles" => { "outputs" => { "dockerfiles" => '["Dockerfile"]' } } }
-  context = { "inputs" => DEFAULTS.merge("stage" => stage, "present" => stage == "quick" ? present : "", "version-arg" => "V").merge(given), "github" => { "event_name" => event }, "steps" => outputs }
+def steps_run(stage, failing: [], given: {}, event: "pull_request")
+  outputs = { "repository" => { "outputs" => { "private" => "false" } }, "dockerfiles" => { "outputs" => { "dockerfiles" => '["Dockerfile"]' } } }
+  context = { "inputs" => DEFAULTS.merge("stage" => stage, "go" => true, "version-arg" => "V").merge(given), "github" => { "event_name" => event }, "steps" => outputs }
   failed = false
   STEPS.select do |item|
     runs = Expression.new(context, "success" => !failed, "failure" => failed).runs?(item["if"])
@@ -64,6 +64,8 @@ fail!("a step runs in no stage: #{STEPS.map { |item| item['name'] } - both}") un
 fail!("both stages at once are the two after each other") unless (screen + quick).uniq.sort == both.sort
 twice = (screen & quick) - OFTEN
 fail!("these run in both stages: #{twice}") unless twice.empty?
+BRINGS = "Each language brings what it is managed with"
+fail!("what a language needs is asked for first") unless screen[1] == BRINGS
 fail!("secrets, workflows and policy are the screen") unless (["Scan every commit", "Must-have files", "Conventional Commit title", "Every pin names the latest release", "A vulnerability can be reported", EARLY_HOOKS] - screen).empty?
 fail!("the rest is quick lint") unless (["Markdown style", "Relative links and anchors", "Spelling in documentation", "gofmt", "Lint the Dockerfile of every image", "Hold every Dockerfile to its version", "Hold every file and the repository to the budget", LATER_HOOKS] - quick).empty?
 
@@ -88,7 +90,9 @@ fail!("without its hooks prepared the quick lint has not run") unless (steps_run
   fail!("#{given}: #{both - steps_run('both', given: given)}") unless both - steps_run("both", given: given) == gone
 end
 fail!("a title is a pull request's") unless both - steps_run("both", event: "push") == ["Conventional Commit title"]
-%w[quick both].each { |stage| fail!("#{stage}: without a Go module there is nothing for gofmt") unless steps_run("both") - steps_run("both", present: "[]") == ["Set up Go for gofmt", "gofmt"] }
+fail!("a language that is off is not looked at") unless both - steps_run("both", given: { "go" => false }) == [BRINGS, "Set up Go for gofmt", "gofmt"]
+fail!("each language is asked for its files") unless steps_run("screen", given: { "go" => false, "ansible" => true }).include?(BRINGS)
+%w[go ansible].each { |language| fail!("#{language} is on although nobody asked for it") unless DEFAULTS[language] == false }
 
 # The environments of the hooks are kept for each stage: the first to save would leave the other with half of them.
 fail!("each stage has a cache of its own") unless step("Cache hook environments").dig("with", "key").start_with?("prek-${{ inputs.stage }}-")
@@ -98,11 +102,11 @@ fail!("the depth of the checkout: #{%w[screen quick both].map(&depth)}") unless 
 
 # ---- which hook runs in which stage
 WHICH = step("Which hook runs in which stage")
-def hooks(ids, present: "[]", left_out: DEFAULTS["skip-hooks"], file: ".github/.pre-commit-config.yaml")
+def hooks(ids, on: [], left_out: DEFAULTS["skip-hooks"], file: ".github/.pre-commit-config.yaml")
   Dir.mktmpdir("hooks-") do |dir|
     FileUtils.mkdir_p(File.join(dir, File.dirname(file)))
     File.write(File.join(dir, file), YAML.dump("repos" => ids.map { |id| { "repo" => "local", "hooks" => [{ "id" => id }] } }))
-    env = WHICH["env"].merge("LEFT_OUT" => left_out, "PRESENT" => present, "GITHUB_OUTPUT" => File.join(dir, "output"))
+    env = WHICH["env"].merge("LEFT_OUT" => left_out, "GO" => on.include?("go").to_s, "ANSIBLE" => on.include?("ansible").to_s, "GITHUB_OUTPUT" => File.join(dir, "output"))
     ok, out = bash(WHICH["run"], env, dir)
     fail!("which hook: #{out}") unless ok
     skipped = File.readlines(File.join(dir, "output"), chomp: true).to_h { |line| line.split("=", 2) }.transform_values { |list| list.split(",") }
@@ -116,13 +120,62 @@ first, second = hooks(OWN)
 fail!("a hook runs in two stages: #{first & second}") unless (first & second).empty?
 fail!("a hook runs in none: #{OWN - first - second}") unless (OWN - first - second).sort == %w[gitleaks markdownlint-cli2 no-commit-to-branch]
 fail!("the screen: #{first}") unless first.sort == early.sort
-_, second = hooks(OWN, present: '["go","ansible"]')
-fail!("the linting of a module runs with the module") unless (second & %w[ansible-lint golangci-lint-config-verify]).empty?
-_, second = hooks(OWN, present: '["go"]')
+_, second = hooks(OWN, on: %w[go ansible])
+fail!("the linting of a language runs in the third stage") unless (second & %w[ansible-lint golangci-lint-config-verify]).empty?
+_, second = hooks(OWN, on: %w[go])
 fail!("a hook without a third stage of its own stays") unless second.include?("ansible-lint") && !second.include?("golangci-lint-config-verify")
 first, second = hooks(%w[zizmor yamllint mine], left_out: "zizmor,mine", file: ".pre-commit-config.yaml")
 fail!("what the caller leaves out runs in no stage: #{[first, second]}") unless first == [] && second == %w[yamllint]
 { EARLY_HOOKS => "screen", LATER_HOOKS => "quick" }.each { |name, list| fail!("#{name}: another list") unless step(name)["env"] == { "SKIP" => "${{ steps.hooks.outputs.#{list} }}" } }
+
+# ---- what each language brings: the owner who switches it on has agreed to it, and what is missing is named at once
+PREREQUISITES = step(BRINGS)
+PINNED = YAML.dump("repos" => %w[https://github.com/golangci/golangci-lint https://github.com/ansible/ansible-lint].map { |repo| { "repo" => repo, "rev" => "v1.2.3", "hooks" => [{ "id" => "x" }] } })
+# The files that are named as missing. `given` are inputs, `files` the repository with the text of each.
+def missing(files, given)
+  Dir.mktmpdir("prerequisites-") do |dir|
+    files.each do |path, text|
+      FileUtils.mkdir_p(File.join(dir, File.dirname(path)))
+      File.write(File.join(dir, path), text)
+    end
+    system("git", "init", "-q", dir, exception: true)
+    system("git", "-C", dir, "add", "-A", exception: true)
+    filled = Expression.new({ "inputs" => DEFAULTS.merge(given) })
+    ok, out = bash(PREREQUISITES["run"], PREREQUISITES["env"].transform_values { |value| filled.fill(value).to_s }, dir)
+    named = out.lines.grep(/^::/).map { |line| line[/\A::error title=(?:Go|Ansible)::(?:Go|Ansible) is on, and (.+?) is missing\. \S/, 1] || fail!("not a missing file: #{line}") }
+    fail!("the step has to fail when a file is missing, and only then: #{ok}\n#{out}") unless ok == named.empty?
+    named.sort
+  end
+end
+GO_FILES = { "go.mod" => "module m\n\nrequire example.com/x v1.0.0\n", "go.sum" => "x\n", ".golangci.yml" => "x\n", ".pre-commit-config.yaml" => PINNED }.freeze
+GO_ON, ANSIBLE_ON = { "go" => true }, { "ansible" => true }
+fail!("Go: a whole module lacks nothing") unless missing(GO_FILES, GO_ON) == []
+GO_FILES.each_key do |file|
+  named = file == ".pre-commit-config.yaml" ? ["https://github.com/golangci/golangci-lint"] : [file]
+  fail!("Go: without #{file}: #{missing(GO_FILES.except(file), GO_ON)}") unless missing(GO_FILES.except(file), GO_ON) == named
+end
+fail!("Go: a module that requires nothing has no go.sum") unless missing(GO_FILES.except("go.sum").merge("go.mod" => "module m\n\ngo 1.27\n"), GO_ON) == []
+fail!("Go: a block of requirements needs one") unless missing(GO_FILES.except("go.sum").merge("go.mod" => "module m\n\nrequire (\n\tx v1\n)\n"), GO_ON) == ["go.sum"]
+nested = { "a/b/go.mod" => "module m\nrequire x v1\n", ".pre-commit-config.yaml" => PINNED }
+fail!("Go: a module in a folder: #{missing(nested, GO_ON)}") unless missing(nested, GO_ON) == ["a/b/.golangci.yml", "a/b/go.sum"]
+%w[.golangci.yml .github/.golangci.yml a/.golangci.toml a/b/.golangci.yaml].each do |config|
+  fail!("Go: golangci-lint finds #{config}") unless missing(nested.merge("a/b/go.sum" => "x\n", config => "x\n"), GO_ON) == []
+end
+fail!("Go: somebody else's module is none") unless missing({ "vendor/x/go.mod" => "module m\n", ".pre-commit-config.yaml" => PINNED }, GO_ON) == ["go.mod"]
+ANSIBLE_FILES = %w[ansible.cfg galaxy.yml requirements.yml test-requirements.txt tox-ansible.ini changelogs/config.yaml scripts/check_pins.py].to_h { |file| [file, "x\n"] }.merge(".github/.pre-commit-config.yaml" => PINNED).freeze
+fail!("Ansible: a whole collection lacks nothing") unless missing(ANSIBLE_FILES, ANSIBLE_ON) == []
+ANSIBLE_FILES.each_key do |file|
+  named = file.end_with?(".pre-commit-config.yaml") ? ["https://github.com/ansible/ansible-lint"] : [file]
+  fail!("Ansible: without #{file}: #{missing(ANSIBLE_FILES.except(file), ANSIBLE_ON)}") unless missing(ANSIBLE_FILES.except(file), ANSIBLE_ON) == named
+end
+{ "ansible-tox" => "tox-ansible.ini", "ansible-changelog" => "changelogs/config.yaml", "ansible-pins" => "scripts/check_pins.py" }.each do |part, file|
+  fail!("Ansible: #{file} is not needed with #{part} off") unless missing(ANSIBLE_FILES.except(file), ANSIBLE_ON.merge(part => false)) == []
+end
+inside = ANSIBLE_FILES.to_h { |file, text| [file.start_with?(".github", "test-") ? file : "c/#{file}", text] }
+fail!("Ansible: a collection in a folder brings its files there") unless missing(inside, ANSIBLE_ON.merge("ansible-collection" => "c")) == []
+fail!("everything that is missing is named at once") unless missing({ "README.md" => "x\n" }, GO_ON.merge(ANSIBLE_ON)).size == 10
+hostile = missing({ "a\n::add-mask::x/go.mod" => "module m\nrequire x v1\n", ".golangci.yml" => "x\n", ".pre-commit-config.yaml" => PINNED }, GO_ON)
+fail!("a hostile name passed for a command: #{hostile}") unless hostile.size == 1
 
 # ---- the Dockerfiles that hadolint reads
 Dir.mktmpdir("dockerfiles-") do |dir|
@@ -147,7 +200,7 @@ GATE = load("reusable-gate.yml")
 JOBS = GATE["jobs"]
 own = inputs(GATE)
 # The inputs of the called workflow that the gate decides itself, or leaves to the stages to come.
-KEPT = { "screen" => %w[stage present], "quick" => %w[stage present must-have structure common-hooks latest-release latest-release-grace-days openssf],
+KEPT = { "screen" => %w[stage], "quick" => %w[stage must-have structure common-hooks latest-release latest-release-grace-days openssf ansible-collection ansible-requirements ansible-pins ansible-changelog ansible-tox],
          "lint-go" => %w[stage platforms vuln cross fuzz-seconds fuzz-seconds-scheduled], "lint-ansible" => %w[stage molecule integration] }.freeze
 handed = JOBS.slice(*KEPT.keys).flat_map do |id, job|
   called = inputs(load(File.basename(job["uses"])))
@@ -165,8 +218,8 @@ fail!("the verdict waits for every job") unless JOBS.dig("verdict", "needs").sor
 
 # ---- the gate as GitHub would run it. `ends` says how a job ends that runs; every other one succeeds.
 VERDICT = load("reusable-all-green.yml").dig("jobs", "verdict", "steps").first["run"]
-def gate(modules, ends: {}, private: false, one_job: false)
-  context = { "inputs" => { "one-job" => one_job }, "github" => { "event" => { "repository" => { "private" => private } } }, "needs" => {} }
+def gate(languages, ends: {}, private: false, one_job: false)
+  context = { "inputs" => { "one-job" => one_job, "go" => languages.include?("go"), "ansible" => languages.include?("ansible") }, "github" => { "event" => { "repository" => { "private" => private } } }, "needs" => {} }
   done = {}
   stages = {}
   JOBS.each do |id, job|
@@ -176,7 +229,7 @@ def gate(modules, ends: {}, private: false, one_job: false)
     results = waits.map { |name| done[name]["result"] }
     asked = Expression.new(context, "success" => results.all?("success"), "failure" => results.include?("failure"))
     runs = asked.runs?(job["if"])
-    done[id] = { "result" => runs ? ends.fetch(id, "success") : "skipped", "outputs" => runs && id == "screen" ? { "modules" => modules, "present" => modules } : {} }
+    done[id] = { "result" => runs ? ends.fetch(id, "success") : "skipped" }
     stages[id] = asked.fill(job.dig("with", "stage")) if runs && job.dig("with", "stage")
     next unless id == "verdict"
     env = { "RESULTS" => asked.fill(job.dig("with", "results")), "NOT_NEEDED" => asked.fill(job.dig("with", "not-needed")) }
@@ -185,7 +238,7 @@ def gate(modules, ends: {}, private: false, one_job: false)
   end
 end
 
-ALL, ONLY_GO, NONE = '["go","ansible"]', '["go"]', "[]"
+ALL, ONLY_GO, NONE = %w[go ansible], %w[go], []
 START = { "screen" => "screen", "quick" => "quick" }.freeze
 LINT = { "lint-go" => "lint", "lint-ansible" => "lint" }.freeze
 together = { "screen" => "both" }
@@ -201,16 +254,15 @@ together = { "screen" => "both" }
   ["the quick lint fails", [ALL, { ends: { "quick" => "failure" } }], START, false],
   ["the quick lint runs out of time", [ALL, { ends: { "quick" => "cancelled" } }], START, false],
   ["one language fails and the other still reports", [ALL, { ends: { "lint-go" => "failure" } }], START.merge(LINT), false],
-  ["the last language fails", [ALL, { ends: { "lint-ansible" => "failure" } }], START.merge(LINT), false],
-  # A plan that names nothing at all has not said that a language is not needed.
-  ["a plan without an answer", [""], START, false]
-].each do |what, (modules, more), stages, good|
-  ran, passed, said = gate(modules, **(more || {}))
+  ["the last language fails", [ALL, { ends: { "lint-ansible" => "failure" } }], START.merge(LINT), false]
+].each do |what, (languages, more), stages, good|
+  ran, passed, said = gate(languages, **(more || {}))
   fail!("#{what}: #{ran} ran, and not #{stages}\n#{said}") unless ran == stages
   fail!("#{what}: the verdict was #{passed}\n#{said}") unless passed == good
 end
-_, _, said = gate("")
-LINT.each_key { |id| fail!("a plan without an answer let #{id} off:\n#{said}") unless said.include?("::#{id} was skipped, and nothing said it is not needed.") }
+# A language that is on and did not run is named: that a job was skipped proves nothing.
+_, _, said = gate(ALL, ends: { "quick" => "failure" })
+LINT.each_key { |id| fail!("the verdict let #{id} off:\n#{said}") unless said.include?("::#{id} was skipped, and nothing said it is not needed.") }
 
 # The gates run their linting alone where they are asked to, and everything where they are not.
 { "reusable-go.yml" => %w[modules lint], "reusable-ansible.yml" => %w[collection sanity] }.each do |file, linting|

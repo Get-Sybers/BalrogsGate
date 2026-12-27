@@ -3,17 +3,22 @@
 # when the one before it has passed, so no expensive job runs on a change that a
 # cheap check refuses. The jobs of one stage run side by side, and all report.
 #
-#   1. screen   the plan, the policy of the repository, secrets, workflows
+#   1. screen   each language's own files, policy, secrets, workflows
 #   2. quick    what needs no toolchain of a language
-#   3. lint-*   the linting of each language, for the modules the plan names
-#   4. verdict  holds every job to what the plan asked of it
+#   3. lint-*   the linting of each language that the caller switched on
+#   4. verdict  holds every job to having run, and to having passed
+#
+# A repository calls this because its owner wants it, and says which languages it
+# holds: `go: true`, `ansible: true`. With that the owner agrees to what the
+# language is managed with being there, such as go.mod and go.sum or ansible.cfg
+# and galaxy.yml. Nothing is guessed from the files and nothing left out for what
+# a change touches: a language that is on is checked on every run, and one whose
+# files are missing fails in the first stage, which names them.
 #
 # The tests of a language are still in its own gate, and come behind stage 3 here
 # next. Until then a caller that runs this beside those gates lints twice.
 #
-# The plan reads the modules from the files: a repository with a go.mod is held to
-# the Go linting without having asked for it. What the files do not say is an
-# input. `go-*` and `ansible-*` are those of reusable-go.yml and
+# `go-*` and `ansible-*` are the inputs of reusable-go.yml and
 # reusable-ansible.yml, the others those of reusable-screen.yml.
 #
 # GitHub bills each job of a private repository as a full minute at least, so
@@ -25,6 +30,14 @@ on:
     inputs:
       one-job:
         description: Run the first two stages in one job, as in a private repository
+        type: boolean
+        default: false
+      go:
+        description: "Check Go: the repository has a go.mod, a go.sum where a module requires another, and a .golangci.yml"
+        type: boolean
+        default: false
+      ansible:
+        description: "Check Ansible: the repository has an ansible.cfg, and a collection with its galaxy.yml and requirements.yml"
         type: boolean
         default: false
       must-have:
@@ -139,6 +152,13 @@ jobs:
       contents: read
     with:
       stage: ${{ (inputs.one-job || github.event.repository.private) && 'both' || 'screen' }}
+      go: ${{ inputs.go }}
+      ansible: ${{ inputs.ansible }}
+      ansible-collection: ${{ inputs.ansible-collection }}
+      ansible-requirements: ${{ inputs.ansible-requirements }}
+      ansible-pins: ${{ inputs.ansible-pins }}
+      ansible-changelog: ${{ inputs.ansible-changelog }}
+      ansible-tox: ${{ inputs.ansible-tox }}
       must-have: ${{ inputs.must-have }}
       skip-hooks: ${{ inputs.skip-hooks }}
       structure: ${{ inputs.structure }}
@@ -164,7 +184,8 @@ jobs:
       contents: read
     with:
       stage: quick
-      present: ${{ needs.screen.outputs.present }}
+      go: ${{ inputs.go }}
+      ansible: ${{ inputs.ansible }}
       skip-hooks: ${{ inputs.skip-hooks }}
       comment-budget: ${{ inputs.comment-budget }}
       comment-budget-total: ${{ inputs.comment-budget-total }}
@@ -183,7 +204,7 @@ jobs:
     if: >-
       ${{ !cancelled() && needs.screen.result == 'success' &&
       (needs.quick.result == 'success' || needs.quick.result == 'skipped') &&
-      contains(needs.screen.outputs.modules, '"go"') }}
+      inputs.go }}
     uses: ./.github/workflows/reusable-go.yml
     permissions:
       contents: read
@@ -201,7 +222,7 @@ jobs:
     if: >-
       ${{ !cancelled() && needs.screen.result == 'success' &&
       (needs.quick.result == 'success' || needs.quick.result == 'skipped') &&
-      contains(needs.screen.outputs.modules, '"ansible"') }}
+      inputs.ansible }}
     uses: ./.github/workflows/reusable-ansible.yml
     permissions:
       contents: read
@@ -228,8 +249,8 @@ jobs:
       contents: none
     with:
       results: ${{ toJSON(needs) }}
-      # A plan that gave no list lets no job off: only a list that lacks the module does.
+      # Only what the caller did not switch on is let off.
       not-needed: >-
         ${{ (inputs.one-job || github.event.repository.private) && 'quick' || '' }}
-        ${{ startsWith(needs.screen.outputs.modules, '[') && !contains(needs.screen.outputs.modules, '"go"') && 'lint-go' || '' }}
-        ${{ startsWith(needs.screen.outputs.modules, '[') && !contains(needs.screen.outputs.modules, '"ansible"') && 'lint-ansible' || '' }}
+        ${{ !inputs.go && 'lint-go' || '' }}
+        ${{ !inputs.ansible && 'lint-ansible' || '' }}

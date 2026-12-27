@@ -17,10 +17,6 @@
 # the plan also lists the changed files that no CI job runs: the ones the
 # caller names in `not-run`, each with the reason, and any changed workflow
 # that does not start on a pull request. reusable-tested.yml fails on that list.
-#
-# The plan also names the modules, one to a language with a gate of its own: the
-# ones the repository holds and the ones the change touches. Both are read from
-# the files, and no caller declares them. reusable-gate.yml starts its jobs by them.
 name: Reusable | Changes
 
 on:
@@ -64,12 +60,6 @@ on:
       untested:
         description: The changed files of a pull request that no CI job runs, as a JSON list of `path` and `why`
         value: ${{ jobs.plan.outputs.untested }}
-      modules:
-        description: The modules the change touches, as a JSON list of `go` and `ansible`; empty with ansible-plan
-        value: ${{ jobs.plan.outputs.modules }}
-      present:
-        description: The modules the repository holds, as such a list; empty with ansible-plan
-        value: ${{ jobs.plan.outputs.present }}
 
 permissions:
   contents: none
@@ -84,8 +74,6 @@ jobs:
     outputs:
       run: ${{ steps.ansible-plan.outputs.run || steps.plan.outputs.run }}
       untested: ${{ steps.ansible-plan.outputs.untested || steps.plan.outputs.untested }}
-      modules: ${{ steps.modules.outputs.modules }}
-      present: ${{ steps.modules.outputs.present }}
     steps:
       - name: Checkout the reviewed controller
         if: inputs.ansible-plan
@@ -362,139 +350,6 @@ jobs:
           else
             emit false "no changed file needs the gate"
           fi
-
-      - name: Name the modules that the change touches
-        if: ${{ !inputs.ansible-plan }}
-        id: modules
-        env:
-          EVENT: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          # The folders that hold a file of this name, each with its slash; the root is empty.
-          folders() {
-            local -n into="$1"
-            local file
-            while IFS= read -r -d '' file; do
-              if [[ "/$file" =~ /(testdata|vendor|third_party|node_modules)/ ]]; then continue; fi
-              if [[ "$file" == */* ]]; then into+=("${file%/*}/"); else into+=(""); fi
-            done < <(git ls-files -z -- ":(glob)**/$2")
-          }
-          go=()
-          ansible=()
-          folders go go.mod
-          folders ansible galaxy.yml
-          here=()
-          if (( ${#go[@]} )); then here+=(go); fi
-          if (( ${#ansible[@]} )); then here+=(ansible); fi
-          # A Go module that embeds files may embed any below its folder, documentation too.
-          embedding=()
-          for folder in "${go[@]}"; do
-            if git --literal-pathspecs grep -qE '^//go:embed ' -- "${folder:-.}"; then embedding+=("$folder"); fi
-          done
-
-          decide() {
-            local why="$1" modules present
-            shift
-            modules="$(jq -cn '$ARGS.positional' --args "$@")"
-            present="$(jq -cn '$ARGS.positional' --args "${here[@]}")"
-            {
-              echo "modules=$modules"
-              echo "present=$present"
-            } >> "$GITHUB_OUTPUT"
-            printf 'Modules to check: %s (%q)\n' "${*:-none}" "$why" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
-            exit 0
-          }
-
-          # The length of the longest of these folders that holds the file, left in $depth; -1 when none does.
-          within() {
-            local file="$1" folder
-            depth=-1
-            shift
-            for folder in "$@"; do
-              if [[ "$file" == "$folder"* ]] && (( ${#folder} > depth )); then depth=${#folder}; fi
-            done
-          }
-
-          documentation() {
-            case "$1" in
-              *.md | *.markdown | *.rst | *.adoc | docs/* | doc/* | LICENSE | LICENSE.* | COPYING | COPYING.* \
-                | AUTHORS | MAINTAINERS | NOTICE | .lycheeignore | lychee.toml | .markdownlint-cli2.yaml \
-                | _typos.toml | .typos.toml | typos.toml | .github/.lycheeignore | .github/lychee.toml \
-                | .github/.markdownlint-cli2.yaml | .github/_typos.toml | .github/.typos.toml | .github/typos.toml \
-                | .github/CODEOWNERS | .github/ISSUE_TEMPLATE/*) return 0 ;;
-            esac
-            return 1
-          }
-
-          # What the first two stages read on every event, and no module does.
-          quick() {
-            case "$1" in
-              .editorconfig | .gitattributes | .gitignore | .gitleaksignore | .sccignore | .shellcheckrc \
-                | .gitleaks.toml | .yamllint | .hadolint.yaml | .github/.gitleaks.toml | .github/.yamllint \
-                | .github/.hadolint.yaml | .github/actionlint.yaml | .github/dependabot.yml | .github/pinact.yaml \
-                | .github/zizmor.yml | .github/rulesets/*) return 0 ;;
-            esac
-            return 1
-          }
-
-          # The modules that one file touches, left in $touched, or `all` where no rule knows the file.
-          place() {
-            local file="$1" collection
-            touched=""
-            case "$file" in
-              .github/workflows/* | .github/actions/* | .pre-commit-config.yaml | .github/.pre-commit-config.yaml)
-                touched=all
-                return 0 ;;
-              .golangci.* | .github/.golangci.* | .goreleaser.*) touched+=" go" ;;
-            esac
-            within "$file" "${embedding[@]}"
-            if (( depth >= 0 )); then touched+=" go"; fi
-            if documentation "$file" || quick "$file"; then return 0; fi
-            # ansible-lint reads the YAML of the whole repository, and sanity every file of a collection.
-            within "$file" "${ansible[@]}"
-            collection=$depth
-            if (( ${#ansible[@]} )); then
-              case "$file" in
-                *.yml | *.yaml | *.j2 | ansible.cfg | .ansible-lint | .github/.ansible-lint | *requirements*.txt) touched+=" ansible" ;;
-                *) if (( collection >= 0 )); then touched+=" ansible"; fi ;;
-              esac
-            fi
-            # A Go module holds every file below its folder, but for a collection further down.
-            within "$file" "${go[@]}"
-            if (( depth >= 0 && depth >= collection )); then touched+=" go"; fi
-            if [[ -z "$touched" ]]; then touched=all; fi
-          }
-
-          case "$EVENT" in
-            pull_request) base=HEAD^1 ;;
-            push) base="$BEFORE" ;;
-            *) decide "$EVENT checks every module" "${here[@]}" ;;
-          esac
-          if [[ -z "$base" || "$base" =~ ^0+$ ]] || ! git rev-parse -q --verify "$base^{commit}" > /dev/null; then
-            decide "no comparable base commit" "${here[@]}"
-          fi
-          changed="$(mktemp)"
-          trap 'rm -f -- "$changed"' EXIT
-          # --no-renames lists both sides of a rename.
-          git diff --no-renames --name-only -z "$base" HEAD -- > "$changed"
-          if [[ ! -s "$changed" ]]; then decide "no changed files listed" "${here[@]}"; fi
-
-          together=" "
-          everything=""
-          while IFS= read -r -d '' file; do
-            place "$file"
-            printf '%-12s %q\n' "${touched:-quick lint}" "$file"
-            if [[ "$touched" == all ]]; then everything="${everything:-$file}"; fi
-            together+="$touched "
-          done < "$changed"
-          if [[ -n "$everything" ]]; then decide "$everything touches every module" "${here[@]}"; fi
-          named=()
-          for module in "${here[@]}"; do
-            if [[ "$together" == *" $module "* ]]; then named+=("$module"); fi
-          done
-          decide "by the changed files" "${named[@]}"
 
       - name: The plan gave its decision
         env:

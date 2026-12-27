@@ -146,7 +146,9 @@ jobs:
     with:
       structure: false
       version-arg: IMAGE_VERSION
+      go: true
       go-tags: slow
+      ansible: true
       ansible-collection: tests/collections/ansible_collections/get_sybers/standin
       ansible-requirements: tests/collections/ansible_collections/get_sybers/standin/test-requirements.txt
 
@@ -164,6 +166,10 @@ jobs:
       stage: both
       structure: false
       version-arg: IMAGE_VERSION
+      go: true
+      ansible: true
+      ansible-collection: tests/collections/ansible_collections/get_sybers/standin
+      ansible-requirements: tests/collections/ansible_collections/get_sybers/standin/test-requirements.txt
 
   # The tests, run through the conform gate with every input it takes.
   test:

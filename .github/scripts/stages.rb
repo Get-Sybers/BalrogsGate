@@ -5,16 +5,14 @@
 require_relative "tiers"
 
 HOOKS = "Every hook over every file"
-PRESENT = "steps.modules.outputs.present || inputs.present"
 
 # Workflow, job, and the condition that switches its steps off. `only` names the steps that are taken, and
 # without it every step of the job is.
 Part = Struct.new(:workflow, :job, :condition, :only)
 def part(workflow, job, condition = nil, only: nil) = Part.new(workflow, job, condition, only)
 
-# What refuses a change by itself: the plan, the policy of the repository, secrets and workflows.
+# What refuses a change by itself: the policy of the repository, secrets and workflows.
 SCREEN = [
-  part("changes", "plan", only: ["Name the modules that the change touches"]),
   part("lint", "structure", "inputs.structure"),
   part("lint", "hooks", only: ["Ansible takes its collections and roles from GitHub", "The hooks that every repository runs are there"]),
   part("lint", "pr-title", "github.event_name == 'pull_request'"),
@@ -27,14 +25,14 @@ QUICK = [
   part("docs", "markdown", "inputs.markdown"),
   part("docs", "links", "inputs.links"),
   part("docs", "spelling", "inputs.spelling"),
-  part("go", "lint", "contains(#{PRESENT}, '\"go\"')", only: ["gofmt"]),
+  part("go", "lint", "inputs.go", only: ["gofmt"]),
   part("container", "hadolint", "steps.dockerfiles.outputs.dockerfiles != '[]'"),
   part("image-version", "version", "inputs.version-arg != ''"),
   part("lint", "comments", "inputs.comment-budget > 0")
 ].freeze
 ONCE = ["Cache hook environments", "Install prek"].freeze
-# These conditions belong to the workflow that a step comes from and say nothing here.
-THEIRS = ["${{ !inputs.ansible-plan }}", "inputs.stage != 'lint'"].freeze
+# This condition belongs to the workflow that the step comes from and says nothing here.
+THEIRS = ["inputs.stage != 'lint'"].freeze
 # The hooks of the screen. Every other one is a quick lint.
 EARLY = %w[
   actionlint check-added-large-files check-case-conflict check-dependabot check-github-workflows
@@ -84,7 +82,8 @@ which_hooks = <<~STEP.gsub(/^(?=.)/, "      ").sub("\n") { "\n#{on([])}" }
       EARLY: >-
         #{EARLY.each_slice(4).map { |ids| ids.join(' ') }.join("\n      ")}
       LEFT_OUT: ${{ inputs.skip-hooks }}
-      PRESENT: ${{ #{PRESENT} }}
+      GO: ${{ inputs.go }}
+      ANSIBLE: ${{ inputs.ansible }}
     run: |
       set -euo pipefail
       config=.pre-commit-config.yaml
@@ -96,10 +95,10 @@ which_hooks = <<~STEP.gsub(/^(?=.)/, "      ").sub("\n") { "\n#{on([])}" }
       quick="gitleaks,$LEFT_OUT"
       while IFS= read -r hook; do
         if [[ " $EARLY " == *" $hook "* ]]; then quick+=",$hook"; else screen+=",$hook"; fi
-        # The third stage runs these over the module itself.
+        # The third stage runs these over the language itself.
         case "$hook" in
-          ansible-lint) [[ "$PRESENT" != *'"ansible"'* ]] || quick+=",$hook" ;;
-          golangci-lint*) [[ "$PRESENT" != *'"go"'* ]] || quick+=",$hook" ;;
+          ansible-lint) [[ "$ANSIBLE" != true ]] || quick+=",$hook" ;;
+          golangci-lint*) [[ "$GO" != true ]] || quick+=",$hook" ;;
           *) ;;
         esac
       done <<< "$hooks"
@@ -107,6 +106,72 @@ which_hooks = <<~STEP.gsub(/^(?=.)/, "      ").sub("\n") { "\n#{on([])}" }
         echo "screen=$screen"
         echo "quick=$quick"
       } >> "$GITHUB_OUTPUT"
+STEP
+
+# What a language manages itself with in a repository. Whoever switches it on has agreed to have it there, so what is
+# missing is said here, in seconds, and not by a tool of the third stage.
+prerequisites = <<~'STEP'.gsub(/^(?=.)/, "      ").sub("\n") { "\n#{on([IN_SCREEN, 'inputs.go || inputs.ansible'])}" }
+  - name: Each language brings what it is managed with
+    env:
+      GO: ${{ inputs.go }}
+      ANSIBLE: ${{ inputs.ansible }}
+      COLLECTION: ${{ inputs.ansible-collection }}
+      REQUIREMENTS: ${{ inputs.ansible-requirements }}
+      PINS: ${{ inputs.ansible-pins }}
+      CHANGELOG: ${{ inputs.ansible-changelog }}
+      TOX: ${{ inputs.ansible-tox }}
+    run: |
+      set -euo pipefail
+      status=0
+      # File names come from the change under test: %q keeps each on its line.
+      missing() {
+        printf '::error title=%s::%s is on, and %q is missing. %s\n' "$1" "$1" "${2#./}" "$3"
+        status=1
+      }
+      config=.pre-commit-config.yaml
+      [[ -f .github/.pre-commit-config.yaml ]] && config=.github/.pre-commit-config.yaml
+      pinned() {
+        local rev
+        rev="$(REPO="$2" yq -r '.repos[] | select(.repo == strenv(REPO)) | .rev' "$config" || true)"
+        [[ -n "$rev" ]] || missing "$1" "$2" "The hooks' file names the version of the linter."
+      }
+      if [[ "$GO" == true ]]; then
+        modules=0
+        while IFS= read -r -d '' file; do
+          if [[ "/$file" =~ /(testdata|vendor|third_party|node_modules)/ ]]; then continue; fi
+          modules=$((modules + 1))
+          folder="$(dirname -- "$file")"
+          # A module that requires nothing has no go.sum, and Go writes none.
+          if grep -qE '^require[[:space:](]' -- "$file" && [[ ! -f "$folder/go.sum" ]]; then
+            missing Go "$folder/go.sum" "Commit what 'go mod tidy' writes."
+          fi
+          # golangci-lint looks in the module's folder and in each above it.
+          at="$folder"
+          until compgen -G "$at/.golangci.*" > /dev/null || compgen -G ".github/.golangci.*" > /dev/null; do
+            if [[ "$at" == . ]]; then
+              missing Go "$folder/.golangci.yml" "It may also stand at the root or under .github/."
+              break
+            fi
+            at="$(dirname -- "$at")"
+          done
+        done < <(git ls-files -z -- ':(glob)**/go.mod')
+        if (( modules == 0 )); then missing Go go.mod "'go mod init' writes it."; fi
+        pinned Go https://github.com/golangci/golangci-lint
+      fi
+      if [[ "$ANSIBLE" == true ]]; then
+        if [[ ! -f ansible.cfg && ! -f "$COLLECTION/ansible.cfg" ]]; then
+          missing Ansible ansible.cfg "It stands at the root or in the collection's folder."
+        fi
+        needed=("$COLLECTION/galaxy.yml" "$COLLECTION/requirements.yml" "$REQUIREMENTS")
+        if [[ "$TOX" == true ]]; then needed+=("$COLLECTION/tox-ansible.ini"); fi
+        if [[ "$CHANGELOG" == true ]]; then needed+=("$COLLECTION/changelogs/config.yaml"); fi
+        if [[ "$PINS" == true ]]; then needed+=("$COLLECTION/scripts/check_pins.py"); fi
+        for file in "${needed[@]}"; do
+          if [[ ! -f "$file" ]]; then missing Ansible "$file" "An input of the gate names another place, or switches the part off."; fi
+        done
+        pinned Ansible https://github.com/ansible/ansible-lint
+      fi
+      exit "$status"
 STEP
 
 screened = <<~STEP.gsub(/^(?=.)/, "      ")
@@ -120,7 +185,7 @@ STEP
 
 go_toolchain = <<~STEP.gsub(/^(?=.)/, "      ")
   - name: Set up Go for gofmt
-  #{on([AFTER_SCREEN, "contains(#{PRESENT}, '\"go\"')"]).delete_prefix('      ').chomp}
+  #{on([AFTER_SCREEN, "inputs.go"]).delete_prefix('      ').chomp}
     uses: #{setup_go}
     with:
       go-version: stable
@@ -145,6 +210,7 @@ before.call("gofmt", go_toolchain)
 before.call("Install hadolint", dockerfiles)
 
 steps = [
+  prerequisites,
   *taken(SCREEN, IN_SCREEN),
   which_hooks,
   *ONCE.map { |title| placed(hook_steps.fetch(title)) },
@@ -160,14 +226,27 @@ body = steps.join
 pins = Tiers.pins(%w[lint docs container]).select { |pin| body.include?("$#{pin[/\w+/]}") || body.include?("${#{pin[/\w+/]}}") }
 inputs = %w[lint docs].map { |name| Tiers.inputs(name) }.join("\n")
 
+# The languages, and the inputs of the Ansible gate that say where its files are. Those are taken over as they stand.
+theirs = Tiers.inputs("ansible").split(/^(?=      [a-z])/).to_h { |text| [text[/\w[\w-]*/], text] }
+LANGUAGES = <<~INPUTS + %w[collection requirements pins changelog tox].map { |name| theirs.fetch(name).sub(name, "ansible-#{name}").gsub(/^ {6}/, "").sub(/\n*\z/, "\n") }.join
+  go:
+    description: "Check Go: the repository has a go.mod, a go.sum where a module requires another, and a .golangci.yml"
+    type: boolean
+    default: false
+  ansible:
+    description: "Check Ansible: the repository has an ansible.cfg, and a collection with its galaxy.yml and requirements.yml"
+    type: boolean
+    default: false
+INPUTS
+
 Tiers.write("screen", <<~HEAD + inputs + "\n" + <<~MIDDLE + pins.join("\n") + "\n" + <<~TAIL + body)
   ---
   # Written by .github/scripts/stages.rb; do not edit. The checks are those of reusable-lint.yml, reusable-docs.yml
   # and the gates, in the order of the staged gate, reusable-gate.yml, which calls this.
   #
-  # Stage 1, the screen, is what refuses a change by itself: the plan, the policy of the repository, secrets and
-  # workflows. Stage 2, the quick lint, needs no toolchain of a language. All checks of a stage run and report,
-  # and the second stage starts only when the first has passed.
+  # Stage 1, the screen, is what refuses a change by itself: a language without its own files, the policy of the
+  # repository, secrets and workflows. Stage 2, the quick lint, needs no toolchain of a language. All checks of a
+  # stage run and report, and the second stage starts only when the first has passed.
   #
   # The checks take seconds, and most of a job is its setup, so a stage is one job. A private repository, where
   # GitHub bills each job as a full minute at least, runs both stages in one: `stage: both`.
@@ -180,10 +259,7 @@ Tiers.write("screen", <<~HEAD + inputs + "\n" + <<~MIDDLE + pins.join("\n") + "\
           description: "`screen` for the first stage, `quick` for the second, `both` for one after the other in this job"
           type: string
           default: both
-        present:
-          description: For the stage `quick`, the output `present` of the stage `screen`; the other stages find it out
-          type: string
-          default: ""
+        #{LANGUAGES.gsub(/^(?=.)/, '      ').strip}
         version-arg:
           description: >-
             Build argument that holds an image's version in its Dockerfile, as in `ARG NAME=v1.2.3`. Set, a pull
@@ -191,13 +267,6 @@ Tiers.write("screen", <<~HEAD + inputs + "\n" + <<~MIDDLE + pins.join("\n") + "\
           type: string
           default: ""
 HEAD
-      outputs:
-        modules:
-          description: The modules the change touches, as a JSON list; empty in the stage `quick`
-          value: ${{ jobs.checks.outputs.modules }}
-        present:
-          description: The modules the repository holds, as a JSON list; empty in the stage `quick`
-          value: ${{ jobs.checks.outputs.present }}
 
   permissions: {}
 
@@ -215,9 +284,6 @@ MIDDLE
       timeout-minutes: 30
       permissions:
         contents: read
-      outputs:
-        modules: ${{ steps.modules.outputs.modules }}
-        present: ${{ steps.modules.outputs.present }}
       steps:
         - name: Checkout
           uses: #{checkout}
