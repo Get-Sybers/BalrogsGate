@@ -14,12 +14,6 @@ provisioner:
 # Without idempotence: a second run proves a deployment, and this deploys nothing.
 scenario:
   test_sequence:
-    - cleanup
-    - destroy
     - syntax
-    - create
-    - prepare
     - converge
     - verify
-    - cleanup
-    - destroy
