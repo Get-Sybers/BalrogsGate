@@ -156,7 +156,7 @@ end
 end
 [1, 3].each do |works_on|
   ok, calls, = step_run(body.call("Install pinned collections"), env: { "COLLECTION" => "a/b" }, tools: { "ansible-galaxy" => "[[ $(grep -c '^ansible-galaxy' #{'"$(dirname "$0")/../calls"'}) -ge #{works_on} ]]", "sleep" => "" })
-  raise "collections: attempt #{works_on}: #{calls}" unless ok && calls.grep(/^ansible-galaxy/) == ["ansible-galaxy collection install -r a/b/requirements.yml"] * works_on
+  raise "collections: attempt #{works_on}: #{calls}" unless ok && calls.grep(/^ansible-galaxy/) == ["ansible-galaxy collection install --offline -r a/b/requirements.yml"] * works_on
 end
 ok, calls, out = step_run(body.call("Install pinned collections"), env: { "COLLECTION" => "." }, tools: { "ansible-galaxy" => "exit 1", "sleep" => "" })
 raise "collections: three failures passed: #{calls}" if ok || calls.grep(/^ansible-galaxy/).size != 3 || !out.include?("in three attempts")

@@ -400,7 +400,8 @@ of another, or the documentation, let every change run every gate with
 `reusable-ansible.yml` takes the collection's directory in `collection`.
 `galaxy.yml`, `requirements.yml` and the rest of the layout are read there,
 while ansible-lint runs at the repository's root and covers every play and
-role in it.
+role in it. `requirements.yml` lists the collections by their GitHub repositories,
+those they depend on included: see [Ansible comes from GitHub](ci-workflow-standard.md#ansible-comes-from-github).
 
 ```yaml
     with:

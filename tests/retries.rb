@@ -52,7 +52,7 @@ def attempts(file, job, name, tool, works_on, env: {}, each: 1, more: "")
 end
 
 [["reusable-go.yml", "vuln", "Install govulncheck", "go", {}],
- ["reusable-ansible.yml", "molecule", "Install pinned collections", "ansible-galaxy", { "COLLECTION" => "." }]].each do |file, job, name, tool, env|
+ *%w[molecule sanity unit integration].map { |job| ["reusable-ansible.yml", job, "Install pinned collections", "ansible-galaxy", { "COLLECTION" => "." }] }].each do |file, job, name, tool, env|
   { 1 => [true, 1], 2 => [true, 2], 3 => [true, 3], 4 => [false, 3] }.each do |works_on, (good, tries)|
     ok, tried, out = attempts(file, job, name, tool, works_on, env: env)
     fail!("#{file}: #{name}: works on attempt #{works_on}: #{ok}, #{tried} tries: #{out}") unless ok == good && tried == tries

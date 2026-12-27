@@ -80,13 +80,13 @@ jobs:
           for file in "${files[@]}"; do arguments+=(-r "$file"); done
           python3 -m pip install "${arguments[@]}"
       - name: Install the Ansible collections
-        # Ansible Galaxy and GitHub drop a connection now and then: three attempts.
+        # Each from its GitHub repository. GitHub drops a connection now and then: three attempts.
         if: inputs.ansible-requirements != ''
         env:
           REQUIREMENTS: ${{ inputs.ansible-requirements }}
         run: |
           for attempt in 1 2 3; do
-            if ansible-galaxy collection install -r "$REQUIREMENTS"; then exit 0; fi
+            if ansible-galaxy collection install --offline -r "$REQUIREMENTS"; then exit 0; fi
             echo "Attempt $attempt failed."
             if (( attempt < 3 )); then sleep $(( attempt * 15 )); fi
           done
