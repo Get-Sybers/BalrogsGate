@@ -1,0 +1,10 @@
+---
+galaxy_info:
+  role_name: lint_ansible
+  namespace: get_sybers
+  author: Get-Sybers
+  description: Lint one Ansible collection.
+  license: MIT
+  min_ansible_version: "2.19.0"
+dependencies:
+  - role: get_sybers.lint.lint_unit

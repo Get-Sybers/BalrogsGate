@@ -1,6 +1,6 @@
 #!/usr/bin/env ruby
 # Writes what the gates take from the tiers and the technology gates: reusable-gate-screen.yml, and for the lint
-# roles of get_sybers.ci_deployment the pinned releases and the checks that are programs of their own. Each is taken
+# roles of get_sybers.lint the pinned releases and the checks that are programs of their own. Each is taken
 # over word for word from the workflow that holds it, so it is changed there alone. Run this after such a change;
 # tests/gates.rb holds the files to what this writes, and the tables of the roles to the flags of the workflows.
 require "yaml"
@@ -124,7 +124,7 @@ ABOUT
 ])
 
 # ---- the lint gate: what its roles take over
-ROLES = ".github/ci-deployment/ansible_collections/get_sybers/ci_deployment/roles"
+ROLES = "ansible_collections/get_sybers/lint/roles"
 # A check is a command in the table of its role. These three are programs of their own, and no module does their work.
 SCRIPTS = {
   "lint_common/files/comment-budget.sh" => ["lint", "comments", "Hold every file and the repository to the budget"],
@@ -134,7 +134,8 @@ SCRIPTS = {
 SCRIPTS.each do |file, (name, job, title)|
   run = YAML.safe_load(Tiers.source(name)).dig("jobs", job, "steps").find { |step| step["name"] == title }&.fetch("run") or raise "reusable-#{name}.yml: #{job} has no step #{title}"
   Tiers.put("#{ROLES}/#{file}", <<~HEAD + run)
-    # shellcheck shell=bash
+    # shellcheck shell=bash disable=SC2154
+    # The role hands it the variables that it reads and does not set.
     # Written by .github/scripts/gates.rb from reusable-#{name}.yml; do not edit.
   HEAD
 end

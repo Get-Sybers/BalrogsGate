@@ -1,0 +1,63 @@
+---
+- name: place | Make the folders that the account only reads
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ lint_unit_owner }}"
+    group: "{{ lint_unit_group }}"
+    mode: "0755"
+  loop:
+    - "{{ lint_unit_given }}"
+    - "{{ lint_unit_bin }}"
+    - "{{ lint_unit_downloads }}"
+    - "{{ lint_unit_programs }}"
+    - "{{ lint_unit_reports }}"
+
+- name: place | Name the copy that the account may clone
+  ansible.builtin.template:
+    src: gitconfig.j2
+    dest: "{{ lint_unit_given }}/gitconfig"
+    owner: "{{ lint_unit_owner }}"
+    group: "{{ lint_unit_group }}"
+    mode: "0644"
+
+# A dry run ends here. It cannot look up a commit, and the account may not be there yet.
+- name: place | Clone the checkout for the account
+  when: not ansible_check_mode
+  block:
+    # The account cannot reach into the folders of the user of the run, where the checkout is.
+    - name: place | Copy the repository of the checkout
+      ansible.builtin.git:
+        repo: "file://{{ lint_unit_source }}"
+        dest: "{{ lint_unit_mirror }}"
+        refspec: +HEAD:refs/heads/linted
+        version: "{{ lint_unit_commit }}"
+        bare: true
+        umask: "0022"
+
+    - name: place | Make the folders that the account writes
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ lint_unit_account }}"
+        group: "{{ lint_unit_account_group }}"
+        mode: "0755"
+      become: true
+      become_user: "{{ lint_unit_account }}"
+      environment: "{{ lint_unit_surroundings }}"
+      loop:
+        - "{{ lint_unit_home }}"
+        - "{{ lint_unit_cache }}"
+        - "{{ lint_unit_place }}"
+        - "{{ lint_unit_temp }}"
+
+    # A hook that repairs a file must not change it under the feet of another linter, and what it repaired is taken back.
+    - name: place | Clone that copy
+      ansible.builtin.git:
+        repo: "file://{{ lint_unit_mirror }}"
+        dest: "{{ lint_unit_checkout }}"
+        version: "{{ lint_unit_commit }}"
+        force: true
+      become: true
+      become_user: "{{ lint_unit_account }}"
+      environment: "{{ lint_unit_surroundings | combine({'GIT_CONFIG_GLOBAL': lint_unit_given ~ '/gitconfig'}) }}"

@@ -102,9 +102,10 @@ screen ─> lint ─> all_green
 
 ### How Ansible drives the linting
 
-`reusable-gate-lint.yml` checks out the play `get_sybers.ci_deployment.lint_repository`
+`reusable-gate-lint.yml` checks out the play `get_sybers.lint.lint_repository`
 from the very commit of BalrogsGate that the workflow is of. A caller installs nothing
-and has no second pin to raise. The play has two steps:
+and has no second pin to raise. The collection holds what lints and nothing else: each stage has one of its own. The
+play has two steps:
 
 1. **Find.** `lint_find` reads the tracked files and adds every language, and every
    folder of it, to the inventory.

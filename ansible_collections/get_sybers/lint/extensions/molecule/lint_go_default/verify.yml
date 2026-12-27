@@ -1,0 +1,38 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Find the reports
+      ansible.builtin.find:
+        paths: "{{ lint_work }}/reports"
+        patterns: "*.log"
+      register: __lint_go_reports
+
+    - name: Require one report to a check
+      ansible.builtin.assert:
+        that: __lint_go_reports['matched'] == 7
+        fail_msg: "Expected 7 reports, and found {{ __lint_go_reports['files'] | map(attribute='path') | map('basename') | join(', ') }}."
+
+    - name: Require the ending of each check
+      ansible.builtin.assert:
+        that: lookup('ansible.builtin.file', __lint_go_path).splitlines() | first == item['ending']
+        fail_msg: "{{ item['check'] }} has to have {{ item['ending'] }}: {{ lookup('ansible.builtin.file', __lint_go_path) }}"
+        quiet: true
+      loop:
+        - check: structure
+          ending: passed
+        - check: gofmt
+          ending: passed
+        - check: go vet
+          ending: passed
+        - check: go mod tidy
+          ending: passed
+        - check: golangci-lint settings
+          ending: passed
+        - check: golangci-lint
+          ending: passed
+        - check: golangci-lint with slow
+          ending: passed
+      loop_control:
+        label: "{{ item['check'] }}"

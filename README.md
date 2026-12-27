@@ -20,10 +20,11 @@ reviewed, immutable `vX.Y.Z` release tag.
   Two [gates that open one another](docs/ci-workflow-standard.md#one-gate-opens-the-next)
   are to take their place. The second is all linting, driven by Ansible.
 - [`templates/`](templates/): the caller of the gates (`ci.yml`), thin callers per stack (`ci-go.yml`, `ci-shell.yml`, `ci-ansible.yml`, `ci-container.yml`, `ci-conform.yml`), the caller for a private repository (`private-ci.yml`), release and schedule callers, and the `ci-deployment/` Ansible manifest.
+- [`ansible_collections/get_sybers/`](ansible_collections/get_sybers/lint/README.md): one collection to each stage. `get_sybers.lint` is all linting, and drives the lint gate; the tests and the release get theirs.
 - [`.github/ci-deployment/`](.github/ci-deployment/): the `get_sybers.ci_deployment` collection, installed by callers from GitHub through their manifest.
 - [`docs/`](docs/): the [CI workflow standard](docs/ci-workflow-standard.md), [caller implementation guide](docs/caller-implementation.md) and [secure release design](docs/secure-release.md).
 
 Run the checks locally with `make lint`, `make test` and `make molecule`, or all of
-them with `make conform` (needs Go, Ruby, Git, `gh`, `jq`, `yq` and the pinned Ansible and
-Molecule from `requirements.txt` and `molecule-requirements.txt` in
-`.github/ci-deployment/ansible_collections/get_sybers/ci_deployment/`).
+them with `make conform` (needs Go, Ruby, Git, `gh`, `jq`, `yq`, and the pinned Ansible and
+Molecule from `requirements.txt` and `test-requirements.txt` in
+`ansible_collections/get_sybers/lint/`).

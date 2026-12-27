@@ -1,0 +1,10 @@
+---
+# The checkout, and what lint_find knows of it: its own files, the versions of its linters, and the collection's folder.
+lint_ansible_source: "{{ lint_source }}"
+lint_ansible_tracked: "{{ lint_tracked }}"
+lint_ansible_linters: "{{ lint_linters }}"
+lint_ansible_folder: "{{ lint_folder }}"
+# The version of ansible-core where the collection's own toolchain pins none.
+lint_ansible_core_version: "2.21.5"
+# The version of Python that the toolchain runs on.
+lint_ansible_python_version: "3.13"

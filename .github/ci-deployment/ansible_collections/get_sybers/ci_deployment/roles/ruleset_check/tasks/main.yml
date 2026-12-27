@@ -1,5 +1,5 @@
 ---
-- name: ruleset_check-main | require the validated inventory and a repository to ask about
+- name: Require the validated inventory and a repository to ask about
   ansible.builtin.assert:
     that:
       - "'ci_candidate' in group_names"
@@ -11,7 +11,7 @@
       - ruleset_check_directory.split('/') | intersect(['.', '..', '']) | length == 0
     fail_msg: The rules check needs validated inventory, an owner/name repository, the API address and the default branch.
 
-- name: ruleset_check-main | look for the directory of rule files
+- name: Look for the directory of rule files
   ansible.builtin.stat:
     path: "{{ ci_deployment_source }}/{{ ruleset_check_directory }}"
     follow: false
@@ -20,7 +20,7 @@
     get_mime: false
   register: ruleset_check_stat
 
-- name: ruleset_check-main | find the rule files
+- name: Find the rule files
   ansible.builtin.find:
     paths: "{{ ci_deployment_source }}/{{ ruleset_check_directory }}"
     patterns: "*.json"
@@ -28,7 +28,7 @@
   register: ruleset_check_found
   when: ruleset_check_stat.stat.isdir | default(false)
 
-- name: ruleset_check-main | require plain names for the rule files
+- name: Require plain names for the rule files
   ansible.builtin.assert:
     that: item.path | ansible.builtin.basename is match(ruleset_check_file_name)
     fail_msg: A rule file is named with letters, digits, dots, dashes and underscores, and ends in .json.
@@ -37,7 +37,7 @@
   loop_control:
     label: "{{ item.path | ansible.builtin.basename }}"
 
-- name: ruleset_check-main | read the rule files
+- name: Read the rule files
   ansible.builtin.slurp:
     src: "{{ item.path }}"
   loop: "{{ ruleset_check_found.files | default([]) | sort(attribute='path') }}"
@@ -45,7 +45,7 @@
     label: "{{ item.path | ansible.builtin.basename }}"
   register: ruleset_check_read
 
-- name: ruleset_check-main | parse the rule files
+- name: Parse the rule files
   ansible.builtin.set_fact:
     ruleset_check_files: >-
       {{ ruleset_check_files | default([])
@@ -54,7 +54,7 @@
   loop_control:
     label: "{{ item.item.path | ansible.builtin.basename }}"
 
-- name: ruleset_check-main | require each rule file to name its ruleset
+- name: Require each rule file to name its ruleset
   ansible.builtin.assert:
     that:
       - item.wanted is mapping
@@ -68,9 +68,9 @@
     label: "{{ item.file }}"
 
 # The run's token may be in a request, so a failed read is reported without its details.
-- name: ruleset_check-main | read the rules GitHub enforces
+- name: Read the rules GitHub enforces
   block:
-    - name: ruleset_check-main | read the rules in force for the default branch
+    - name: Read the rules in force for the default branch
       ansible.builtin.uri:
         url: "{{ ruleset_check_repo_api }}/rules/branches/{{ ruleset_check_branch }}?per_page=100"
         headers: "{{ ruleset_check_headers }}"
@@ -79,7 +79,7 @@
       check_mode: false
       no_log: true
 
-    - name: ruleset_check-main | read the rulesets in force
+    - name: Read the rulesets in force
       ansible.builtin.uri:
         url: "{{ ruleset_check_repo_api }}/rulesets?per_page=100&includes_parents=false"
         headers: "{{ ruleset_check_headers }}"
@@ -89,7 +89,7 @@
       no_log: true
       when: ruleset_check_files | default([]) | length > 0
 
-    - name: ruleset_check-main | read each ruleset a file names
+    - name: Read each ruleset a file names
       ansible.builtin.uri:
         url: "{{ ruleset_check_repo_api }}/rulesets/{{ item.id }}"
         headers: "{{ ruleset_check_headers }}"
@@ -103,13 +103,13 @@
       check_mode: false
       no_log: true
   rescue:
-    - name: ruleset_check-main | report the failed read without its details
+    - name: Report the failed read without its details
       ansible.builtin.fail:
         msg: >-
           GitHub's rules for {{ ruleset_check_repository }} could not be read, so nothing is known about them.
           Check that the repository and its default branch {{ ruleset_check_branch }} exist and that the run's token may read them.
 
-- name: ruleset_check-main | note a default branch that does not require the gate
+- name: Note a default branch that does not require the gate
   ansible.builtin.set_fact:
     ruleset_check_in_force: "{{ ruleset_check_details.results | default([]) | map(attribute='json') | list }}"
     ruleset_check_findings: >-
@@ -123,7 +123,7 @@
          | selectattr('context', 'equalto', ruleset_check_required)
          | selectattr('integration_id', 'equalto', ruleset_check_integration | int) | list }}
 
-- name: ruleset_check-main | note a rule file that names no ruleset in force
+- name: Note a rule file that names no ruleset in force
   ansible.builtin.set_fact:
     ruleset_check_findings: >-
       {{ ruleset_check_findings + [item.file ~ ': no ruleset named ' ~ (item.wanted.name | ansible.builtin.to_json) ~ ' is in force'] }}
@@ -134,7 +134,7 @@
 
 # Only what the file says is compared: a parameter GitHub adds on its own is no
 # difference. Bypass actors are compared when the token is allowed to see them.
-- name: ruleset_check-main | note a ruleset whose scope differs from its file
+- name: Note a ruleset whose scope differs from its file
   ansible.builtin.set_fact:
     ruleset_check_findings: >-
       {{ ruleset_check_findings
@@ -151,7 +151,7 @@
       {{ item.wanted | ansible.builtin.dict2items | selectattr('key', 'in', ruleset_check_compared)
          | ansible.builtin.difference(ruleset_check_force | ansible.builtin.dict2items) | map(attribute='key') | list }}
 
-- name: ruleset_check-main | note rules in force that the file does not hold, and the reverse
+- name: Note rules in force that the file does not hold, and the reverse
   ansible.builtin.set_fact:
     ruleset_check_findings: >-
       {{ ruleset_check_findings
@@ -168,7 +168,7 @@
     ruleset_check_only_in_force: "{{ ruleset_check_force_types | ansible.builtin.difference(ruleset_check_file_types) }}"
     ruleset_check_only_in_file: "{{ ruleset_check_file_types | ansible.builtin.difference(ruleset_check_force_types) }}"
 
-- name: ruleset_check-main | note a rule whose parameters differ from its file
+- name: Note a rule whose parameters differ from its file
   ansible.builtin.set_fact:
     ruleset_check_findings: >-
       {{ ruleset_check_findings
@@ -188,7 +188,7 @@
          | ansible.builtin.difference(ruleset_check_force_rule.parameters | default({}, true) | ansible.builtin.dict2items)
          | map(attribute='key') | list }}
 
-- name: ruleset_check-main | require the rules in force to be the gate and the rule files
+- name: Require the rules in force to be the gate and the rule files
   ansible.builtin.assert:
     that: ruleset_check_findings | length == 0
     fail_msg: >-

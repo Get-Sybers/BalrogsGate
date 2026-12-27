@@ -1,3 +1,0 @@
----
-- name: Remove what the scenario has written
-  ansible.builtin.import_playbook: ../../../../molecule/cleanup.yml

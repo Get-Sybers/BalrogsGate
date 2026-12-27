@@ -373,7 +373,7 @@ begin
 
   release = push.merge("GITHUB_REF" => "refs/tags/v1.0.0", "GITHUB_REF_PROTECTED" => "true", "CI_RELEASE_ARTIFACT" => "dist/")
   git(candidate, "tag", "v1.0.0", docs.fetch("GITHUB_SHA"))
-  play(work, "release_preflight", release, failure: "verify the tag is reachable from origin main")
+  play(work, "release_preflight", release, failure: "Verify the tag is reachable from origin main")
   play(work, "release_preflight", common.merge(docs).merge("GITHUB_REF_PROTECTED" => "true", "CI_RELEASE_ARTIFACT" => "dist/"),
        failure: "A staged release needs a protected v-tag push")
   git(candidate, "checkout", "--detach", base)

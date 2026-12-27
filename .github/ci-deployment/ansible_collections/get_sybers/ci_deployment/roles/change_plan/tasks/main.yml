@@ -1,5 +1,5 @@
 ---
-- name: change_plan-main | require the validated inventory and a dedicated output path
+- name: Require the validated inventory and a dedicated output path
   ansible.builtin.assert:
     that:
       - "'ci_candidate' in group_names"
@@ -9,7 +9,7 @@
     fail_msg: Change planning needs validated inventory, an output path and only literal, * or ? pattern characters.
 
 # Use NUL-separated paths so a Git filename cannot forge another entry.
-- name: change_plan-main | read the changed paths from git # noqa command-instead-of-module
+- name: Read the changed paths from git # noqa command-instead-of-module
   ansible.builtin.command:
     argv:
       - git
@@ -33,7 +33,7 @@
     - ci_deployment_base is not match('^0*\Z')
 
 # A narrowed gate has to place every tracked file, on every event.
-- name: change_plan-main | read the tracked paths from git # noqa command-instead-of-module
+- name: Read the tracked paths from git # noqa command-instead-of-module
   ansible.builtin.command:
     argv:
       - git
@@ -49,7 +49,7 @@
   changed_when: false
   when: change_plan_paths | trim | length > 0 or ci_deployment_event == 'pull_request'
 
-- name: change_plan-main | compute matching inputs from the comparison
+- name: Compute matching inputs from the comparison
   ansible.builtin.set_fact:
     change_plan_files: >-
       {{ (change_plan_diff.stdout | ansible.builtin.split(change_plan_separator) | reject('equalto', '') | list)
@@ -65,7 +65,7 @@
          | map('replace', '\*', '.*') | map('replace', '\?', '.') | list }}
 
 # not-run: the first word of a line is the pattern, the rest is the reason.
-- name: change_plan-main | read what the caller says no CI job runs
+- name: Read what the caller says no CI job runs
   ansible.builtin.set_fact:
     change_plan_unrun: >-
       {{ change_plan_unrun | default([]) + [{
@@ -73,7 +73,7 @@
            'why': item.split(None, 1)[1] if item.split() | length > 1 else change_plan_unrun_default }] }}
   loop: "{{ change_plan_not_run.splitlines() | map('trim') | reject('equalto', '') | list }}"
 
-- name: change_plan-main | require plain patterns for the files no CI job runs
+- name: Require plain patterns for the files no CI job runs
   ansible.builtin.assert:
     that: >-
       change_plan_not_run.splitlines() | map('trim') | reject('equalto', '') | map('split') | map('first')
@@ -81,7 +81,7 @@
     fail_msg: A pattern in not-run holds only literal, * or ? characters.
     quiet: true
 
-- name: change_plan-main | compute what the gate depends on and what it does not
+- name: Compute what the gate depends on and what it does not
   ansible.builtin.set_fact:
     change_plan_gate: >-
       {{ change_plan_pattern_start ~ change_plan_globs | join('|') ~ change_plan_pattern_end
@@ -95,7 +95,7 @@
 
 # "Not needed" is never the answer given by default: a file that neither list
 # places and that is not documentation is one somebody has to decide about.
-- name: change_plan-main | require a rule for every tracked file
+- name: Require a rule for every tracked file
   ansible.builtin.assert:
     that: change_plan_unplaced | length == 0
     fail_msg: >-
@@ -108,7 +108,7 @@
           | reject('match', change_plan_light) | reject('match', change_plan_doc_file)
           | reject('match', change_plan_unrun_any) | list) if change_plan_globs else [] }}
 
-- name: change_plan-main | compute whether the technology gate is required
+- name: Compute whether the technology gate is required
   ansible.builtin.set_fact:
     change_plan_run: >-
       {{ not change_plan_files or
@@ -119,7 +119,7 @@
 
 # A gate that runs proves nothing about a file it cannot run. On a pull request
 # the changed files no CI job runs are named: first in the caller's own words.
-- name: change_plan-main | note the changed files the caller says no CI job runs
+- name: Note the changed files the caller says no CI job runs
   ansible.builtin.set_fact:
     change_plan_untested: "{{ change_plan_untested | default({}) | ansible.builtin.combine({item.0: item.1.why}) }}"
   loop: "{{ change_plan_files | ansible.builtin.product(change_plan_unrun | default([])) | list }}"
@@ -132,7 +132,7 @@
 
 # A workflow that does not start on a pull request is not run by one. A reusable
 # workflow is run when a workflow calls it, which the caller knows and this does not.
-- name: change_plan-main | read the changed workflows from git # noqa command-instead-of-module
+- name: Read the changed workflows from git # noqa command-instead-of-module
   ansible.builtin.command:
     argv:
       - git
@@ -147,9 +147,9 @@
   changed_when: false
   when: ci_deployment_event == 'pull_request'
 
-- name: change_plan-main | note the changed workflows that do not start on a pull request
+- name: Note the changed workflows that do not start on a pull request
   block:
-    - name: change_plan-main | read each changed workflow's triggers
+    - name: Read each changed workflow's triggers
       ansible.builtin.set_fact:
         change_plan_untested: >-
           {{ change_plan_untested | default({}) | ansible.builtin.combine({item.item: 'it starts on '
@@ -169,11 +169,11 @@
              (change_plan_on.keys() | sort if change_plan_on is mapping else
               (change_plan_on if change_plan_on is sequence else [])) }}
   rescue:
-    - name: change_plan-main | report a changed workflow that cannot be read
+    - name: Report a changed workflow that cannot be read
       ansible.builtin.fail:
         msg: A changed workflow cannot be read as YAML, so whether a pull request runs it is unknown.
 
-- name: change_plan-main | write the technology gate result
+- name: Write the technology gate result
   ansible.builtin.copy:
     dest: "{{ change_plan_output }}"
     mode: '0600'

@@ -1,0 +1,18 @@
+---
+# BalrogsGate's own nightly check of external links. Broken ones open or update one "Link checker report" issue. The
+# job `links` of ci.yml runs the same check on a pull request, without the issue.
+name: Links
+
+on:
+  schedule:
+    - cron: "50 17 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  links:
+    uses: ./.github/workflows/reusable-links.yml
+    permissions:
+      contents: read
+      issues: write # open / update the "Link checker report" issue

@@ -1,0 +1,8 @@
+---
+- name: validate | Require a Dockerfile, and a plain name for the argument
+  ansible.builtin.assert:
+    that:
+      - lint_container_files | length > 0
+      - lint_container_version_argument is match('^([A-Za-z_][A-Za-z0-9_]*)?\Z')
+    fail_msg: lint_container_files has to name a Dockerfile, and lint_container_version_argument a build argument or nothing.
+    quiet: true

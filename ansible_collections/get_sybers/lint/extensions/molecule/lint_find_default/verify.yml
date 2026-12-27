@@ -1,0 +1,28 @@
+---
+- name: Verify
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Find what was written down
+      ansible.builtin.find:
+        paths: "{{ lint_source }}/.."
+        patterns: "lint_*.json"
+      register: __lint_find_written
+
+    - name: Require each folder of each language, and nothing else
+      ansible.builtin.assert:
+        that: __lint_find_written['files'] | map(attribute='path') | map('basename') | sort == __lint_find_expected
+        fail_msg: "Found {{ __lint_find_written['files'] | map(attribute='path') | map('basename') | sort | join(', ') }}."
+
+    - name: Require what a lint role needs to know
+      ansible.builtin.assert:
+        that:
+          - __lint_find_known['lint_role'] == 'lint_go'
+          - __lint_find_known['lint_folder'] == 'tools/one'
+          - __lint_find_known['lint_commit'] | length in [40, 64]
+          - "'tools/one/go.mod' in __lint_find_known['lint_files']"
+          - "'README.md' in __lint_find_known['lint_tracked']"
+          - __lint_find_known['lint_hook_ids'] == ['golangci-lint']
+          - __lint_find_known['lint_linters']['https://github.com/golangci/golangci-lint'] == 'v2.16.0'
+          - __lint_find_known['lint_languages'] == ['lint_common', 'lint_go', 'lint_ansible', 'lint_container']
+        fail_msg: "A host lacks what its role needs: {{ __lint_find_known }}"

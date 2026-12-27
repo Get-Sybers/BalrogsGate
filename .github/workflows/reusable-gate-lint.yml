@@ -1,6 +1,6 @@
 ---
 # The lint gate: all linting of a repository, in one job that Ansible drives. The
-# play get_sybers.ci_deployment.lint_repository finds the languages by the files
+# play get_sybers.lint.lint_repository finds the languages by the files
 # they are managed with, such as go.mod or galaxy.yml, installs what lints them, and lints
 # everything side by side. No caller names a language.
 #
@@ -106,7 +106,9 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: controller
           persist-credentials: false
-          sparse-checkout: .github/ci-deployment
+          sparse-checkout: |
+            ansible_collections/get_sybers/lint
+            inventory
       - name: Set up the Pythons that the play and tox look for
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -136,11 +138,11 @@ jobs:
         run: |
           python3.12 -m venv "$CI_WORK/ansible"
           "$CI_WORK/ansible/bin/pip" install --quiet \
-            -r controller/.github/ci-deployment/ansible_collections/get_sybers/ci_deployment/requirements.txt
+            -r controller/ansible_collections/get_sybers/lint/requirements.txt
       - name: Lint with Ansible
         id: lint
         # The project of the play: its ansible.cfg and its inventory, and nothing of the change's.
-        working-directory: controller/.github/ci-deployment
+        working-directory: controller
         env:
           # Reads who built golangci-lint, and may read contents and nothing more. No linter is given it.
           CI_GITHUB_TOKEN: ${{ github.token }}
@@ -163,7 +165,7 @@ jobs:
           token="$(< /proc/sys/kernel/random/uuid)"
           trap 'echo "::$token::"' EXIT
           echo "::stop-commands::$token"
-          "$CI_WORK/ansible/bin/ansible-playbook" get_sybers.ci_deployment.lint_repository
+          "$CI_WORK/ansible/bin/ansible-playbook" get_sybers.lint.lint_repository
       - name: What each check said
         # Each report begins with how the check ended. Those that failed come last and open, where the log ends.
         if: ${{ !cancelled() }}

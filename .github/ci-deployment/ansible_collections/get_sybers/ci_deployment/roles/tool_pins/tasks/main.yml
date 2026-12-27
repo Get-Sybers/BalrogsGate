@@ -1,10 +1,10 @@
 ---
-- name: tool_pins-main | read the list of pins
+- name: Read the list of pins
   ansible.builtin.set_fact:
     tool_pins_config: "{{ lookup('ansible.builtin.file', tool_pins_root ~ '/' ~ tool_pins_list) | ansible.builtin.from_yaml }}"
     tool_pins_behind: []
 
-- name: tool_pins-main | require a key, files and one source for each pin
+- name: Require a key, files and one source for each pin
   ansible.builtin.assert:
     that:
       - item.version is match('^[A-Za-z0-9_]+$')
@@ -21,20 +21,20 @@
   loop_control:
     label: "{{ item.version | default('a pin without a version key') }}"
 
-- name: tool_pins-main | hold each pin against its latest release
+- name: Hold each pin against its latest release
   ansible.builtin.include_tasks: pin.yml
   loop: "{{ tool_pins_config.pins }}"
   loop_control:
     loop_var: tool_pins_pin
     label: "{{ tool_pins_pin.version }}"
 
-- name: tool_pins-main | report
+- name: Report
   ansible.builtin.debug:
     msg: >-
       {{ tool_pins_config.pins | length }} pins held against their latest releases:
       {{ tool_pins_behind | join('; ') ~ (' raised' if tool_pins_raise | bool else '') if tool_pins_behind else 'none is behind' }}.
 
-- name: tool_pins-main | refuse a pin that is behind
+- name: Refuse a pin that is behind
   ansible.builtin.fail:
     msg: >-
       {{ tool_pins_behind | length }} of {{ tool_pins_config.pins | length }} pins behind the latest release:

@@ -62,7 +62,7 @@ repos:
         # gofmt owns the formatting of Go files, and Go raw strings carry
         # their own spacing. The checks of the lint roles are copies of steps in
         # workflows, where actionlint reads them.
-        exclude: \.go$|/roles/lint_(common|go|ansible|container)/files/
+        exclude: \.go$|/roles/lint_(common|go|container)/files/
 
   # --------------------------------------------------------------------- YAML
   - repo: https://github.com/adrienverge/yamllint
@@ -90,12 +90,12 @@ repos:
     rev: v0.12.0.1
     hooks:
       - id: shellcheck
-        exclude: /roles/lint_(common|go|ansible|container)/files/
+        exclude: /roles/lint_(common|go|container)/files/
   - repo: https://github.com/scop/pre-commit-shfmt
     rev: v3.15.0-1
     hooks:
       - id: shfmt
-        exclude: /roles/lint_(common|go|ansible|container)/files/
+        exclude: /roles/lint_(common|go|container)/files/
 
   # ----------------------------------------------------------------- secrets
   - repo: https://github.com/gitleaks/gitleaks
@@ -172,4 +172,4 @@ repos:
       - id: ansible-lint
         args:
           - -c
-          - .github/.ansible-lint
+          - .ansible-lint

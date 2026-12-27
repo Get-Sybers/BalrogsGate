@@ -1,0 +1,20 @@
+---
+- name: validate | Require the versions of ansible-lint, ansible-core and Python
+  ansible.builtin.assert:
+    that:
+      - __lint_ansible_version is match(lint_ansible_linter_version)
+      - lint_ansible_core_version is match('^[0-9]+\.[0-9]+\.[0-9]+\Z')
+      - lint_ansible_python_version is match('^3(\.[0-9]+)?\Z')
+    fail_msg: >-
+      Ansible is here. The hooks' file has to pin {{ lint_ansible_linter }} to a semantic version, and has
+      '{{ __lint_ansible_version }}'. lint_ansible_core_version is one too, and lint_ansible_python_version is like 3.13.
+    quiet: true
+
+- name: validate | Require the files that Ansible is managed with
+  ansible.builtin.assert:
+    that: item['present']
+    fail_msg: "Ansible is here, and {{ item['file'] }} is missing. {{ item['hint'] }}"
+    quiet: true
+  loop: "{{ lint_ansible_needs }}"
+  loop_control:
+    label: "{{ item['file'] }}"

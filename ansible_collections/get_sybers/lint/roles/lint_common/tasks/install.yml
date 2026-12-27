@@ -1,0 +1,36 @@
+---
+- name: install | Copy the pins of prek
+  ansible.builtin.copy:
+    src: prek.txt
+    dest: "{{ lint_unit_given }}/prek.txt"
+    owner: "{{ lint_unit_owner }}"
+    group: "{{ lint_unit_group }}"
+    mode: "0644"
+
+- name: install | Install prek, held to its checksums
+  ansible.builtin.pip:
+    requirements: "{{ lint_unit_given }}/prek.txt"
+    extra_args: --require-hashes
+    virtualenv: "{{ lint_unit_programs }}/prek"
+    virtualenv_command: "{{ ansible_playbook_python }} -m venv"
+  register: __lint_common_prek
+  until: __lint_common_prek is succeeded
+  retries: 3
+  delay: 15
+
+- name: install | Put prek on the path
+  ansible.builtin.file:
+    src: "{{ lint_unit_programs }}/prek/bin/prek"
+    dest: "{{ lint_unit_bin }}/prek"
+    state: link
+    owner: "{{ lint_unit_owner }}"
+    group: "{{ lint_unit_group }}"
+
+- name: install | Install each tool that a check needs
+  ansible.builtin.include_role:
+    name: get_sybers.lint.lint_unit
+    tasks_from: tool
+  loop: "{{ lint_common_tools | selectattr('enabled') | map(attribute='tool') }}"
+  loop_control:
+    loop_var: lint_unit_tool
+    label: "{{ lint_unit_tool['name'] }}"

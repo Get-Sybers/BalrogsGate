@@ -10,7 +10,7 @@ require "yaml"
 require_relative "support/expression"
 
 ROOT = File.expand_path("..", __dir__)
-COLLECTION = ".github/ci-deployment/ansible_collections/get_sybers/ci_deployment"
+COLLECTION = "ansible_collections/get_sybers/lint"
 def load(path) = YAML.safe_load_file(File.join(ROOT, path))
 def workflow(name) = load(".github/workflows/reusable-#{name}.yml")
 def inputs(workflow) = (workflow["on"] || workflow[true]).dig("workflow_call", "inputs")
@@ -24,10 +24,13 @@ end
 
 # ---- what the generator writes is what is there
 Dir.mktmpdir("generated-") do |dir|
-  FileUtils.cp_r(File.join(ROOT, ".github"), dir)
+  %w[.github ansible_collections].each { |folder| FileUtils.cp_r(File.join(ROOT, folder), dir) }
   out, status = Open3.capture2e("ruby", File.join(dir, ".github/scripts/gates.rb"))
   fail!("the generator fails: #{out}") unless status.success?
   out, status = Open3.capture2e("diff", "-r", File.join(ROOT, ".github"), File.join(dir, ".github"))
+  more, same = Open3.capture2e("diff", "-r", File.join(ROOT, "ansible_collections"), File.join(dir, "ansible_collections"))
+  out += more
+  status = same if status.success?
   fail!("a check was changed in its own workflow alone: run .github/scripts/gates.rb\n#{out}") unless status.success?
 end
 
@@ -138,8 +141,8 @@ PLAY = JOB["steps"].find { |item| item["id"] == "lint" }
 fail!("all linting is one job, and may only read") unless LINT["jobs"].size == 1 && JOB["permissions"] == { "contents" => "read" } && LINT["permissions"] == { "contents" => "none" }
 controller = JOB["steps"].find { |item| item.dig("with", "path") == "controller" }["with"]
 fail!("the play is that of this very workflow, whoever calls it") unless controller["repository"] == "${{ job.workflow_repository }}" && controller["ref"] == "${{ job.workflow_sha }}" && controller["persist-credentials"] == false
-PROJECT = ".github/ci-deployment"
-fail!("the play has a project of its own, and finds no ansible.cfg of the change") unless PLAY["working-directory"] == "controller/#{PROJECT}" && PLAY["run"].end_with?("\n\"$CI_WORK/ansible/bin/ansible-playbook\" get_sybers.ci_deployment.lint_repository\n")
+PROJECT = "."
+fail!("the play has a project of its own, and finds no ansible.cfg of the change") unless PLAY["working-directory"] == "controller" && PLAY["run"].end_with?("\n\"$CI_WORK/ansible/bin/ansible-playbook\" get_sybers.lint.lint_repository\n")
 Dir.mktmpdir("stop-") do |dir|
   FileUtils.mkdir_p(File.join(dir, "ansible/bin"))
   File.write(File.join(dir, "ansible/bin/ansible-playbook"), "#!/bin/sh\necho ::add-mask::x\nexit 3\n", perm: 0o755)
@@ -171,13 +174,14 @@ def flat(tasks, above = {})
 end
 tasks = Dir[File.join(ROLES, "lint_*/tasks/*.yml")].flat_map { |file| flat(YAML.safe_load_file(file)) }
 root, others = tasks.partition { |task| task["become"] && !task.key?("become_user") }
-fail!("as root: #{root.map { |task| task['name'] }}") unless root.map { |task| task["name"] } == ["make the group", "make the account, which nobody can log in to", "look whose the folder of the account is", "hand it over", "make the folder of the account"].map { |name| "lint_unit-account | #{name}" }
+fail!("as root: #{root.map { |task| task['name'] }}") unless root.map { |task| task["name"] } == ["Make the group", "Make the account, which nobody can log in to", "Look whose the folder of the account is", "Hand it over", "Make the folder of the account"].map { |name| "account | #{name}" }
 lints, runner = others.partition { |task| task["become"] }
 lints.each { |task| fail!("#{task['name']}: the account, or its surroundings") unless task["become_user"] == "{{ lint_unit_account }}" && task["environment"].to_s.match?(/\A{{ lint_(unit|ansible)_surroundings( \||\s*}})/) }
 runs = runner.select { |task| task.keys.intersect?(%w[command shell script raw pip git].map { |name| "ansible.builtin.#{name}" }) }.map { |task| task["name"] }
-fail!("as the user of the run: #{runs}") unless runs.sort == ["lint_common-install | install prek, held to its checksums", "lint_find-list | read the commit from git", "lint_find-list | read the tracked files from git",
-                                                               "lint_go-install | ask who built the release", "lint_unit-place | copy the repository of the checkout"]
+fail!("as the user of the run: #{runs}") unless runs.sort == ["install | Ask who built the release", "install | Install prek, held to its checksums", "list | Read the commit from git",
+                                                               "list | Read the tracked files from git", "place | Copy the repository of the checkout"]
 settings = File.read(File.join(ROOT, PROJECT, "ansible.cfg"))
+fail!("ansible-galaxy installs into the first path, and there it would be linted as ours") unless settings.match?(%r{^collections_path = \.ansible/collections:\.:})
 fail!("nothing changes its account by default") unless settings.match?(/^become = false$/) && settings.match?(/^become_ask_pass = false$/) && settings.match?(/^pipelining = true$/)
 fail!("the account cannot enter the home of the runner") unless JOB["env"]["CI_WORK"] == "/var/tmp/balrogsgate-lint"
 cached = JOB["steps"].find { |item| item["uses"].to_s.start_with?("actions/cache@") }.dig("with", "path").split
@@ -215,7 +219,7 @@ def lint(files, env = {}, *flags)
     system(*git, "commit", "-q", "-m", "x", exception: true)
     defaults = inputs(LINT).to_h { |name, input| ["LINT_#{name.upcase.tr('-', '_')}", input["default"].to_s] }
     out, status = Open3.capture2e({ "LANG" => "C.UTF-8", "ANSIBLE_HOME" => File.join(dir, "home"), "GOTOOLCHAIN" => "local" }.merge(defaults, { "CI_SOURCE" => source, "CI_WORK" => work, "CI_GITHUB_TOKEN" => "a-secret", "GH_TOKEN" => nil, "GITHUB_EVENT_NAME" => "push", "LINT_ANSIBLE_PYTHON" => "3" }, env),
-                                  "ansible-playbook", "get_sybers.ci_deployment.lint_repository", "--skip-tags", "install,account", "-e", JSON.dump(ME.merge("lint_unit_command" => COMMAND + [runner])), *flags, chdir: File.join(ROOT, PROJECT))
+                                  "ansible-playbook", "get_sybers.lint.lint_repository", "--skip-tags", "install,account", "-e", JSON.dump(ME.merge("lint_unit_command" => COMMAND + [runner])), *flags, chdir: File.join(ROOT, PROJECT))
     fail!("a dry run writes #{Dir.glob('**/*', base: work)}") if flags.include?("--check") && File.exist?(work)
     ran = Hash.new { |all, unit| all[unit] = {} }
     Dir[File.join(work, "reports/*.log")].each do |file|
@@ -341,15 +345,40 @@ there = Dir[File.join(ROOT, COLLECTION, "roles/lint_*")].map { |dir| File.basena
 fail!("roles without a row, or rows without a role: #{rows}, #{there}") unless rows.sort == there.sort
 Dir[File.join(ROLES, "lint_*")].each do |role|
   name = File.basename(role)
-  %w[README.md defaults/main.yml meta/argument_specs.yml meta/main.yml tasks/main.yml].concat(%w[default negative].product(%w[molecule prepare converge verify cleanup testdata]).map { |scenario, file| "molecule/#{scenario}/#{file}#{'.yml' unless file == 'testdata'}" })
-    .each { |file| fail!("#{name} has no #{file}") unless File.exist?(File.join(role, file)) }
+  %w[README.md defaults/main.yml meta/argument_specs.yml meta/main.yml tasks/main.yml].each { |file| fail!("#{name} has no #{file}") unless File.exist?(File.join(role, file)) }
+  %w[default negative].product(%w[molecule.yml prepare.yml converge.yml verify.yml cleanup.yml testdata]).each do |scenario, file|
+    fail!("#{name} has no scenario #{scenario} with a #{file}") unless File.exist?(File.join(ROOT, COLLECTION, "extensions/molecule/#{name}_#{scenario}", file))
+  end
   spec = load("#{COLLECTION}/roles/#{name}/meta/argument_specs.yml")["argument_specs"].values.flat_map { |entry| entry["options"].keys }.uniq
   defaults = File.read(File.join(role, "defaults/main.yml")).scan(/^(?:# )?(#{name}_\w+):/).flatten
   readme = File.read(File.join(role, "README.md"))
   fail!("#{name}: an input is in its defaults, its argument specs and its README: #{spec.sort}, #{defaults.sort}") unless spec.sort == defaults.sort && spec.all? { |input| readme.include?("`#{input}`") }
   meta = load("#{COLLECTION}/roles/#{name}/meta/main.yml")
-  fail!("#{name}: the licence, or the dependency on what it uses") unless meta.dig("galaxy_info", "license") == "MIT" && meta["dependencies"] == (there.include?(name) ? [{ "role" => "get_sybers.ci_deployment.lint_unit" }] : [])
+  fail!("#{name}: the licence, or the dependency on what it uses") unless meta.dig("galaxy_info", "license") == "MIT" && meta["dependencies"] == (there.include?(name) ? [{ "role" => "get_sybers.lint.lint_unit" }] : [])
 end
+
+# The collection is imported as any other: from its repository, at a tag. What is installed is all there is, and it is found by its name.
+Dir.mktmpdir("import-") do |dir|
+  hub = File.join(dir, "hub")
+  FileUtils.mkdir_p(File.join(hub, COLLECTION))
+  FileUtils.cp_r(File.join(ROOT, COLLECTION, "."), File.join(hub, COLLECTION))
+  FileUtils.rm_rf([".ansible", ".tox"].map { |name| File.join(hub, COLLECTION, name) })
+  git = ["git", "-C", hub, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"]
+  [["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "x"], ["tag", "v1.0.0"]].each { |step| system(*git, *step, exception: true) }
+  File.write(File.join(dir, "requirements.yml"), YAML.dump("collections" => [{ "name" => "git+file://#{hub}#/#{COLLECTION}/", "type" => "git", "version" => "v1.0.0" }]))
+  File.write(File.join(dir, "site.yml"), "---\n- name: Lint\n  ansible.builtin.import_playbook: get_sybers.lint.lint_repository\n")
+  File.write(File.join(dir, "ansible.cfg"), "")
+  env = { "LANG" => "C.UTF-8", "ANSIBLE_HOME" => File.join(dir, "home"), "ANSIBLE_COLLECTIONS_PATH" => File.join(dir, "installed"), "ANSIBLE_CONFIG" => File.join(dir, "ansible.cfg") }
+  out, status = Open3.capture2e(env, "ansible-galaxy", "collection", "install", "--offline", "-r", "requirements.yml", "-p", "installed", chdir: dir)
+  fail!("the collection is not installed: #{out}") unless status.success?
+  there = Dir.children(File.join(dir, "installed", COLLECTION)).sort
+  fail!("what is installed: #{there}") unless there == %w[CHANGELOG.md FILES.json LICENSE MANIFEST.json Makefile README.md changelogs extensions meta playbooks requirements.txt requirements.yml roles].sort
+  out, status = Open3.capture2e(env, "ansible-playbook", "-i", "localhost,", "--list-tasks", "site.yml", chdir: dir)
+  fail!("a playbook does not import the play by its name: #{out}") unless status.success? && out.include?("Find what is here to lint")
+end
+MUST_HAVE = load("templates/ci-ansible.yml").dig("jobs", "lint", "with", "must-have").split
+lacks = MUST_HAVE.reject { |file| File.exist?(File.join(ROOT, COLLECTION, file)) }
+fail!("BalrogsGate asks every collection for these, and its own lacks them: #{lacks}") unless lacks.empty?
 
 # ---- the caller: a workflow is the gate for the next, and only the caller knows the order
 CALLER = load("templates/ci.yml")["jobs"]

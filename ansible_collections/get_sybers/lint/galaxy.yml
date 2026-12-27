@@ -1,0 +1,25 @@
+---
+namespace: get_sybers
+name: lint
+version: 1.0.0
+readme: README.md
+license:
+  - MIT
+authors:
+  - Get-Sybers
+description: All linting of a repository, found by the files its languages are managed with. The lint gate of BalrogsGate.
+tags:
+  - tools
+dependencies: {}
+repository: https://github.com/Get-Sybers/BalrogsGate
+build_ignore:
+  - .ansible
+  - .ansible-lint
+  - .tox
+  - changelogs/.plugin-cache.yaml
+  - extensions/molecule
+  - scripts
+  - test-requirements.txt
+  - tests
+  - tox-ansible.ini
+  - tox.ini

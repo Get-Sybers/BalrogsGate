@@ -1,0 +1,16 @@
+---
+# ansible-lint for every collection of this repository, run from its root as reusable-ansible.yml runs it.
+profile: production
+strict: true
+offline: true
+var_naming_pattern: ^(__)?[a-z][a-z0-9_]*$
+enable_list:
+  - name[prefix]
+exclude_paths:
+  # The collections that the gate installs are dependencies, not content.
+  - .ansible/
+  # Workflows are no plays: actionlint and the tests check them.
+  - .github/workflows/
+  - templates/
+  # What the scenarios of the lint roles lint. Some of it is wrong on purpose.
+  - ansible_collections/get_sybers/lint/extensions/molecule/*/testdata/

@@ -1,0 +1,10 @@
+---
+# The same as at the root of the repository, for who works in this folder alone.
+profile: production
+strict: true
+offline: true
+var_naming_pattern: ^(__)?[a-z][a-z0-9_]*$
+enable_list:
+  - name[prefix]
+exclude_paths:
+  - extensions/molecule/*/testdata/

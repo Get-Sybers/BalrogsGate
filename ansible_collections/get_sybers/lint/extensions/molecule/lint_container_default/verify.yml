@@ -1,0 +1,28 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Find the reports
+      ansible.builtin.find:
+        paths: "{{ lint_work }}/reports"
+        patterns: "*.log"
+      register: __lint_container_reports
+
+    - name: Require one report to a check
+      ansible.builtin.assert:
+        that: __lint_container_reports['matched'] == 2
+        fail_msg: "Expected 2 reports, and found {{ __lint_container_reports['files'] | map(attribute='path') | map('basename') | join(', ') }}."
+
+    - name: Require the ending of each check
+      ansible.builtin.assert:
+        that: lookup('ansible.builtin.file', __lint_container_path).splitlines() | first == item['ending']
+        fail_msg: "{{ item['check'] }} has to have {{ item['ending'] }}: {{ lookup('ansible.builtin.file', __lint_container_path) }}"
+        quiet: true
+      loop:
+        - check: hadolint
+          ending: passed
+        - check: image version
+          ending: passed
+      loop_control:
+        label: "{{ item['check'] }}"

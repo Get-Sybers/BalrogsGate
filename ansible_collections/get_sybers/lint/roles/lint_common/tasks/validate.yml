@@ -1,0 +1,10 @@
+---
+- name: validate | Require a repository with files, and budgets in per cent
+  ansible.builtin.assert:
+    that:
+      - lint_common_tracked | length > 0
+      - lint_common_comment_budget >= 0 and lint_common_comment_budget <= 100
+      - lint_common_comment_budget_total >= 0 and lint_common_comment_budget_total <= 100
+      - lint_common_comment_budget_min_lines >= 0
+    fail_msg: lint_common_tracked has to name the files of a repository, and a comment budget is a number from 0 to 100.
+    quiet: true

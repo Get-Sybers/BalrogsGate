@@ -1,6 +1,6 @@
 ---
 # In: tool_pins_pin. Out: tool_pins_latest (version, published, hashes).
-- name: "tool_pins-pypi | ask the package index: {{ tool_pins_pin.pypi }}"
+- name: "pypi | Ask the package index: {{ tool_pins_pin.pypi }}"
   ansible.builtin.uri:
     url: "{{ tool_pins_pypi }}/pypi/{{ tool_pins_pin.pypi }}/json"
     return_content: true
@@ -10,7 +10,7 @@
   delay: "{{ tool_pins_delay }}"
   check_mode: false
 
-- name: "tool_pins-pypi | take the highest version that is old enough and runs here: {{ tool_pins_pin.version }}"
+- name: "pypi | Take the highest version that is old enough and runs here: {{ tool_pins_pin.version }}"
   ansible.builtin.set_fact:
     tool_pins_found: >-
       {%- set best = namespace(version='') -%}
@@ -30,13 +30,13 @@
       {%- endfor -%}
       {{ best.version }}
 
-- name: "tool_pins-pypi | require a release that counts: {{ tool_pins_pin.version }}"
+- name: "pypi | Require a release that counts: {{ tool_pins_pin.version }}"
   ansible.builtin.assert:
     that: tool_pins_found | length > 0
     fail_msg: No release of {{ tool_pins_pin.pypi }} is {{ tool_pins_min_age_days }} days old and runs here.
     quiet: true
 
-- name: "tool_pins-pypi | read that release: {{ tool_pins_pin.version }}"
+- name: "pypi | Read that release: {{ tool_pins_pin.version }}"
   ansible.builtin.set_fact:
     tool_pins_latest:
       version: "{{ tool_pins_found }}"

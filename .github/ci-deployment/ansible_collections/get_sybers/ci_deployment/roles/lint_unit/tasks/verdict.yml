@@ -1,6 +1,0 @@
----
-- name: lint_unit-verdict | require every check to have passed
-  ansible.builtin.assert:
-    that: __lint_unit_refused | length == 0
-    fail_msg: "{{ __lint_unit_refused | length }} check(s) failed: {{ __lint_unit_refused | join(', ') }}. Their reports say why."
-    quiet: true

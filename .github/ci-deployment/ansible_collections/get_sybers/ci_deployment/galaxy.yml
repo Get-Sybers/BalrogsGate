@@ -7,7 +7,7 @@ license:
   - MIT
 authors:
   - Get-Sybers
-description: Read-only CI planning, linting and staged release preflight for BalrogsGate.
+description: Read-only CI planning and staged release preflight for BalrogsGate.
 tags: [tools]
 dependencies: {}
 repository: https://github.com/Get-Sybers/BalrogsGate
@@ -15,7 +15,5 @@ build_ignore:
   - .ansible
   - .ansible-lint
   - requirements.txt
-  - molecule
-  - molecule-requirements.txt
   - roles/*/molecule
   - tests/output

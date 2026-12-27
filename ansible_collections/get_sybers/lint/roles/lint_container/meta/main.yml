@@ -1,0 +1,10 @@
+---
+galaxy_info:
+  role_name: lint_container
+  namespace: get_sybers
+  author: Get-Sybers
+  description: Lint the Dockerfiles of a repository.
+  license: MIT
+  min_ansible_version: "2.19.0"
+dependencies:
+  - role: get_sybers.lint.lint_unit

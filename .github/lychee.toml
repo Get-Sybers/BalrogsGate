@@ -1,0 +1,9 @@
+# lychee, for the offline check of every pull request and the nightly one of external links. Exclusions of single
+# addresses stand in .lycheeignore, each with its reason.
+max_retries = 3
+retry_wait_time = 5
+timeout = 30
+# A site that asks for patience is there.
+accept = ["200..=206", "429"]
+# What the scenarios of get_sybers.lint lint. Some of it is wrong on purpose.
+exclude_path = ["extensions/molecule/.*/testdata/"]

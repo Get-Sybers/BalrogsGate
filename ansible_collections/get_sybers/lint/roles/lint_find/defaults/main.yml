@@ -1,0 +1,5 @@
+---
+# The checkout to search, as an absolute path.
+lint_find_source: "{{ lint_source }}"
+# The inventory group that everything found is added to.
+lint_find_group: lint_units

@@ -1,0 +1,20 @@
+---
+- name: validate | Require a version of golangci-lint, and plain flags and tags
+  ansible.builtin.assert:
+    that:
+      - __lint_go_version is match(lint_go_linter_version)
+      - lint_go_vet_flags | reject('match', '^-[A-Za-z0-9_.=,/:-]+\Z') | length == 0
+      - lint_go_tags | reject('match', '^[A-Za-z0-9_.]+(,[A-Za-z0-9_.]+)*\Z') | length == 0
+    fail_msg: >-
+      Go is here. The hooks' file has to pin {{ lint_go_linter }} to a v2.x.y rev, and has '{{ __lint_go_version }}'. A flag of
+      go vet starts with a dash, and a set of build tags is joined by commas.
+    quiet: true
+
+- name: validate | Require the files that Go is managed with
+  ansible.builtin.assert:
+    that: item['present']
+    fail_msg: "Go is here, and {{ item['file'] }} is missing. {{ item['hint'] }}"
+    quiet: true
+  loop: "{{ lint_go_needs }}"
+  loop_control:
+    label: "{{ item['file'] }}"

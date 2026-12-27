@@ -1,3 +1,0 @@
----
-- name: Prepare the repository of the fixture
-  ansible.builtin.import_playbook: ../../../../molecule/prepare.yml

@@ -1,0 +1,25 @@
+---
+- name: hooks | Find the hooks' file
+  ansible.builtin.set_fact:
+    __lint_find_hooks_file: "{{ (lint_find_hooks_files | select('in', __lint_find_files) | list + ['']) | first }}"
+
+- name: hooks | Read the hooks' file
+  ansible.builtin.set_fact:
+    __lint_find_hooks: "{{ lookup('ansible.builtin.file', lint_find_source ~ '/' ~ __lint_find_hooks_file) | ansible.builtin.from_yaml }}"
+  when: __lint_find_hooks_file | length > 0
+
+- name: hooks | Require a list of repositories with their hooks
+  ansible.builtin.assert:
+    that:
+      - __lint_find_hooks is mapping
+      - __lint_find_hooks['repos'] is sequence
+      - __lint_find_hooks['repos'] | rejectattr('repo', 'defined') | length == 0
+      - __lint_find_hooks['repos'] | rejectattr('hooks', 'defined') | length == 0
+    fail_msg: "{{ __lint_find_hooks_file }} has to hold `repos`, a list of repositories with their `hooks`."
+    quiet: true
+
+- name: hooks | Read each hook, and the version of each repository
+  ansible.builtin.set_fact:
+    __lint_find_hook_ids: "{{ __lint_find_hooks['repos'] | map(attribute='hooks') | flatten | map(attribute='id') | list }}"
+    __lint_find_linters: >-
+      {{ __lint_find_hooks['repos'] | selectattr('rev', 'defined') | items2dict(key_name='repo', value_name='rev') }}

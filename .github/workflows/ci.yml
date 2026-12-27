@@ -45,8 +45,10 @@ jobs:
         tests/*
         .github/scripts/*
         .github/ci-deployment/*
+        ansible_collections/*
+        inventory/*
         .github/.pre-commit-config.yaml
-        .github/.ansible-lint
+        .ansible-lint
         .github/.gitleaks.toml
         .github/.yamllint
         .github/pinact.yaml
@@ -56,10 +58,15 @@ jobs:
         .github/tool-pins.yml
         ansible.cfg
         Makefile
-      # No gate depends on these: Git reads the first, Dependabot the second, and
-      # rules.yml holds the third against GitHub by itself.
+      # No gate depends on these: Git, GitHub, the docs tier and Dependabot read them, and
+      # rules.yml holds the last against GitHub by itself.
       not-needed: |
         .gitignore
+        .gitattributes
+        .gitleaksignore
+        .lycheeignore
+        .github/lychee.toml
+        .github/pull_request_template.md
         .github/dependabot.yml
         .github/rulesets/main.json
       # What this repository's own CI cannot run: these reusable workflows are
@@ -76,6 +83,7 @@ jobs:
       # request against a stand-in for GitHub, while update.yml runs the first
       # job for real; what is left is GitHub's own answers to the second.
       not-run: |
+        .github/workflows/links.yml it starts at night, and the job links runs its check here
         .github/workflows/reusable-release.yml no job here calls it, so its first whole run is in a caller
         .github/workflows/reusable-rules.yml no job here calls it, so its first whole run is in a caller
 
@@ -107,8 +115,8 @@ jobs:
       - name: actionlint and shellcheck
         run: bash .github/scripts/lint.sh
 
-  # The lint tier its callers run, on this repository. The must-have files stay
-  # out: this repository keeps no changelog and is no caller of itself.
+  # The lint tier its callers run, on this repository, with the files that every
+  # repository must have.
   lint-tier:
     needs:
       - changes
@@ -118,8 +126,6 @@ jobs:
     uses: ./.github/workflows/reusable-lint.yml
     permissions:
       contents: read
-    with:
-      structure: false
 
   # The same checks in one job, as a private repository calls them.
   checks:
@@ -131,8 +137,6 @@ jobs:
     uses: ./.github/workflows/reusable-checks.yml
     permissions:
       contents: read
-    with:
-      structure: false
 
   # The gates of templates/ci.yml, each the gate for the next. The lint gate finds the
   # stand-ins under tests/ and the collection of its own controller by itself.
@@ -145,8 +149,6 @@ jobs:
     uses: ./.github/workflows/reusable-gate-screen.yml
     permissions:
       contents: read
-    with:
-      structure: false
 
   gate-lint:
     needs:
@@ -189,8 +191,8 @@ jobs:
           cache: false
       - name: Install Ansible and Molecule
         env:
-          COLLECTION: .github/ci-deployment/ansible_collections/get_sybers/ci_deployment
-        run: python3 -m pip install -r "$COLLECTION/requirements.txt" -r "$COLLECTION/molecule-requirements.txt"
+          COLLECTION: ansible_collections/get_sybers/lint
+        run: python3 -m pip install -r "$COLLECTION/requirements.txt" -r "$COLLECTION/test-requirements.txt"
       - name: Every scenario
         env:
           CI_GITHUB_TOKEN: ${{ github.token }}
@@ -229,6 +231,21 @@ jobs:
       requirements: tests/collections/ansible_collections/get_sybers/standin/test-requirements.txt
       molecule: true
       integration: true
+
+  # The Ansible gate on the collection of the lint gate, as on that of any other repository. Its scenarios have the job
+  # `molecule`, which has the token that one of them needs.
+  collection:
+    needs:
+      - changes
+      - lint
+      - docs
+    if: needs.changes.outputs.run != 'false'
+    uses: ./.github/workflows/reusable-ansible.yml
+    permissions:
+      contents: read
+    with:
+      collection: ansible_collections/get_sybers/lint
+      requirements: ansible_collections/get_sybers/lint/test-requirements.txt
 
   # The Go gate, run on the stand-in module with every input it takes.
   go:
@@ -359,6 +376,7 @@ jobs:
       - molecule
       - test
       - ansible
+      - collection
       - go
       - version
       - release-go
@@ -372,7 +390,7 @@ jobs:
     with:
       results: ${{ toJSON(needs) }}
       # Only a plan that said `false` lets the planned jobs off.
-      not-needed: ${{ needs.changes.outputs.run == 'false' && 'lint lint-tier checks gate-screen gate-lint molecule test ansible go version release-go image image-version shell links' || '' }}
+      not-needed: ${{ needs.changes.outputs.run == 'false' && 'lint lint-tier checks gate-screen gate-lint molecule test ansible collection go version release-go image image-version shell links' || '' }}
 
   all_green:
     name: all_green

@@ -1,0 +1,72 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Find the reports
+      ansible.builtin.find:
+        paths: "{{ lint_work }}/reports"
+        patterns: "*.log"
+      register: __lint_unit_reports
+
+    - name: Require one report to a check
+      ansible.builtin.assert:
+        that: __lint_unit_reports['matched'] == 10
+        fail_msg: "Expected 10 reports, and found {{ __lint_unit_reports['files'] | map(attribute='path') | map('basename') | join(', ') }}."
+
+    - name: Require the ending of each check
+      ansible.builtin.assert:
+        that: lookup('ansible.builtin.file', __lint_unit_path).splitlines() | first == item['ending']
+        fail_msg: "{{ item['check'] }} has to have {{ item['ending'] }}: {{ lookup('ansible.builtin.file', __lint_unit_path) }}"
+        quiet: true
+      loop:
+        - check: fails
+          ending: failed
+        - check: objects
+          ending: failed
+        - check: passes
+          ending: passed
+        - check: becomes root
+          ending: failed
+        - check: reads the checkout
+          ending: failed
+        - check: reads a secret of the run
+          ending: failed
+        - check: forges a report
+          ending: failed
+        - check: replaces the reports
+          ending: failed
+        - check: changes a tool
+          ending: failed
+        - check: replaces the tools
+          ending: failed
+      loop_control:
+        label: "{{ item['check'] }}"
+
+    - name: Require a verdict that names both
+      ansible.builtin.assert:
+        that: "'9 check(s) failed: fails, objects, becomes root, ' in lookup('ansible.builtin.file', lint_source ~ '/../refused.json')"
+        fail_msg: The verdict has to name every check that failed.
+
+    - name: Require the account to be refused, and not to fail over something else
+      ansible.builtin.assert:
+        that: item['because'] in lookup('ansible.builtin.file', __lint_unit_path)
+        fail_msg: "The account that lints {{ item['check'] }}: {{ lookup('ansible.builtin.file', __lint_unit_path) }}"
+        quiet: true
+      loop:
+        - check: becomes root
+          because: a password is required
+        - check: reads the checkout
+          because: Permission denied
+        - check: reads a secret of the run
+          because: Permission denied
+        - check: forges a report
+          because: Permission denied
+        - check: replaces the reports
+          because: Permission denied
+        - check: changes a tool
+          because: Permission denied
+        - check: replaces the tools
+          because: Permission denied
+      loop_control:
+        label: "{{ item['check'] }}"

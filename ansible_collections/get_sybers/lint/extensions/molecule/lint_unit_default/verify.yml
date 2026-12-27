@@ -1,0 +1,57 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Find the reports
+      ansible.builtin.find:
+        paths: "{{ lint_work }}/reports"
+        patterns: "*.log"
+      register: __lint_unit_reports
+
+    - name: Require one report to a check
+      ansible.builtin.assert:
+        that: __lint_unit_reports['matched'] == 5
+        fail_msg: "Expected 5 reports, and found {{ __lint_unit_reports['files'] | map(attribute='path') | map('basename') | join(', ') }}."
+
+    - name: Require the ending of each check
+      ansible.builtin.assert:
+        that: lookup('ansible.builtin.file', __lint_unit_path).splitlines() | first == item['ending']
+        fail_msg: "{{ item['check'] }} has to have {{ item['ending'] }}: {{ lookup('ansible.builtin.file', __lint_unit_path) }}"
+        quiet: true
+      loop:
+        - check: tool
+          ending: passed
+        - check: clone
+          ending: passed
+        - check: account
+          ending: passed
+        - check: folders
+          ending: passed
+        - check: writes its clone
+          ending: passed
+      loop_control:
+        label: "{{ item['check'] }}"
+
+    - name: Read the clone
+      ansible.builtin.slurp:
+        src: "{{ lint_work }}/account/units/{{ inventory_hostname }}/checkout/README.md"
+      register: __lint_unit_readme
+
+    - name: Require a clone of the fixture
+      ansible.builtin.assert:
+        that: __lint_unit_readme['content'] | ansible.builtin.b64decode == '# A repository to clone\n'
+        fail_msg: The clone does not hold the file of the fixture.
+
+    - name: Require the checks to have run as the account
+      ansible.builtin.assert:
+        that: >-
+          lookup('ansible.builtin.file', lint_work ~ '/reports/' ~ inventory_hostname ~ ' account.log').splitlines()
+          == ['passed', 'balrogsgate-lint']
+        fail_msg: A check runs as another account than balrogsgate-lint.
+
+    # GitHub's machines name folders in the home of the runner to every account.
+    - name: Require the folders of the account to be its own
+      ansible.builtin.assert:
+        that: __lint_unit_folders | reject('match', lint_work ~ '/account/') | length == 0
+        fail_msg: "The account looks for its files in {{ __lint_unit_folders | join(', ') }}."

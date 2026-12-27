@@ -22,6 +22,7 @@ updates:
   - package-ecosystem: pip
     directories:
       - /.github/ci-deployment/ansible_collections/get_sybers/ci_deployment
+      - /ansible_collections/get_sybers/lint
       - /templates/ci-deployment
     schedule:
       interval: weekly
