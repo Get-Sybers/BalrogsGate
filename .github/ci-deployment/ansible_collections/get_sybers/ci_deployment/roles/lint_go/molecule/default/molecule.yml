@@ -17,8 +17,8 @@ provisioner:
       all:
         ansible_connection: local
         ansible_python_interpreter: "{{ ansible_playbook_python }}"
-        ci_deployment_lint_source: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/source"
-        ci_deployment_lint_work: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/work"
+        ci_deployment_lint_source: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/run/source"
+        ci_deployment_lint_work: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/run/work"
         # Git keeps the commit in the file that HEAD names.
         ci_deployment_lint_commit: >-
           {{ lookup('ansible.builtin.file', ci_deployment_lint_source ~ '/.git/refs/heads/'

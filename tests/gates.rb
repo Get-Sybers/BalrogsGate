@@ -316,7 +316,7 @@ there = Dir[File.join(ROOT, COLLECTION, "roles/lint_*")].map { |dir| File.basena
 fail!("roles without a row, or rows without a role: #{rows}, #{there}") unless rows.sort == there.sort
 Dir[File.join(ROLES, "lint_*")].each do |role|
   name = File.basename(role)
-  %w[README.md defaults/main.yml meta/argument_specs.yml meta/main.yml tasks/main.yml].concat(%w[default negative].product(%w[molecule prepare converge verify testdata]).map { |scenario, file| "molecule/#{scenario}/#{file}#{'.yml' unless file == 'testdata'}" })
+  %w[README.md defaults/main.yml meta/argument_specs.yml meta/main.yml tasks/main.yml].concat(%w[default negative].product(%w[molecule prepare converge verify cleanup testdata]).map { |scenario, file| "molecule/#{scenario}/#{file}#{'.yml' unless file == 'testdata'}" })
     .each { |file| fail!("#{name} has no #{file}") unless File.exist?(File.join(role, file)) }
   spec = load("#{COLLECTION}/roles/#{name}/meta/argument_specs.yml")["argument_specs"].values.flat_map { |entry| entry["options"].keys }.uniq
   defaults = File.read(File.join(role, "defaults/main.yml")).scan(/^(?:# )?(#{name}_\w+):/).flatten

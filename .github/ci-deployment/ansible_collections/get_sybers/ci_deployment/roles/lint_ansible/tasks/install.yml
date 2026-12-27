@@ -1,11 +1,19 @@
 ---
 - name: lint_ansible-install | make a home
   ansible.builtin.file:
-    path: "{{ lint_ansible_home }}"
+    path: "{{ lint_ansible_home }}/.config/pip"
     state: directory
     owner: "{{ lint_unit_owner }}"
     group: "{{ lint_unit_group }}"
     mode: "0755"
+
+- name: lint_ansible-install | settle how pip installs, whatever the machine says
+  ansible.builtin.template:
+    src: pip.conf.j2
+    dest: "{{ lint_ansible_home }}/.config/pip/pip.conf"
+    owner: "{{ lint_unit_owner }}"
+    group: "{{ lint_unit_group }}"
+    mode: "0644"
 
 - name: lint_ansible-install | write the pins of the toolchain
   ansible.builtin.template:
@@ -20,6 +28,7 @@
     requirements: "{{ lint_unit_temp }}/toolchain.txt"
     virtualenv: "{{ lint_ansible_venv }}"
     virtualenv_command: "python{{ lint_ansible_python_version }} -m venv"
+  environment: "{{ lint_ansible_environment }}"
   register: __lint_ansible_installed
   until: __lint_ansible_installed is succeeded
   retries: 3

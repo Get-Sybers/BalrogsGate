@@ -27,6 +27,25 @@
       loop_control:
         label: "{{ item['check'] }}"
 
+    # The machine of this task says that nothing is compiled, as some do. That made the sanity tests fail once and then pass.
+    - name: lint_ansible-verify | ask pip for its settings on such a machine
+      ansible.builtin.command:
+        argv:
+          - "{{ ci_deployment_lint_work }}/units/{{ inventory_hostname }}/venv/bin/pip"
+          - config
+          - get
+          - install.compile
+      environment:
+        HOME: "{{ ci_deployment_lint_work }}/units/{{ inventory_hostname }}/home"
+        XDG_CONFIG_DIRS: "{{ ci_deployment_lint_source }}/machine"
+      register: __lint_ansible_compile
+      changed_when: false
+
+    - name: lint_ansible-verify | require the settings of the role to count
+      ansible.builtin.assert:
+        that: __lint_ansible_compile['stdout'] == 'true'
+        fail_msg: "pip compiles nothing as it installs: install.compile is {{ __lint_ansible_compile['stdout'] }}."
+
     - name: lint_ansible-verify | read the versions that were installed
       ansible.builtin.slurp:
         src: "{{ ci_deployment_lint_work }}/units/{{ inventory_hostname }}/temp/toolchain.txt"

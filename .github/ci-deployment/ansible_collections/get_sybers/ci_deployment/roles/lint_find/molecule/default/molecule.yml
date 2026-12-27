@@ -15,8 +15,8 @@ provisioner:
       all:
         ansible_connection: local
         ansible_python_interpreter: "{{ ansible_playbook_python }}"
-        ci_deployment_lint_source: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/source"
-        ci_deployment_lint_work: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/work"
+        ci_deployment_lint_source: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/run/source"
+        ci_deployment_lint_work: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/run/work"
         __lint_find_known: "{{ lookup('ansible.builtin.file', ci_deployment_lint_source ~ '/../lint_go__tools__one.json') | ansible.builtin.from_json }}"
         __lint_find_expected:
           - lint_ansible__..json
