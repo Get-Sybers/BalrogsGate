@@ -1,5 +1,5 @@
 ---
-# Shared by the two scenarios of the role that asks GitHub.
+# Shared by the scenarios of the roles that ask GitHub.
 - name: Prepare the repository of the fixture
   ansible.builtin.import_playbook: prepare.yml
 
@@ -14,7 +14,7 @@
           - "{{ ansible_playbook_python }}"
           - "{{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/../shared/api.py"
           - "{{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/testdata/api"
-          - "{{ __merge_rules_port | string }}"
+          - "{{ __merge_port | string }}"
       async: 120
       poll: 0
       changed_when: true
@@ -22,5 +22,5 @@
     - name: Wait until it answers
       ansible.builtin.wait_for:
         host: 127.0.0.1
-        port: "{{ __merge_rules_port }}"
+        port: "{{ __merge_port }}"
         timeout: 20

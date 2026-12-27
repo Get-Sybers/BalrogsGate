@@ -1,0 +1,20 @@
+---
+- name: follow | Wait for every run
+  block:
+    - name: follow | Wait until each has ended
+      ansible.builtin.uri:
+        url: "{{ merge_cases_address }}/actions/runs/{{ item }}"
+        headers: "{{ merge_cases_headers }}"
+        return_content: true
+      loop: "{{ __merge_cases_started['results'] | map(attribute='json') | map(attribute='workflow_run_id') }}"
+      register: __merge_cases_ended
+      until: __merge_cases_ended is succeeded and __merge_cases_ended['json']['status'] == 'completed'
+      retries: "{{ merge_cases_attempts }}"
+      delay: "{{ merge_cases_delay }}"
+      no_log: true
+  rescue:
+    - name: follow | Report that they did not end
+      ansible.builtin.fail:
+        msg: >-
+          A case of {{ merge_cases_repository }} has not ended after {{ merge_cases_attempts }} questions with
+          {{ merge_cases_delay }} seconds between them, or GitHub did not answer.

@@ -8,7 +8,7 @@ calls BalrogsGate gets.
 | --- | --- | --- |
 | What it is | The scripts in `tests/`, the Molecule scenarios, and each gate run on a stand-in | An ordinary repository: hello, world, in every language that has a gate |
 | What it runs | The commit of the pull request | `main` of BalrogsGate, or [a branch](#trying-a-branch-before-it-is-merged) |
-| When | On every pull request, and on `main` | When somebody opens a pull request there |
+| When | On every pull request, and on `main` | Every night, and when somebody asks for it |
 | It passes when | It is green | The clean repository is green, and each mistake is refused by the right gate |
 
 ## In BalrogsFurnace
@@ -28,12 +28,12 @@ release, because it is there to find a fault before the release. So it switches 
 ### A test case is a branch
 
 `main` of BalrogsFurnace has no mistake in it and has to be green. Each branch
-`case/<gate>-<mistake>` is `main` with one mistake, as somebody would make it. A case is run
-by a pull request, and **a case that is red has passed**, if three things are so:
+`case/<gate>-<mistake>` is `main` with one mistake, as somebody would make it. **A case that is
+red has passed**, if three things are so:
 
 1. The gate in the name of the branch has failed.
 2. No gate behind that one has started.
-3. The log of that gate gives the mistake as its reason, and no other.
+3. The log of that gate gives the reason that the case names in its commit message.
 
 A case that is green, or red somewhere else, shows a fault of BalrogsGate.
 
@@ -45,8 +45,26 @@ A case that is green, or red somewhere else, shows a fault of BalrogsGate.
 
 ### Running the cases
 
-One case is run by a draft pull request from its branch. On GitHub the template asks for what
-has to happen. From a terminal:
+[`cases.yml`](https://github.com/Get-Sybers/BalrogsFurnace/blob/main/.github/workflows/cases.yml)
+of BalrogsFurnace runs all of them every night, and a clean `main` with them. To run them now:
+
+```bash
+gh workflow run cases.yml --repo Get-Sybers/BalrogsFurnace
+```
+
+It takes the play `get_sybers.merge.check_cases` from `main` of BalrogsGate and runs it there. The
+play starts `ci.yml` on each branch, waits, and holds every run to the three points above. **It is green
+when every case is red as it has to be.** When it is red, it names the case, what is wrong with it, and
+its run:
+
+```text
+case/lint-link: the gate lint has let it through; all_green did not fail
+```
+
+The runs of the cases stay red in the list of BalrogsFurnace. That is what they are for.
+
+One case alone is run by a draft pull request from its branch, which also shows what the author of a
+mistake gets to see:
 
 ```bash
 gh pr create --repo Get-Sybers/BalrogsFurnace --draft --base main \
@@ -54,43 +72,12 @@ gh pr create --repo Get-Sybers/BalrogsFurnace --draft --base main \
   --body "The gate in the name of the branch has to refuse this."
 ```
 
-All of them, one after the other:
-
-```bash
-R=Get-Sybers/BalrogsFurnace
-for case in $(gh api "repos/$R/branches?per_page=100" --jq '.[].name | select(startswith("case/"))'); do
-  gh pr create --repo "$R" --draft --base main --head "$case" --title "test: $case" \
-    --body "The gate in the name of the branch has to refuse this."
-done
-```
-
-The longest case takes about six minutes. This names the jobs that failed in the last run of
-each:
-
-```bash
-R=Get-Sybers/BalrogsFurnace
-for case in $(gh api "repos/$R/branches?per_page=100" --jq '.[].name | select(startswith("case/"))'); do
-  run=$(gh api "repos/$R/actions/workflows/ci.yml/runs?branch=$case&per_page=1" --jq '.workflow_runs[0].id')
-  echo "$case: $(gh api "repos/$R/actions/runs/$run/jobs?per_page=100" --jq '[.jobs[] | select(.conclusion == "failure") | .name] | join(", ")')"
-done
-```
-
-Each line has to name the gate of its branch, and `all_green`, and nothing else:
-
-```text
-case/lint-link: lint / Lint, all_green
-case/screen-secret: screen / Screen, all_green
-case/shell-test: shell / Shell gate, all_green
-```
-
-The third point is read in the log of the job. Then:
-
 - **Close the pull request and keep the branch.** A case is never merged, and a draft cannot
-  be. The branch is the test: the next pull request from it runs it again.
+  be. The branch is the test: the next run takes it again.
 - **Write a result as a comment.** An edit of the title or the description starts the run
   again, on a closed pull request too.
-- **Open a new pull request to test again.** Its run takes `main` of BalrogsGate as it is then.
-- **A case that is in conflict with `main` does not run at all.** Rebase it first.
+- **A pull request tests the case merged with `main`, and the play tests the branch as it is.** A case in
+  conflict with `main` does not run as a pull request at all. Rebase it.
 
 ### Trying a branch before it is merged
 
@@ -118,7 +105,9 @@ A gate that refuses something new gets a case, and so does a fault that a caller
 1. Branch from `main` as `case/<gate>-<mistake>`. The gate is the first one that has to refuse it.
 2. Make one mistake, in one commit. With two, the second could hide that the first is let through.
 3. Make up every key and password. The repository is public.
-4. Push the branch, open a draft pull request, and hold the run to the three points above.
+4. End the commit message with `Refused-because:` and what the log of the gate says, such as
+   `Refused-because: go.sum is missing`. Take words that a run without the mistake does not show.
+5. Push the branch and run the cases.
 
 ### Keeping it harmless
 
@@ -126,8 +115,8 @@ Its cases are broken on purpose and everybody can read them, so nothing may depe
 
 - **It holds no secret** and has no runner of its own.
 - **BalrogsGate takes nothing from it.** No workflow here checks it out or reads a result of it.
-- **No token joins the two.** The token of a run reaches its own repository alone, so
-  BalrogsGate cannot start a case. A person opens the pull request.
+- **No token joins the two.** The token of a run reaches its own repository alone. So BalrogsFurnace
+  fetches the play and starts its own cases, with a token that may start workflows and write nothing else.
 - **Its settings are [those of every public repository](caller-implementation.md#required-settings-in-every-calling-repository).**
   The one that counts most is the approval for pull requests from outside: without it a
   stranger's code runs there unasked.
@@ -175,7 +164,7 @@ The pinned versions are in `requirements.txt` and `test-requirements.txt` of
 | --- | --- |
 | Changed anything | Open the pull request: BalrogsGate's own CI runs all of it |
 | Changed what a gate refuses, or the order of the gates | Try the branch in BalrogsFurnace as well, and add or change its case |
-| Merged, and are about to release | Run all cases: they call the very `main` that is released |
+| Merged, and are about to release | Run the cases: they call the very `main` that is released |
 
 ## What neither one shows
 

@@ -1,0 +1,7 @@
+{
+  "id": 2,
+  "head_branch": "case/lint-link",
+  "status": "completed",
+  "conclusion": "failure",
+  "html_url": "https://example.com/runs/2"
+}

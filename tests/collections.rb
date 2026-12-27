@@ -25,7 +25,7 @@ STAGES.each do |stage|
   fail!("#{stage}: a role has the name of its collection in front: #{odd}") unless odd.empty?
   roles.each { |role| fail!("#{stage}: #{role} has another name or licence in its meta") unless load(stage, "roles", role, "meta/main.yml")["galaxy_info"].slice("role_name", "license") == { "role_name" => role, "license" => "MIT" } }
   # What it takes from another collection it says so, and nothing else.
-  used = Dir[path(stage, "{playbooks,roles,extensions}/**/*.yml")].flat_map { |file| File.read(file).scan(/\bget_sybers\.([a-z_]+)\./).flatten }.uniq - [stage]
+  used = Dir[path(stage, "{playbooks,roles,extensions}/**/*.yml")].select { |file| File.file?(file) }.flat_map { |file| File.read(file).scan(/\bget_sybers\.([a-z_]+)\./).flatten }.uniq - [stage]
   fail!("#{stage} uses #{used}, and declares #{galaxy['dependencies'].keys}") unless used.sort.map { |name| "get_sybers.#{name}" } == galaxy["dependencies"].keys.sort
 end
 versions = STAGES.map { |stage| load(stage, "galaxy.yml")["version"] }.uniq
@@ -59,6 +59,6 @@ Dir.mktmpdir("import-") do |dir|
     fail!("#{stage}: what checks the collection is no part of it: #{more}") unless more.empty?
   end
   out, status = Open3.capture2e(env, "ansible-playbook", "-i", "localhost,", "--list-tasks", "site.yml", chdir: dir)
-  fail!("a playbook does not import the plays by their names: #{out}") unless status.success? && plays.size == 6
+  fail!("a playbook does not import the plays by their names: #{out}") unless status.success? && plays.size == 7
 end
 puts "collections: ok"

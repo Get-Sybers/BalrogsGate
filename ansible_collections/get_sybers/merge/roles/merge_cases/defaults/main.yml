@@ -1,0 +1,22 @@
+---
+# The repository with the cases as owner/name, its default branch, and the token of a run there, which may start a workflow.
+# Without a safe default for them, the play has to give all three.
+# merge_cases_repository:
+# merge_cases_branch:
+# merge_cases_token:
+merge_cases_api: https://api.github.com
+# The workflow that calls the gates. It has to have the trigger workflow_dispatch.
+merge_cases_workflow: ci.yml
+# A case is a branch <prefix><gate>-<mistake>: the default branch with one mistake.
+merge_cases_prefix: case/
+# The gates that open the next one, in their order. Every other gate stands behind the last of them.
+merge_cases_order:
+  - screen
+  - lint
+# The job that waits for all gates.
+merge_cases_required: all_green
+# The line in the commit message of a case that says what the log of its gate has to say.
+merge_cases_trailer: Refused-because
+# How often a run is asked whether it has ended, and the seconds between.
+merge_cases_attempts: 160
+merge_cases_delay: 15

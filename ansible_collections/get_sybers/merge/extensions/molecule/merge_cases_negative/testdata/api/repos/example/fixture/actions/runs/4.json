@@ -1,0 +1,7 @@
+{
+  "id": 4,
+  "head_branch": "case/screen-secret",
+  "status": "completed",
+  "conclusion": "failure",
+  "html_url": "https://example.com/runs/4"
+}

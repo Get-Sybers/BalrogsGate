@@ -1,0 +1,7 @@
+---
+- name: Run every test case of a repository, and hold each to what it has to show
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  roles:
+    - role: get_sybers.merge.merge_cases

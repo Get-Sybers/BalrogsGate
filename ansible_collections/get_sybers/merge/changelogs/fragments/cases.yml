@@ -1,0 +1,3 @@
+---
+new:
+  - merge_cases - run every test case of a repository, and hold each to the gate and the reason that it names.

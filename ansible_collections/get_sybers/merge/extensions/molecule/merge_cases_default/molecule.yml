@@ -1,0 +1,39 @@
+---
+# Runs on the machine itself, below the ephemeral folder of the scenario.
+prerun: false
+driver:
+  name: default
+platforms:
+  - name: candidate
+provisioner:
+  name: ansible
+  playbooks:
+    destroy: ../shared/destroy.yml
+    prepare: ../shared/serve.yml
+  env:
+    ANSIBLE_COLLECTIONS_PATH: ${MOLECULE_PROJECT_DIRECTORY}/../../..
+    ANSIBLE_INJECT_FACTS_AS_VARS: "false"
+    # The stand-in for GitHub is on this machine.
+    no_proxy: 127.0.0.1
+  inventory:
+    group_vars:
+      all:
+        ansible_connection: local
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+        pull_request_source: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/run/source"
+        merge_cases_repository: example/fixture
+        merge_cases_branch: main
+        merge_cases_api: http://127.0.0.1:{{ __merge_port }}
+        merge_cases_token: made-up
+        merge_cases_attempts: 2
+        merge_cases_delay: 0
+        __merge_port: 18475
+# Without idempotence: a second run proves a deployment, and this role deploys nothing.
+scenario:
+  test_sequence:
+    - destroy
+    - syntax
+    - prepare
+    - converge
+    - verify
+    - destroy

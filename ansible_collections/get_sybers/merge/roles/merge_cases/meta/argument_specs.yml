@@ -1,0 +1,42 @@
+---
+argument_specs:
+  main:
+    short_description: Run every test case of a repository, and hold each to what it has to show.
+    options:
+      merge_cases_repository:
+        type: str
+        required: true
+        description: The repository with the cases as owner/name.
+      merge_cases_branch:
+        type: str
+        required: true
+        description: The default branch, which has no mistake in it.
+      merge_cases_token:
+        type: str
+        required: true
+        description: The token of a run in that repository. It may start a workflow and read the contents.
+      merge_cases_api:
+        type: str
+        description: The address of GitHub's REST API.
+      merge_cases_workflow:
+        type: str
+        description: The file name of the workflow that calls the gates.
+      merge_cases_prefix:
+        type: str
+        description: What the name of a branch begins with that is a case.
+      merge_cases_order:
+        type: list
+        elements: str
+        description: The gates that open the next one, in their order.
+      merge_cases_required:
+        type: str
+        description: The job that waits for all gates.
+      merge_cases_trailer:
+        type: str
+        description: The line in a commit message that says what the log of the gate has to say.
+      merge_cases_attempts:
+        type: int
+        description: How often a run is asked whether it has ended.
+      merge_cases_delay:
+        type: int
+        description: The seconds between two of these.
