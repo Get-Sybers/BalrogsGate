@@ -68,23 +68,13 @@ jobs:
         .github/pull_request_template.md
         .github/dependabot.yml
         .github/rulesets/main.json
-      # What this repository's own CI cannot run: these reusable workflows are
-      # called by none of the jobs here, and tests read them and run single
-      # steps, no more. Three kinds of file are not on the list. A template
-      # holds no steps: tests/templates.rb holds each of its calls to the
-      # workflow it names, as GitHub does before it starts a run.
-      # tests/release-image-registry.rb runs reusable-release-image.yml from its
-      # refusals to its last tag against a registry on the runner, for an image
-      # and for a template; what is left is GitHub's question to the owner, the
-      # bake of a real template, the login to GHCR, the signature and the
-      # attestation. And tests/update-run.rb runs
-      # both jobs of reusable-update.yml from the first step to the opened pull
-      # request against a stand-in for GitHub, while update.yml runs the first
-      # job for real; what is left is GitHub's own answers to the second.
-      not-run: |
-        .github/workflows/links.yml it starts at night, and the job links runs its check here
-        .github/workflows/reusable-release.yml no job here calls it, so its first whole run is in a caller
-        .github/workflows/reusable-rules.yml no job here calls it, so its first whole run is in a caller
+      # `not-run` would name here what this repository's own CI cannot run. Nothing is left. A template holds no steps:
+      # tests/templates.rb holds each of its calls to the workflow it names, as GitHub does before it starts a run. And
+      # four workflows that no job here calls are run by a test from their first step to their last, with a stand-in for
+      # GitHub: reusable-release-image.yml by tests/release-image-registry.rb against a registry on the runner,
+      # reusable-update.yml by tests/update-run.rb, reusable-release.yml and reusable-rules.yml by
+      # tests/controller-run.rb. What is left of them is GitHub's own part: the question to the owner, the bake of a
+      # real template, the login to GHCR, the signature and the attestation.
 
   docs:
     uses: ./.github/workflows/reusable-docs.yml

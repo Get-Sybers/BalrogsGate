@@ -267,7 +267,8 @@ jobs:
           for file in .github/.gitleaks.toml .gitleaks.toml; do
             if [[ -f "$file" ]]; then config=(--config "$file"); break; fi
           done
-          gitleaks git --redact --no-banner --verbose "${config[@]}" .
+          # Every commit that this one is built on. By itself it reads every branch, and a key in one would fail all the others.
+          gitleaks git --log-opts=HEAD --redact --no-banner --verbose "${config[@]}" .
 
   comments:
     name: Comments (budget)

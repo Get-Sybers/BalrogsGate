@@ -84,7 +84,7 @@ fail!("hooks: root fallback: #{calls}") unless calls == ["prek run --config .pre
 { { ".github/.gitleaks.toml" => "", ".gitleaks.toml" => "" } => "--config .github/.gitleaks.toml",
   { ".gitleaks.toml" => "" } => "--config .gitleaks.toml", { "README.md" => "x\n" } => nil }.each do |files, flag|
   _, calls = run_step("reusable-lint.yml", "secrets", "Scan every commit", files)
-  want = ["gitleaks git --redact --no-banner --verbose #{flag} .".squeeze(" ")]
+  want = ["gitleaks git --log-opts=HEAD --redact --no-banner --verbose #{flag} .".squeeze(" ")]
   fail!("secrets: #{files.keys}: #{calls}") unless calls == want
 end
 

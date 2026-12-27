@@ -20,7 +20,7 @@ jobs:
   rules:
     name: The rules in force are the rules on file
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -70,8 +70,14 @@ jobs:
         env:
           ANSIBLE_HOME: ${{ runner.temp }}/ansible
         run: |
-          ansible-galaxy collection install --offline -r requirements.yml -p "$ANSIBLE_HOME/collections"
-          ansible-galaxy role install --no-deps -r requirements.yml -p "$ANSIBLE_HOME/roles"
+          for attempt in 1 2 3; do
+            if ansible-galaxy collection install --offline -r requirements.yml -p "$ANSIBLE_HOME/collections" &&
+              ansible-galaxy role install --no-deps -r requirements.yml -p "$ANSIBLE_HOME/roles"; then exit 0; fi
+            echo "Attempt $attempt failed."
+            if ((attempt < 3)); then sleep $((attempt * 15)); fi
+          done
+          echo "::error::The controller could not be installed in three attempts."
+          exit 1
       - name: Compare with Ansible
         working-directory: ${{ runner.temp }}/ansible
         env:

@@ -105,6 +105,7 @@ class Expression
     when *@status.keys then @status[name]
     when "contains" then given[0].is_a?(Array) ? given[0].any? { |item| same(item, given[1]) } : words(given[0]).downcase.include?(words(given[1]).downcase)
     when "startsWith" then words(given[0]).downcase.start_with?(words(given[1]).downcase)
+    when "format" then words(given[0]).gsub(/\{(\d+)\}/) { words(given.fetch(Regexp.last_match(1).to_i + 1)) }
     when "toJSON" then JSON.generate(given[0])
     when "fromJSON" then JSON.parse(given[0])
     else raise "a function this does not know: #{name}"

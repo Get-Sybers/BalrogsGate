@@ -12,17 +12,12 @@ WORKFLOWS = Dir[File.join(ROOT, ".github/workflows/*.yml")].to_h { |file| [File.
 # pip and actions/checkout try again by themselves, and tests/hierarchy.rb holds each curl to it.
 FETCHES = /^\s*(?:if |\()*(?:cd \S+ && )?(?:[A-Z]+=\S+ )*(?:go install|go mod download|(?:\S*\/)?ansible-galaxy (?:collection|role) install|docker buildx bake(?!.*--print)) /
 AGAIN = /for (?:attempt|pause) in |is tried once more/
-# What no job of BalrogsGate's own CI runs is held to it once one does: ci.yml lists it under `not-run`. The
-# controller of the Ansible planner is such a case, because reusable-rules.yml has the same step.
-NOT_RUN = WORKFLOWS["ci.yml"].dig("changes", "with", "not-run").lines.map { |line| File.basename(line.split.first) }.freeze
-CONTROLLER = "Install the controller from its GitHub manifest"
-fail!("nothing is left out any more: hold every workflow to it") if NOT_RUN.empty?
 fetching = 0
-WORKFLOWS.except(*NOT_RUN).each do |file, jobs|
+WORKFLOWS.each do |file, jobs|
   jobs.each do |id, job|
     Array(job["steps"]).each do |step|
       script = step["run"].to_s.gsub("\\\n", " ").lines.grep_v(/^\s*(?:#|echo )/).join
-      next unless script.match?(FETCHES) && step["name"] != CONTROLLER
+      next unless script.match?(FETCHES)
       fetching += 1
       fail!("#{file}: #{id}: #{step['name']}: a fetch that fails once has to be tried again") unless step["run"].match?(AGAIN)
     end
@@ -57,6 +52,14 @@ end
     ok, tried, out = attempts(file, job, name, tool, works_on, env: env)
     fail!("#{file}: #{name}: works on attempt #{works_on}: #{ok}, #{tried} tries: #{out}") unless ok == good && tried == tries
     fail!("#{file}: #{name}: three failures have to be told: #{out}") unless good || out.include?("::error::")
+  end
+end
+
+# The controller is installed in two calls, and an attempt whose first one fails makes no second.
+{ "reusable-changes.yml" => "plan", "reusable-release.yml" => "lint", "reusable-rules.yml" => "rules" }.each do |file, job|
+  { 1 => [true, 2], 2 => [true, 3], 3 => [true, 4], 4 => [false, 3] }.each do |works_on, (good, calls)|
+    ok, made, out = attempts(file, job, "Install the controller from its GitHub manifest", "ansible-galaxy", works_on)
+    fail!("#{file}: the controller works on attempt #{works_on}: #{ok}, #{made} calls: #{out}") unless ok == good && made == calls && (good || out.include?("::error::"))
   end
 end
 

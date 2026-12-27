@@ -241,18 +241,23 @@ repository do
   raise "a hostile file name must be listed as data and never become a workflow command:\n#{out}" unless
     ok && listed == [{ "path" => "src/\n::add-mask::true", "why" => "cannot be run" }] && out.lines.none? { |line| line.start_with?("::") }
 end
-# BalrogsGate says of itself what its own CI cannot run: a reusable workflow no job here calls. A caller template is
-# held to the workflows it calls by tests/templates.rb.
+# BalrogsGate names nothing that its own CI cannot run, so everything has to be run: a reusable workflow is called by a job
+# here, or a test runs it from its first step to its last. A caller template is held to its calls by tests/templates.rb.
+WHOLE_RUNS = { "reusable-release-image.yml" => "release-image-registry.rb", "reusable-update.yml" => "update-run.rb", "reusable-release.yml" => "controller-run.rb", "reusable-rules.yml" => "controller-run.rb" }.freeze
+flows = Dir[File.join(ROOT, ".github/workflows/*.yml")]
+called = flows.flat_map { |file| File.read(file).scan(%r{uses: \./\.github/workflows/(reusable-[\w-]+\.yml)}).flatten }.uniq
+idle = flows.map { |file| File.basename(file) }.grep(/\Areusable-/) - called - WHOLE_RUNS.keys
+raise "nothing runs these: call them in a job, run them whole in a test, or name them in not-run: #{idle}" unless idle.empty?
+WHOLE_RUNS.each { |flow, test| raise "#{test} does not run #{flow}" unless File.read(File.join(__dir__, test)).include?(flow) }
 repository do
   commit(`git -C #{ROOT} ls-files`.lines.map(&:chomp).to_h { |file| [file, File.read(File.join(ROOT, file))] }, "root")
   # The Go gate and the release workflow are called by jobs here, on the stand-in module, so neither is named.
   commit({ "templates/ci-go.yml" => "name: CI\n", ".github/workflows/reusable-rules.yml" => "on:\n  workflow_call:\n", "tests/changes.rb" => "# changed\n",
            ".github/workflows/reusable-go.yml" => "on:\n  workflow_call:\n", ".github/workflows/reusable-release-version.yml" => "on:\n  workflow_call:\n",
            ".github/workflows/reusable-changes.yml" => "on:\n  workflow_call:\n", "docs/secure-release.md" => "# changed\n" })
-  ok, decision, out, listed = planner(paths: HUB["paths"], not_needed: HUB["not-needed"], not_run: HUB["not-run"])
+  ok, decision, out, listed = planner(paths: HUB["paths"], not_needed: HUB["not-needed"])
   raise "BalrogsGate's own plan failed:\n#{out}" unless ok && decision == "true"
-  raise "BalrogsGate must name the uncalled workflow, and only that: #{listed}" unless
-    listed.map { |item| item["path"] } == [".github/workflows/reusable-rules.yml"] && listed.all? { |item| item["why"].length > 20 }
+  raise "BalrogsGate has a file that no job of its CI runs: #{listed}" unless listed == [] && !HUB.key?("not-run")
 end
 
 # The job fails when it ends without a decision, whichever planner ran.
