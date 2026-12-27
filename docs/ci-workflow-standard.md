@@ -249,10 +249,13 @@ code, moving design notes into `docs/`, or splitting the file.
 
 ## Conventions
 
-- Third-party actions are pinned to a full commit SHA with a `# vX.Y.Z`
-  comment. Tools from outside the Actions allowlist (gitleaks, lychee, typos,
-  shellcheck, shfmt, bats, hadolint, trivy, scc, goreleaser) are installed from
-  release archives checked against a SHA-256 pinned in the reusable workflow.
+- Every action is pinned to a full commit SHA with a `# vX.Y.Z` comment. No check
+  runs one from outside Get-Sybers and GitHub. Where a workflow does, its owner
+  has allowed that one commit, never a wildcard: see
+  [Actions from elsewhere](caller-implementation.md#actions-from-elsewhere).
+- Tools (gitleaks, lychee, typos, shellcheck, shfmt, bats, hadolint, trivy, scc,
+  goreleaser) are installed from release archives checked against a SHA-256 pinned
+  in the reusable workflow.
   golangci-lint comes from its release, too. Its version is the caller's, so
   instead of a checksum the workflow holds the archive to GitHub's record of who
   built it: the project's own release workflow, for the very tag that is pinned.
@@ -378,7 +381,7 @@ code, moving design notes into `docs/`, or splitting the file.
 | Reusable workflows in public `get-sybers/.github`, called `@main` | Public BalrogsGate; private and public callers pin an immutable `vX.Y.Z` release tag | Callers opt into upgrades through reviewed PRs. |
 | Lint and technology gate run in parallel | Technology gate `needs` lint and docs and is planned by `changes` | Lint-first hierarchy; the gate runs only when relevant files change |
 | Markdown and offline links in the lint tier | A separate docs tier (`reusable-docs.yml`) adds spelling; the lint tier adds a comment budget | Documentation and comment volume are checked on their own terms |
-| `lychee-action`, `trivy-action`, cosign and syft | Checksum-pinned binaries; BuildKit SBOM and provenance plus a GitHub attestation | The Actions allowlist admits Get-Sybers, GitHub and Marketplace-verified creators only (LXC precedent) |
+| `lychee-action`, `trivy-action`, cosign and syft | Checksum-pinned binaries; BuildKit SBOM and provenance plus a GitHub attestation | The list of allowed actions admits Get-Sybers and GitHub, and anything else by its commit alone |
 | Trivy SARIF upload | Table gate only | Code scanning upload requires it to be enabled per repository |
 | Weekly update PR opened through a bot GitHub App | A fine-grained token of the owner, in an environment only the default branch may use | The App's key could not be brought to where the secret is set, and the workflow that needed it never ran |
 

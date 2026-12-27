@@ -11,6 +11,9 @@
 #
 # Every build starts without a cache, so the scan judges the base image and
 # the packages of the day, not those of an earlier run.
+#
+# The runner's own Docker builds. An action that sets up a builder would come
+# from outside, and fetch that builder by a tag that moves.
 name: Reusable | Container
 
 on:
@@ -185,8 +188,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Set up Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build the image and load it
         env:
           BAKE_FILE: ${{ inputs.bake-file }}

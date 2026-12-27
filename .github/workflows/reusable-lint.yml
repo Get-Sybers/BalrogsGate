@@ -4,8 +4,8 @@
 # is a reviewed diff in the repository rather than an edit to CI.
 #
 # Third-party tools are installed from release archives verified against the
-# SHA-256 pinned here: the Actions allowlist admits only Get-Sybers, GitHub and
-# Marketplace-verified creators. Raise a version and its checksum together.
+# SHA-256 pinned here: no check runs an action from outside Get-Sybers and
+# GitHub. Raise a version and its checksum together.
 # Documentation (Markdown, links, spelling) is linted by reusable-docs.yml.
 # A caller keeps each tool's configuration under .github/ or, as the handbook
 # lays it out, at the root, with the same file name; .github/ wins.
