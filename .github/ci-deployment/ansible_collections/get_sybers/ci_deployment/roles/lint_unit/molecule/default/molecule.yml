@@ -23,6 +23,8 @@ provisioner:
         ci_deployment_lint_commit: >-
           {{ lookup('ansible.builtin.file', ci_deployment_lint_source ~ '/.git/refs/heads/'
              ~ (lookup('ansible.builtin.file', ci_deployment_lint_source ~ '/.git/HEAD') | basename)) }}
+        __lint_unit_folders: >-
+          {{ lookup('ansible.builtin.file', ci_deployment_lint_work ~ '/reports/' ~ inventory_hostname ~ ' folders.log').splitlines()[1:] }}
         __lint_unit_path: "{{ ci_deployment_lint_work }}/reports/{{ inventory_hostname }} {{ item['check'] }}.log"
 # Without idempotence: these roles lint and deploy nothing, so no second run has anything to prove.
 scenario:

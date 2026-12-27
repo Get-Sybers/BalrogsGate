@@ -25,7 +25,8 @@ for it.
 | `lint_unit_account` | Every check, and whatever installs or asks what a repository names: its hooks, packages, collections and toolchains | That is code of the repository's choice |
 
 The account cannot log in or become root. It writes in its own folder alone, reads neither the checkout nor the
-environment of the run, and is told only the variables that `lint_unit_passed_on` names. A role that adds a task for
+environment of the run, of which it is told only the variables that `lint_unit_passed_on` names. What the machine tells
+every account in `/etc/environment` it sees as well. A role that adds a task for
 something of the repository's gives it `become: true`, `become_user: "{{ lint_unit_account }}"` and an `environment`
 that begins with `lint_unit_surroundings`.
 

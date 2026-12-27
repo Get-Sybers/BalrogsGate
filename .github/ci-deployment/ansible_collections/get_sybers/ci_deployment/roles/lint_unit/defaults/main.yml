@@ -35,7 +35,8 @@ lint_unit_command:
 # passes each as the variable of a loop, and meta/argument_specs.yml describes both.
 # lint_unit_check:
 # lint_unit_tool:
-# What the account is told of the environment of the run, where it is set. It is told of nothing else.
+# What the account is told of the environment of the run, where it is set. It also sees what the machine tells every account
+# in /etc/environment.
 lint_unit_passed_on:
   - CI
   - GITHUB_ACTIONS
@@ -56,6 +57,10 @@ lint_unit_passed_on:
 # The environment of every check beside that.
 lint_unit_environment:
   HOME: "{{ lint_unit_home }}"
+  # GitHub's machines tell every account to look for these in the home of the runner, which this one cannot enter.
+  XDG_CONFIG_HOME: "{{ lint_unit_home }}/.config"
+  XDG_DATA_HOME: "{{ lint_unit_home }}/.local/share"
+  XDG_STATE_HOME: "{{ lint_unit_home }}/.local/state"
   XDG_CACHE_HOME: "{{ lint_unit_cache }}"
   PREK_HOME: "{{ lint_unit_cache }}/prek"
   # What prek downloads for a hook, such as uv or Node.js, has to have a checksum. By itself it only warns of a missing one.

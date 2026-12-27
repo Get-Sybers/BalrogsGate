@@ -50,6 +50,17 @@
             - --user
             - --name
           environment: {}
+        - name: folders
+          silent: false
+          folder: .
+          argv:
+            - printenv
+            - HOME
+            - XDG_CACHE_HOME
+            - XDG_CONFIG_HOME
+            - XDG_DATA_HOME
+            - XDG_STATE_HOME
+          environment: {}
         - name: writes its clone
           silent: false
           folder: .

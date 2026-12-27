@@ -6,6 +6,9 @@ lint_ansible_home: "{{ lint_unit_place }}/home"
 lint_ansible_venv: "{{ lint_unit_place }}/venv"
 lint_ansible_environment:
   HOME: "{{ lint_ansible_home }}"
+  XDG_CONFIG_HOME: "{{ lint_ansible_home }}/.config"
+  XDG_DATA_HOME: "{{ lint_ansible_home }}/.local/share"
+  XDG_STATE_HOME: "{{ lint_ansible_home }}/.local/state"
   PATH: "{{ lint_ansible_venv }}/bin:{{ lookup('ansible.builtin.env', 'PATH') }}"
   GITHUB_OUTPUT: "{{ lint_unit_temp }}/environments"
 # The same for a task that is no check.

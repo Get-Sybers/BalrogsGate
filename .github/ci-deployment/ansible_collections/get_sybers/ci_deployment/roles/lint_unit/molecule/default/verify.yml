@@ -11,8 +11,8 @@
 
     - name: lint_unit-verify | require one report to a check
       ansible.builtin.assert:
-        that: __lint_unit_reports['matched'] == 4
-        fail_msg: "Expected 4 reports, and found {{ __lint_unit_reports['files'] | map(attribute='path') | map('basename') | join(', ') }}."
+        that: __lint_unit_reports['matched'] == 5
+        fail_msg: "Expected 5 reports, and found {{ __lint_unit_reports['files'] | map(attribute='path') | map('basename') | join(', ') }}."
 
     - name: lint_unit-verify | require the ending of each check
       ansible.builtin.assert:
@@ -25,6 +25,8 @@
         - check: clone
           ending: passed
         - check: account
+          ending: passed
+        - check: folders
           ending: passed
         - check: writes its clone
           ending: passed
@@ -47,3 +49,9 @@
           lookup('ansible.builtin.file', ci_deployment_lint_work ~ '/reports/' ~ inventory_hostname ~ ' account.log').splitlines()
           == ['passed', 'balrogsgate-lint']
         fail_msg: A check runs as another account than balrogsgate-lint.
+
+    # GitHub's machines name folders in the home of the runner to every account.
+    - name: lint_unit-verify | require the folders of the account to be its own
+      ansible.builtin.assert:
+        that: __lint_unit_folders | reject('match', ci_deployment_lint_work ~ '/account/') | length == 0
+        fail_msg: "The account looks for its files in {{ __lint_unit_folders | join(', ') }}."
