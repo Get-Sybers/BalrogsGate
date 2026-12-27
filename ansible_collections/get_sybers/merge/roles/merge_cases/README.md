@@ -26,7 +26,7 @@ A run tests the branch as it is, and not merged with the default branch as a pul
 | --- | --- | --- | --- |
 | `merge_cases_repository` | str | Required | The repository with the cases as owner/name. |
 | `merge_cases_branch` | str | Required | The default branch, which has no mistake in it. |
-| `merge_cases_token` | str | Required | The token of a run in that repository. It may start a workflow and read the contents. |
+| `merge_cases_token` | str | Required | The token of a run in that repository. It has to be allowed to manage workflow runs and to read the contents. |
 | `merge_cases_api` | str | `https://api.github.com` | The address of GitHub's REST API. |
 | `merge_cases_workflow` | str | `ci.yml` | The file name of the workflow that calls the gates. |
 | `merge_cases_prefix` | str | `case/` | What the name of a branch begins with that is a case. |

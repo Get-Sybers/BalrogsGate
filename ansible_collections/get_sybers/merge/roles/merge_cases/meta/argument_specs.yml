@@ -14,7 +14,7 @@ argument_specs:
       merge_cases_token:
         type: str
         required: true
-        description: The token of a run in that repository. It may start a workflow and read the contents.
+        description: The token of a run in that repository. It has to be allowed to manage workflow runs and to read the contents.
       merge_cases_api:
         type: str
         description: The address of GitHub's REST API.

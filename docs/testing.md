@@ -116,7 +116,8 @@ Its cases are broken on purpose and everybody can read them, so nothing may depe
 - **It holds no secret** and has no runner of its own.
 - **BalrogsGate takes nothing from it.** No workflow here checks it out or reads a result of it.
 - **No token joins the two.** The token of a run reaches its own repository alone. So BalrogsFurnace
-  fetches the play and starts its own cases, with a token that may start workflows and write nothing else.
+  fetches the play and starts its own cases with the token that GitHub makes for each run. That token ends with
+  the job. It may start, cancel and delete the runs of BalrogsFurnace and read its code, and it cannot change the code.
 - **Its settings are [those of every public repository](caller-implementation.md#required-settings-in-every-calling-repository).**
   The one that counts most is the approval for pull requests from outside: without it a
   stranger's code runs there unasked.
