@@ -28,7 +28,7 @@ __pre_commit_ansible_tools: >-
   {{ ['ansible-core', 'ansible-lint'] + (['tox', 'tox-ansible'] if pre_commit_ansible_sanity_enabled else [])
      + (['antsibull-changelog'] if __pre_commit_ansible_prefix ~ 'changelogs/config.yaml' in pre_commit_ansible_tracked else []) }}
 __pre_commit_ansible_lacking: >-
-  {{ __pre_commit_ansible_tools | difference(__pre_commit_ansible_pinned | lower | ansible.builtin.regex_findall('(?m)^([a-z0-9._-]+) *==')) }}
+  {{ __pre_commit_ansible_tools | difference(__pre_commit_ansible_pinned | lower | ansible.builtin.regex_findall('(?m)^([a-z0-9._-]+) *==')) | sort }}
 # What requirements.yml asks for, as the name of a stamp.
 __pre_commit_ansible_stamp: >-
   {{ lookup('ansible.builtin.file', pre_commit_ansible_source ~ '/' ~ __pre_commit_ansible_prefix ~ 'requirements.yml') | ansible.builtin.hash('sha256') }}

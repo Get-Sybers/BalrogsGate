@@ -1,6 +1,6 @@
 # A stand-in image built from the other one. The heredoc is here because an
 # earlier hadolint could not read a Dockerfile that has one.
-ARG IMAGE_VERSION=v0.3.0
+ARG IMAGE_VERSION=v0.3.1
 FROM scratch
 # hadolint ignore=DL3022
 COPY --from=base:local /base.txt /base.txt

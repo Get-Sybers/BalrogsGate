@@ -89,7 +89,7 @@ begin
 
     { "base" => "false", "greeting" => "true" }.each do |target, latest|
       ok, named, out = step.call("ready", "Name the image and read its version", { "NEXT" => "release", "NAMES" => target })
-      fail!("#{target}: name: #{out}") unless ok && named["image"] == "#{host}/owner/repo/#{target}" && named["version"].match?(/\Av0\.\d\.0\z/) && named["tag"] == "#{target}/#{named['version']}"
+      fail!("#{target}: name: #{out}") unless ok && named["image"] == "#{host}/owner/repo/#{target}" && named["version"].match?(/\Av0\.\d\.\d\z/) && named["tag"] == "#{target}/#{named['version']}"
       env = { "BAKE_TARGET" => target, "IMAGE" => named["image"], "VERSION" => named["version"], "LATEST" => latest, "FILE" => "release-#{target}.tar" }
       # Nothing is there yet: the registry has never heard of the image, let alone the version.
       ok, _, out = step.call("ready", "Refuse a version that is published already", env)

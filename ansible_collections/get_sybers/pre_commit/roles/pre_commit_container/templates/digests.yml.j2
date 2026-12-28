@@ -12,7 +12,7 @@
 {%     elif line is match('\\s*#') %}
 {%       for image in line | ansible.builtin.regex_findall(pre_commit_container_syntax) if at.top and image is not search(pre_commit_container_digest) %}
 {%         set found.problems = found.problems + [{'file': file, 'line': number, 'text': image
-             ~ ' is fetched and run at every build. Leave the line out, and Docker takes the syntax that it has, or name it with its digest.'}] %}
+              ~ ' is fetched and run at every build. Leave the line out, and Docker takes the syntax that it has, or name it with its digest.'}] %}
 {%       endfor %}
 {%     else %}
 {%       set at.top = false %}
@@ -37,7 +37,7 @@
 {%           set found.images = found.images + 1 %}
 {%           if image is not search(pre_commit_container_digest) %}
 {%             set found.problems = found.problems + [{'file': file, 'line': number, 'text': (image | replace('*', '<no default>'))
-                 ~ ' has no digest, and its tag can be given to another image. Name it as <image>:<tag>@sha256:<digest>.'}] %}
+                  ~ ' has no digest, and its tag can be given to another image. Name it as <image>:<tag>@sha256:<digest>.'}] %}
 {%           endif %}
 {%         endif %}
 {%       endfor %}

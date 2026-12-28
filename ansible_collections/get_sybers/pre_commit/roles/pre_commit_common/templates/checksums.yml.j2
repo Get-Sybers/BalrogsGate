@@ -20,16 +20,16 @@
 {%   endfor %}
 {%   set at.next = named.files | difference(at.short) %}
 {% endfor %}
-{% for path in __pre_commit_common_python_lists | difference(at.short) %}
+{% for path in __pre_commit_common_python_lists | difference(at.short) | sort %}
 {%   set text = read(path) %}
 {%   set loose = text.splitlines() | map('ansible.builtin.regex_replace', '\\s*\\\\\\s*$', '\\\\') | join('\n') | replace('\\\n', ' ')
-                 | ansible.builtin.split('\n') | reject('match', '\\s*($|#|-|\\.|/)') | reject('search', pre_commit_common_package_held) | list %}
+                  | ansible.builtin.split('\n') | reject('match', '\\s*($|#|-|\\.|/)') | reject('search', pre_commit_common_package_held) | list %}
 {%   if loose %}
 {%     set names = loose | map('ansible.builtin.regex_replace', '^\\s*([\\w.-]+).*$', '\\1') | list %}
 {%     set before = ('\n' ~ text).split('\n' ~ loose[0].split()[0]) | first %}
 {%     set found.problems = found.problems + [{'file': path, 'line': before.count('\n') + 1, 'text':
-         (names | length) ~ ' package(s) without a checksum: ' ~ names[:5] | join(', ') ~ (' and others' if names | length > 5 else '')
-         ~ '. Compile the list with checksums, see "Lists of Python packages" in docs/caller-implementation.md of BalrogsGate.'}] %}
+          (names | length) ~ ' package(s) without a checksum: ' ~ names[:5] | join(', ') ~ (' and others' if names | length > 5 else '')
+          ~ '. Compile the list with checksums, see "Lists of Python packages" in docs/caller-implementation.md of BalrogsGate.'}] %}
 {%   endif %}
 {% endfor %}
 {% for path, text in __pre_commit_common_workflows.items() %}
@@ -43,7 +43,7 @@
 {%       set found.images = found.images + 1 %}
 {%       if image is not search('@sha256:[0-9a-f]{64}$') %}
 {%         set found.problems = found.problems + [{'file': path, 'line': (text.split(image) | first).splitlines() | length, 'text':
-             image ~ ' has no digest, and its tag can be given to another image. Name it as <image>:<tag>@sha256:<digest>.'}] %}
+              image ~ ' has no digest, and its tag can be given to another image. Name it as <image>:<tag>@sha256:<digest>.'}] %}
 {%       endif %}
 {%     endfor %}
 {%   endfor %}

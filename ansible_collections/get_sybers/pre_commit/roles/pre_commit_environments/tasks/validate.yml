@@ -15,7 +15,7 @@
   ansible.builtin.assert:
     that: __pre_commit_environments_cores | difference(__pre_commit_environments_known) | length == 0
     fail_msg: >-
-      tox-ansible.ini asks for ansible-core {{ __pre_commit_environments_cores | difference(__pre_commit_environments_known) | join(', ') }}.
+      tox-ansible.ini asks for ansible-core {{ __pre_commit_environments_cores | difference(__pre_commit_environments_known) | sort | join(', ') }}.
       BalrogsGate has the packages of {{ __pre_commit_environments_known | join(', ') }}. Skip every other one in tox-ansible.ini.
     quiet: true
 

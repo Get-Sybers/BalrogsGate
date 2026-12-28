@@ -162,7 +162,8 @@ fail!("tox takes its packages from elsewhere: #{told}") unless told.size == 4 &&
 fail!("the Dockerfiles: #{ran['container/.']['hadolint']['argv']}") unless ran["container/."]["hadolint"]["argv"].drop(1).sort == %w[Dockerfile c/x.Dockerfile]
 fail!("every unit has a clone of its own") unless ran.values.map { |checks| checks.values.filter_map { |note| note["env"]["GITHUB_WORKSPACE"] }.uniq }.flatten.uniq.size == 6
 
-ran = check.call(:switched_off, true, { "common/." => %w[hooks] })
+# Nothing switches the checksums off.
+ran = check.call(:switched_off, true, { "common/." => %w[hooks checksums] })
 fail!("what the caller leaves out: #{skipped.call(ran)}") unless skipped.call(ran) == (EARLY + %w[gitleaks yamllint markdownlint-cli2]).sort
 
 check.call(:half, false, everywhere, ["c/ansible.cfg", "c/requirements.yml", "c/test-requirements.txt", "x/.golangci.yml", "x/go.sum"])
