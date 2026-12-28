@@ -1,0 +1,342 @@
+---
+# The gate Integration: do the parts work together? It is the last one before a change is merged, and stands behind Vuln.
+#
+# It finds by itself what there is to try, and tries each on its own:
+#
+#   Ansible    every collection with Molecule scenarios below extensions/molecule, and every one with a tox-ansible.ini and
+#              tests/integration, in every environment that tox-ansible finds
+#   Container  every image that Build has made, with the script that the repository tests it with
+#
+# Test data and other people's code, below testdata/, vendor/, third_party/ or node_modules/, are not looked at.
+name: Reusable | Gate | Integration
+
+on:
+  workflow_call:
+    inputs:
+      technology:
+        description: One technology alone, by its name in the checks, such as Go; empty, every one that is here
+        type: string
+        default: ""
+      ansible-core:
+        description: ansible-core version for a collection whose requirements file pins none
+        type: string
+        default: "2.21.5"
+      ansible-python:
+        description: Python version for a collection's toolchain
+        type: string
+        default: "3.13"
+      ansible-collection:
+        description: Folder of the one collection to take; empty, every collection that is here
+        type: string
+        default: ""
+      ansible-requirements:
+        description: pip requirements file of the toolchain; empty, the nearest test-requirements.txt or requirements.txt
+        type: string
+        default: ""
+      ansible-molecule:
+        description: Run the Molecule scenarios of each collection
+        type: boolean
+        default: true
+      ansible-tox:
+        description: Run the integration environments that tox-ansible finds for each collection
+        type: boolean
+        default: true
+      ansible-token:
+        description: Give the Molecule scenarios the token of the run in CI_GITHUB_TOKEN. It may read contents and nothing more.
+        type: boolean
+        default: false
+      bake-file:
+        description: The bake-file that Build was given
+        type: string
+        default: ""
+      bake-target:
+        description: The bake-target that Build was given
+        type: string
+        default: default
+      test-script:
+        description: >-
+          Bash script that tests an image, with {image} for its name, as in
+          {image}/test/contract_test.sh. It gets the reference of the image in
+          IMAGE. Every image has to have one.
+        type: string
+        default: ""
+
+permissions:
+  contents: none
+
+env:
+  # ansible-core imports DSA, which cryptography deprecates from this version on. No ansible-core leaves it out yet:
+  # ansible/ansible issue 88014. tests/unit/deprecations.rb says when this can go.
+  CRYPTOGRAPHY_BELOW: "51"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  find:
+    name: Repository / what is here
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      jobs: ${{ steps.jobs.outputs.jobs }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Are there images here
+        id: list
+        env:
+          TECHNOLOGY: ${{ inputs.technology }}
+          BAKE_FILE: ${{ inputs.bake-file }}
+          BAKE_TARGET: ${{ inputs.bake-target }}
+        run: |
+          set -euo pipefail
+          files="$BAKE_FILE"
+          [[ -n "$files" ]] || files="$(git ls-files -- ':(glob)**/docker-bake.hcl' | { grep -vE '(^|/)(testdata|vendor|third_party|node_modules)/' || true; })"
+          [[ -z "$TECHNOLOGY" || "$TECHNOLOGY" == Container ]] || files=""
+          echo '[]' > "$RUNNER_TEMP/images.json"
+          [[ -n "$files" ]] || exit 0
+          # The name that Build gives it.
+          list=images
+          [[ -z "$BAKE_FILE" ]] || list="images-$(tr -c 'A-Za-z0-9._\n-' _ <<< "$BAKE_FILE $BAKE_TARGET")"
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+      - name: Take the list of what Build has made
+        # Without it there is nothing to take up: Build has to stand in front of this gate.
+        if: steps.list.outputs.list != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ steps.list.outputs.list }}
+          path: ${{ runner.temp }}
+      - name: What there is to try
+        id: jobs
+        env:
+          TECHNOLOGY: ${{ inputs.technology }}
+          COLLECTION: ${{ inputs.ansible-collection }}
+          REQUIREMENTS: ${{ inputs.ansible-requirements }}
+          MOLECULE: ${{ inputs.ansible-molecule }}
+          TOX: ${{ inputs.ansible-tox }}
+        run: |
+          set -euo pipefail
+          # Every folder with a file of this name, and the name that its job is shown by. Test data and other people's code are
+          # not the repository's own.
+          folders() {
+            git ls-files -z -- ":(glob)**/$1" | jq -Rsc --arg repository "${GITHUB_REPOSITORY#*/}" '
+              [split("\u0000")[] | select(length > 0) | select(test("(^|/)(testdata|vendor|third_party|node_modules)/") | not)
+                | if contains("/") then sub("/[^/]*\\z"; "") else "." end] | unique
+              | if all(.[]; test("\\A[A-Za-z0-9._/-]+\\z")) then . else error("a name that is none") end
+              | map({folder: ., name: (if . == "." then $repository else split("/")[-1] end)})
+              | group_by(.name) | map(if length > 1 then map(.name = .folder) else . end) | add // []' 2> /dev/null && return
+            echo "::error::A folder with a $1 may use letters, digits, '.', '_', '-' and '/' alone." >&2
+            return 1
+          }
+          # Every collection, with the file that pins its toolchain: its own, or the one at the root.
+          collections() {
+            local all folder name inside file toolchain rows='[]'
+            all="$(folders galaxy.yml)" || return
+            while IFS=$'\t' read -r folder name; do
+              [[ -z "$COLLECTION" || "$COLLECTION" == "$folder" ]] || continue
+              inside=""
+              [[ "$folder" == . ]] || inside="$folder/"
+              toolchain="$REQUIREMENTS"
+              for file in "${inside}test-requirements.txt" "${inside}requirements.txt" test-requirements.txt requirements.txt; do
+                [[ -n "$toolchain" || ! -f "$file" ]] || toolchain="$file"
+              done
+              if [[ -z "$toolchain" ]]; then
+                echo "::error::The collection $name has no test-requirements.txt or requirements.txt that pins its toolchain." >&2
+                return 1
+              fi
+              rows="$(jq -c --arg folder "$folder" --arg name "$name" --arg requirements "$toolchain" --arg inside "$inside" \
+                '. + [{folder: $folder, name: $name, requirements: $requirements, inside: $inside}]' <<< "$rows")"
+            done < <(jq -r '.[] | [.folder, .name] | @tsv' <<< "$all")
+            if [[ -n "$COLLECTION" && "$rows" == '[]' ]]; then
+              echo "::error::ansible-collection has to be the folder of a collection: it holds no galaxy.yml." >&2
+              return 1
+            fi
+            echo "$rows"
+          }
+          wanted() { [[ -z "$TECHNOLOGY" || "$TECHNOLOGY" == "$1" ]]; }
+          ansible='[]'
+          if wanted Ansible; then
+            all="$(collections)"
+            while IFS= read -r one; do
+              inside="$(jq -r .inside <<< "$one")"
+              add() { ansible="$(jq -c --argjson one "$one" --arg how "$1" --arg with "$2" '. + [$one + {how: $how, with: $with}]' <<< "$ansible")"; }
+              if [[ "$MOLECULE" == true && -n "$(git ls-files -- ":(glob)${inside}extensions/molecule/*/molecule.yml")" ]]; then add molecule Molecule; fi
+              if [[ "$TOX" == true && -f "${inside}tox-ansible.ini" && -n "$(git ls-files -- "${inside}tests/integration")" ]]; then add tox tox; fi
+            done < <(jq -c '.[]' <<< "$all")
+          fi
+          jobs="$(jq -c --argjson ansible "$ansible" '
+            [$ansible[] | {technology: "Ansible", task: "\(.name) with \(.with)", folder, requirements, how}]
+            + [.[] | {technology: "Container", task, image: .name, artifact}]' "$RUNNER_TEMP/images.json")"
+          # One technology that was asked for has to be here. Of all of them none may be, and then the stage says so by name.
+          if [[ -n "$TECHNOLOGY" && "$jobs" == '[]' ]]; then
+            echo "::error::technology is $TECHNOLOGY, and nothing of it is here to try."
+            exit 1
+          fi
+          jobs="$(jq -c 'if . == [] then [{technology: "Repository", task: "nothing here to try"}] else . end | map({os: "ubuntu-24.04"} + .)' <<< "$jobs")"
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
+          jq -r '.[] | "- \(.technology): \(.task)"' <<< "$jobs" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+
+  integration:
+    name: ${{ matrix.technology }} / ${{ matrix.task }}
+    needs:
+      - find
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.find.outputs.jobs) }}
+    steps:
+      - name: Nothing to do
+        if: matrix.technology == 'Repository'
+        env:
+          TASK: ${{ matrix.task }}
+        run: echo "$TASK"
+      - name: Checkout
+        if: matrix.technology != 'Repository'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # ---- Ansible
+      - name: Keep Ansible Galaxy out of reach
+        if: matrix.technology == 'Ansible'
+        # What a list forgets fails here by its name, instead of coming from Galaxy unseen.
+        run: echo '127.0.0.1 galaxy.ansible.com' | sudo tee -a /etc/hosts
+      - name: Set up Python
+        if: matrix.technology == 'Ansible'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.ansible-python }}
+          cache: pip
+          cache-dependency-path: ${{ matrix.requirements }}
+      - name: Install the toolchain of the collection
+        if: matrix.technology == 'Ansible'
+        env:
+          CORE: ${{ inputs.ansible-core }}
+          REQUIREMENTS: ${{ matrix.requirements }}
+        run: |
+          # What the repository pins itself stands. pip reads the variable in the environments of tox as well.
+          if ! grep -qiE '^cryptography([^A-Za-z0-9._-]|$)' "$REQUIREMENTS"; then
+            echo "cryptography<$CRYPTOGRAPHY_BELOW" > "$RUNNER_TEMP/constraints.txt"
+            export PIP_CONSTRAINT="$RUNNER_TEMP/constraints.txt"
+            echo "PIP_CONSTRAINT=$PIP_CONSTRAINT" >> "$GITHUB_ENV"
+          fi
+          if grep -qiE '^ansible-core *==' "$REQUIREMENTS"; then CORE=""; fi
+          python3 -m pip install -r "$REQUIREMENTS" ${CORE:+"ansible-core==$CORE"}
+      - name: Install the pinned collections for the scenarios
+        if: matrix.how == 'molecule'
+        env:
+          FOLDER: ${{ matrix.folder }}
+        run: |
+          for attempt in 1 2 3; do
+            if ansible-galaxy collection install --offline -r "$FOLDER/requirements.yml"; then exit 0; fi
+            echo "Attempt $attempt failed."
+            if ((attempt < 3)); then sleep $((attempt * 15)); fi
+          done
+          echo "::error::The collections could not be installed in three attempts."
+          exit 1
+      - name: Run every Molecule scenario
+        if: matrix.how == 'molecule'
+        working-directory: ${{ matrix.folder }}
+        env:
+          CI_GITHUB_TOKEN: ${{ inputs.ansible-token && github.token || '' }}
+        run: molecule test --all
+      - name: Ask tox-ansible for the environments
+        if: matrix.how == 'tox'
+        id: tox
+        working-directory: ${{ matrix.folder }}
+        run: tox --ansible --conf tox-ansible.ini --gh-matrix --matrix-scope integration
+      - name: Take their names, and the Pythons that they need
+        if: matrix.how == 'tox'
+        id: environments
+        env:
+          LISTED: ${{ steps.tox.outputs.envlist }}
+        run: |
+          set -euo pipefail
+          if ! jq -e 'type == "array" and length > 0 and all(.[]; (.name | type) == "string" and (.python | type) == "string")' <<< "$LISTED" > /dev/null 2>&1; then
+            echo "::error::tox-ansible found no integration environment. tox-ansible.ini skips them all."
+            exit 1
+          fi
+          {
+            jq -r '"names=" + (map(.name) | unique | join(","))' <<< "$LISTED"
+            echo "pythons<<END"
+            jq -r 'map(.python) | unique | .[]' <<< "$LISTED"
+            echo END
+          } >> "$GITHUB_OUTPUT"
+      - name: Set up those Pythons
+        if: matrix.how == 'tox'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          # The last one is the python3 of the toolchain.
+          python-version: |
+            ${{ steps.environments.outputs.pythons }}
+            ${{ inputs.ansible-python }}
+      - name: Install the pinned collections
+        if: matrix.how == 'tox'
+        env:
+          # Only what is there counts as installed, and not a collection beside this one in the repository.
+          ANSIBLE_COLLECTIONS_PATH: ${{ runner.temp }}/collections
+          FOLDER: ${{ matrix.folder }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/collections/ansible_collections"
+          for attempt in 1 2 3; do
+            if ansible-galaxy collection install --offline -r "$FOLDER/requirements.yml" -p "$RUNNER_TEMP/collections"; then exit 0; fi
+            echo "Attempt $attempt failed."
+            if ((attempt < 3)); then sleep $((attempt * 15)); fi
+          done
+          echo "::error::The collections could not be installed in three attempts."
+          exit 1
+      - name: Give them to each environment
+        if: matrix.how == 'tox'
+        # tox-ansible installs what galaxy.yml names, and asks Galaxy for what is not there yet.
+        env:
+          NAMES: ${{ steps.environments.outputs.names }}
+        working-directory: ${{ matrix.folder }}
+        run: |
+          tox --ansible -e "$NAMES" --conf tox-ansible.ini --notest
+          for site in .tox/*/lib/python3*/site-packages; do
+            rm -rf "$site/ansible_collections"
+            cp -R "$RUNNER_TEMP/collections/ansible_collections" "$site/"
+          done
+      - name: Run the integration tests in each environment
+        if: matrix.how == 'tox'
+        env:
+          NAMES: ${{ steps.environments.outputs.names }}
+        working-directory: ${{ matrix.folder }}
+        run: tox --ansible -e "$NAMES" --conf tox-ansible.ini
+      # ---- images
+      - name: Take the image that Build has made
+        if: matrix.technology == 'Container'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ runner.temp }}
+      - name: Load it
+        if: matrix.technology == 'Container'
+        run: docker load --input "$RUNNER_TEMP/image.tar"
+      # Whether the image works. That it can be built, and that Vuln finds no
+      # hole in it, says nothing about that.
+      - name: Test the image
+        if: matrix.technology == 'Container'
+        env:
+          IMAGE: ci-scan:${{ github.sha }}
+          NAME: ${{ matrix.image }}
+          SCRIPT: ${{ inputs.test-script }}
+        run: |
+          if [[ -z "$SCRIPT" ]]; then
+            echo "::warning title=Not tested::$NAME is built and scanned, and nothing tests whether it works. The input test-script names its test."
+            exit 0
+          fi
+          script="${SCRIPT//\{image\}/$NAME}"
+          if [[ "$script" == /* || "/$script/" == */../* || ! -f "$script" ]]; then
+            echo "::error title=No test::$NAME has no test: $script is no file of this repository."
+            exit 1
+          fi
+          bash "$script"

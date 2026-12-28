@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # What the collections of BalrogsGate have in common is written in get_sybers.pre_commit and copied from there to the
-# others. Run this after a change to one of these files; tests/collections.rb holds them to each other.
+# others. Run this after a change to one of these files; tests/lint/collections.rb holds them to each other.
 set -euo pipefail
 
 common=(
   .ansible-lint LICENSE Makefile meta/runtime.yml requirements.txt scripts/check_pins.py scripts/upgrade_pins.py
-  test-requirements.txt tests/unit/test_pins.py tox-ansible.ini tox.ini
+  test-requirements.txt tox-ansible.ini tox.ini
 )
 cd ansible_collections/get_sybers
 for collection in pull_request merge release; do

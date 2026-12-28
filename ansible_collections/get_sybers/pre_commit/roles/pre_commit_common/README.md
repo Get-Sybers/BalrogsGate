@@ -3,8 +3,9 @@
 Lint what every repository has, whatever its languages.
 
 Runs the hooks of `.pre-commit-config.yaml` and checks links and anchors inside the repository, the spelling of the
-documentation, whether it keeps up with the files, the form of the changelog, and the share of comments. It leaves out the hooks that the screen, the gate before this one, has run,
-and the linter of a language that has a role of its own in this run.
+documentation, whether it keeps up with the files, the form of the changelog, and the share of comments. The linters for
+workflows are among the hooks. It leaves out the hooks that Screen, the stage before this one, has run, and the linter of a
+language that has a role of its own.
 
 ## Inputs
 

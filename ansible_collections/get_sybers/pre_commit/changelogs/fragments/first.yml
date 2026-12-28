@@ -1,3 +1,4 @@
 ---
 added:
+  - find_languages - a playbook that finds the languages of a repository and hands them to a workflow, as the jobs of a matrix.
   - lint_repository - a playbook that finds the languages of a repository by their own files and lints each with the role of its name.

@@ -1,7 +1,7 @@
 #!/usr/bin/env ruby
 # Writes what the gates take from the tiers and the technology gates: reusable-gate-screen.yml, and for the lint
 # roles of get_sybers.pre_commit the pinned releases. Each is taken over word for word from the workflow that holds
-# it, so it is changed there alone. Run this after such a change; tests/gates.rb holds the files to what this
+# it, so it is changed there alone. Run this after such a change; tests/lint/gates.rb holds the files to what this
 # writes, and the tables of the roles to the flags of the workflows.
 require "yaml"
 require_relative "tiers"
@@ -10,9 +10,8 @@ HOOKS = "Every hook over every file"
 ONCE = ["Cache hook environments", "Install prek"].freeze
 # The hooks of the screen. Every other one belongs to the common lint, but for those of a language.
 EARLY = %w[
-  actionlint check-added-large-files check-case-conflict check-dependabot check-github-workflows
-  check-illegal-windows-names check-merge-conflict check-symlinks destroyed-symlinks detect-private-key
-  forbid-submodules pinact zizmor
+  check-added-large-files check-case-conflict check-illegal-windows-names check-merge-conflict check-symlinks
+  destroyed-symlinks detect-private-key forbid-submodules pinact
 ].freeze
 HOOK_STEPS = Tiers.steps("lint", "hooks").to_h { |step| [Tiers.title(step), step] }.freeze
 
@@ -94,8 +93,8 @@ def gate(file, name, about, depth, steps)
         shell: bash
 
     jobs:
-      gate:
-        name: #{name}
+      screen:
+        name: Repository / secrets and policy
         runs-on: ubuntu-24.04
         timeout-minutes: 20
         permissions:
@@ -110,9 +109,10 @@ def gate(file, name, about, depth, steps)
 end
 
 gate("gate-screen", "Screen", <<~ABOUT, "0 # the search for secrets reads the whole history", [
-  The first gate: what refuses a change by itself. The policy of the repository, secrets in the whole history,
-  and the hooks for workflows, private keys, merge conflicts, large files, symlinks and file names. The checks
-  are those of reusable-lint.yml, in one job, because most of so short a job is its setup. All of them report.
+  The gate Screen, the first one: may this change come in at all? The policy of the repository, secrets in the whole
+  history, pins, and the hooks for private keys, merge conflicts, large files, symlinks and file names. Whether it is
+  written correctly is for the gate Lint to say. The checks are those of reusable-lint.yml, in one job, because most of
+  so short a job is its setup. All of them report.
 ABOUT
   *part("lint", "structure", "inputs.structure"),
   *part("lint", "hooks", only: ["Ansible takes its collections and roles from GitHub", "The hooks that every repository runs are there"]),

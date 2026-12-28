@@ -1,4 +1,17 @@
 ---
+- name: inventory | Take the one that was asked for
+  ansible.builtin.set_fact:
+    __pre_commit_find_units_taken: >-
+      {{ __pre_commit_find_units | selectattr('role', 'equalto', pre_commit_find_only | ansible.builtin.regex_replace('/.*', ''))
+         | selectattr('folder', 'equalto', pre_commit_find_only | ansible.builtin.regex_replace('^[^/]*/', '')) | list }}
+  when: pre_commit_find_only | length > 0
+
+- name: inventory | Require it to be here
+  ansible.builtin.assert:
+    that: __pre_commit_find_units_taken | length > 0
+    fail_msg: "pre_commit_find_only is {{ pre_commit_find_only }}, and there is no such folder of a language."
+    quiet: true
+
 - name: inventory | Add each folder of each language
   ansible.builtin.add_host:
     name: "{{ item['role'] }}/{{ item['folder'] }}"
@@ -12,7 +25,7 @@
     pre_commit_hook_ids: "{{ __pre_commit_find_hook_ids }}"
     pre_commit_linters: "{{ __pre_commit_find_linters }}"
     pre_commit_languages: "{{ __pre_commit_find_units | map(attribute='role') | unique | list }}"
-  loop: "{{ __pre_commit_find_units }}"
+  loop: "{{ __pre_commit_find_units_taken }}"
   loop_control:
     label: "{{ item['role'] }}/{{ item['folder'] }}"
   # The host is in the memory of this run alone, so nothing on any machine changes.

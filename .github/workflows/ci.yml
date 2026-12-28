@@ -1,32 +1,22 @@
 ---
 # BalrogsGate's own CI, in the stages that it gives to every repository:
 #
-#   screen ─> lint ─> the tests ─> all_green
+#   Screen ─> Lint ─> Build ─> Unit ─> Vuln ─> Integration ─> all_green
 #
-# Every check stands in one stage, and a stage starts once the one before it has passed. `screen` and `lint` run for every
-# change, because the second reads the documents as well; the tests are left out where `changes` says that they are not needed.
-# `molecule` runs the scenarios of the roles and `test` the scripts of tests/. `go`, `ansible`, `collection` and `image` are
-# the test gates on the stand-ins under tests/ and on a collection of this repository.
+# Each stage starts once the one before it has passed, and finds by itself what it has to do: the four collections, and the
+# stand-ins under tests/, a Go module, a collection and two images. What BalrogsGate is made of itself, workflows, no stage
+# knows. So three of them have a second job, which runs the tests of that stage under tests/ through the conform workflow.
 #
-# A release calls this file, and with `release-checks` what only a release needs: .github/workflows/release-checks.yml. A pull
-# request runs that as well when it changes one of the workflows in it.
+# Nothing runs again after a merge: main only takes a branch that is up to date with it, so what is on main has passed as it
+# is. A release calls this file, and then what only a release needs: .github/workflows/release.yml.
 name: CI
 
 on:
   pull_request:
     branches:
       - main
-  push:
-    branches:
-      - main
-  merge_group:
   workflow_dispatch:
   workflow_call:
-    inputs:
-      release-checks:
-        description: Run what only a release needs as well
-        type: boolean
-        default: false
 
 permissions:
   contents: none
@@ -36,49 +26,14 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  changes:
-    uses: ./.github/workflows/reusable-changes.yml
-    permissions:
-      contents: read
-    with:
-      paths: |
-        templates/*
-        tests/*
-        .github/scripts/*
-        ansible_collections/*
-        inventory/*
-        .github/.pre-commit-config.yaml
-        .ansible-lint
-        .github/.gitleaks.toml
-        .github/.yamllint
-        .github/pinact.yaml
-        .github/zizmor.yml
-        .editorconfig
-        .shellcheckrc
-        .github/tool-pins.yml
-        ansible.cfg
-        Makefile
-      # No gate depends on these: Git, GitHub, the docs tier and Dependabot read them, and
-      # rules.yml holds the last against GitHub by itself.
-      not-needed: |
-        .gitignore
-        .gitattributes
-        .gitleaksignore
-        .lycheeignore
-        .github/lychee.toml
-        .github/pull_request_template.md
-        .github/dependabot.yml
-        .github/rulesets/*
-      # `not-run` would name here what this repository's own CI cannot run. Nothing is left: tests/changes.rb holds each
-      # workflow to a job that calls it, or to a test that runs it whole.
-
   screen:
+    name: Screen
     uses: ./.github/workflows/reusable-gate-screen.yml
     permissions:
       contents: read
 
-  # It finds the stand-ins under tests/ and the collections by itself.
   lint:
+    name: Lint
     needs:
       - screen
     uses: ./.github/workflows/reusable-gate-lint.yml
@@ -88,209 +43,114 @@ jobs:
       version-arg: IMAGE_VERSION
       go-tags: slow
 
-  # The scenarios of every role, as `make molecule` runs them. The conform gate gives its target
-  # no token, and one scenario asks GitHub who built golangci-lint.
-  molecule:
-    name: Molecule
+  lint-own:
+    name: Lint
     needs:
-      - changes
-      - lint
-    if: needs.changes.outputs.run != 'false'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: stable
-          cache: false
-      - name: Install Ansible and Molecule
-        env:
-          COLLECTION: ansible_collections/get_sybers/pre_commit
-        run: python3 -m pip install -r "$COLLECTION/requirements.txt" -r "$COLLECTION/test-requirements.txt"
-      - name: Every scenario
-        env:
-          CI_GITHUB_TOKEN: ${{ github.token }}
-        run: make molecule
-
-  # The tests, run through the conform gate with every input it takes.
-  test:
-    needs:
-      - changes
-      - lint
-    if: needs.changes.outputs.run != 'false'
+      - screen
     uses: ./.github/workflows/reusable-conform.yml
     permissions:
       contents: read
     with:
-      target: test
+      task: Workflows / rules
+      target: lint
+
+  build:
+    name: Build
+    needs:
+      - lint
+      - lint-own
+    uses: ./.github/workflows/reusable-gate-build.yml
+    permissions:
+      contents: read
+    with:
+      # Every kind of runner a caller may name: the scripts are bash on each.
+      go-platforms: '["ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025", "macos-15"]'
+      go-tags: slow
+      go-cross: windows/amd64 darwin/arm64
+      version-arg: IMAGE_VERSION
+
+  unit:
+    name: Unit
+    needs:
+      - build
+    uses: ./.github/workflows/reusable-gate-unit.yml
+    permissions:
+      contents: read
+    with:
+      go-platforms: '["ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025", "macos-15"]'
+      go-tags: slow
+
+  unit-own:
+    name: Unit
+    needs:
+      - build
+    uses: ./.github/workflows/reusable-conform.yml
+    permissions:
+      contents: read
+    with:
+      task: Workflows / steps
+      target: unit
       python: "3.12"
       python-requirements: ansible_collections/get_sybers/pre_commit/requirements.txt
-      timeout-minutes: 20
 
-  # The test gate of Go, on the stand-in module with every input it takes.
-  go:
+  vuln:
+    name: Vuln
     needs:
-      - changes
-      - lint
-    if: needs.changes.outputs.run != 'false'
-    uses: ./.github/workflows/reusable-gate-test-go.yml
+      - unit
+      - unit-own
+    uses: ./.github/workflows/reusable-gate-vuln.yml
+    permissions:
+      contents: read
+
+  integration:
+    name: Integration
+    needs:
+      - vuln
+    uses: ./.github/workflows/reusable-gate-integration.yml
     permissions:
       contents: read
     with:
-      # Every kind of runner a caller may name: the gate's scripts are bash on each.
-      platforms: '["ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025", "macos-15"]'
-      tags: slow
-      cross: windows/amd64 darwin/arm64
-      fuzz-seconds: 30
-
-  # The test gate of Ansible, with every part of it, on the stand-in collection.
-  ansible:
-    needs:
-      - changes
-      - lint
-    if: needs.changes.outputs.run != 'false'
-    uses: ./.github/workflows/reusable-gate-test-ansible.yml
-    permissions:
-      contents: read
-    with:
-      collection: tests/collections/ansible_collections/get_sybers/standin
-      requirements: tests/collections/ansible_collections/get_sybers/standin/test-requirements.txt
-      molecule: true
-      integration: true
-
-  # The same gate on a collection of BalrogsGate's own: on `merge`, because it needs another one of this repository. The unit
-  # tests are the same in all four, and the scenarios have the job `molecule`, which has the token that one of them needs.
-  collection:
-    needs:
-      - changes
-      - lint
-    if: needs.changes.outputs.run != 'false'
-    uses: ./.github/workflows/reusable-gate-test-ansible.yml
-    permissions:
-      contents: read
-    with:
-      collection: ansible_collections/get_sybers/merge
-      requirements: ansible_collections/get_sybers/merge/test-requirements.txt
-
-  # The test gate of images, on the two stand-ins.
-  image:
-    needs:
-      - changes
-      - lint
-    if: needs.changes.outputs.run != 'false'
-    uses: ./.github/workflows/reusable-gate-test-container.yml
-    permissions:
-      contents: read
-    with:
-      bake-file: tests/images/docker-bake.hcl
-      bake-target: default
-      version-arg: IMAGE_VERSION
+      # One scenario asks GitHub who built golangci-lint.
+      ansible-token: true
       test-script: tests/images/{image}/test.sh
 
-  # Whether to run what only a release needs: when a release asks for it, and when a pull request changes a part of it.
-  asked:
-    name: Are the release checks asked for
-    runs-on: ubuntu-24.04
+  integration-own:
+    name: Integration
+    needs:
+      - vuln
+    uses: ./.github/workflows/reusable-conform.yml
     permissions:
       contents: read
-    timeout-minutes: 10
-    outputs:
-      release-checks: ${{ steps.asked.outputs.release-checks }}
-    steps:
-      - name: Checkout the change and its base
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 2
-      - name: Look at what was asked for and what was changed
-        id: asked
-        env:
-          ASKED: ${{ inputs.release-checks == true }}
-          EVENT: ${{ github.event_name }}
-        run: |
-          # The workflows that release-checks.yml calls, and those that they call. A gate is run by its own job above.
-          own=(release-checks.yml)
-          for _ in 1 2; do
-            mapfile -t own < <({ printf '%s\n' "${own[@]}"; (cd .github/workflows && grep -hoE 'uses: \./\.github/workflows/[a-z-]+\.yml' "${own[@]}" | sed 's|.*/||'); } | grep -v '^reusable-gate-' | sort -u)
-          done
-          answer="$ASKED"
-          if [[ "$ASKED" != true && "$EVENT" == pull_request ]]; then
-            while IFS= read -r changed; do
-              for file in "${own[@]}"; do
-                if [[ "$changed" == ".github/workflows/$file" ]]; then
-                  echo "changed: $file"
-                  answer=true
-                fi
-              done
-            done < <(git diff --name-only --no-renames HEAD^1)
-          fi
-          echo "release-checks=$answer" | tee -a "$GITHUB_OUTPUT"
-
-  release-checks:
-    needs:
-      - lint
-      - asked
-    if: needs.asked.outputs.release-checks == 'true'
-    uses: ./.github/workflows/release-checks.yml
-    permissions:
-      contents: read
-
-  # Does not block: it names each changed file that no CI job runs.
-  tested:
-    needs:
-      - changes
-    uses: ./.github/workflows/reusable-tested.yml
-    permissions:
-      contents: none
     with:
-      untested: ${{ needs.changes.outputs.untested }}
+      task: Workflows / whole runs
+      target: integration
+      python: "3.12"
+      python-requirements: ansible_collections/get_sybers/pre_commit/requirements.txt
 
-  verdict:
-    if: ${{ always() }}
-    needs:
-      - changes
-      - screen
-      - lint
-      - molecule
-      - test
-      - go
-      - ansible
-      - collection
-      - image
-      - asked
-      - release-checks
-    uses: ./.github/workflows/reusable-all-green.yml
-    permissions:
-      contents: none
-    with:
-      results: ${{ toJSON(needs) }}
-      # Only a plan that said `false` lets the tests off, and only an answer that says `false` the release checks.
-      not-needed: >-
-        ${{ needs.changes.outputs.run == 'false' && 'molecule test go ansible collection image' || '' }}
-        ${{ needs.asked.outputs.release-checks == 'false' && 'release-checks' || '' }}
-
+  # The one status check that the ruleset requires. It waits for every job above.
   all_green:
     name: all_green
     if: ${{ always() }}
     needs:
-      - verdict
+      - screen
+      - lint
+      - lint-own
+      - build
+      - unit
+      - unit-own
+      - vuln
+      - integration
+      - integration-own
     runs-on: ubuntu-24.04
     permissions:
       contents: none
     timeout-minutes: 2
     steps:
-      - name: The verdict passed
+      - name: Every gate passed
         env:
-          VERDICT: ${{ needs.verdict.result }}
-        run: test "$VERDICT" = success
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do
+            if [[ "$result" != success ]]; then exit 1; fi
+          done

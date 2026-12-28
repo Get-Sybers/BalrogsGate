@@ -1,0 +1,12 @@
+{# A folder is called by its last part, and by all of it where another one of the language ends in the same. #}
+{% set found = namespace(jobs=[]) %}
+{% for language in pre_commit_find_languages %}
+{%   set folders = __pre_commit_find_units | selectattr('role', 'equalto', language['role']) | map(attribute='folder') | list %}
+{%   for folder in folders %}
+{%     set short = pre_commit_find_repository if folder == '.' else folder | basename %}
+{%     set alone = folders | map('basename') | select('equalto', folder | basename) | length == 1 %}
+{%     set task = language['task'] if language['whole'] else (short if alone else folder) %}
+{%     set found.jobs = found.jobs + [{'technology': language['technology'], 'task': task, 'unit': language['role'] ~ '/' ~ folder}] %}
+{%   endfor %}
+{% endfor %}
+jobs={{ found.jobs | ansible.builtin.to_json }}

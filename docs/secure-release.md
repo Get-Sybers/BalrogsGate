@@ -29,9 +29,9 @@ By its changelog, [as every repository can be](caller-implementation.md#releasin
 1. Run [every test case in BalrogsFurnace](testing.md#running-the-cases). They call the `main` that is released.
 2. In a pull request, rename `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD` and put an empty one above it.
 3. Merge it.
-4. Start the action **Release** with `publish` ticked. It calls every stage of `ci.yml` and what only a release needs. Once all of
-   it has passed, it makes the tag and the release, with that section as the notes. Without the tick it shows the notes and
-   publishes nothing.
+4. Start the action **Release** with `publish` ticked. It shows the version and its notes, calls every stage of `ci.yml`, and
+   then what only a release needs. Once all of it has passed, it makes the tag and the release, with that section as the notes.
+   Without the tick it does the same and publishes nothing.
 
 **Release immutability** is on, and a ruleset lets nobody move or delete a tag `v*`. So a published version stays as it is:
 release a new patch version for a fix.

@@ -1,7 +1,7 @@
 ---
-# What only a release needs, and no pull request that does not touch it: the workflows that repositories call which have not
-# moved to the gates yet, and the two that release. Each is run on this repository or on a stand-in under tests/. ci.yml calls
-# this file once `lint` has passed.
+# The stage Release: can others use this version? What only a release needs, and no pull request: the workflows that
+# repositories call which have not moved to the stages yet, and the two that release. Each is run on this repository or on a
+# stand-in under tests/. release.yml calls this file once every stage of ci.yml has passed.
 name: Release checks
 
 on:
@@ -11,41 +11,77 @@ permissions:
   contents: none
 
 jobs:
+  # The plan of the callers that have one, what it says of files that no job runs, and the verdict on it.
+  plan:
+    name: Plan
+    uses: ./.github/workflows/reusable-changes.yml
+    permissions:
+      contents: read
+
+  tested:
+    name: Tested
+    needs:
+      - plan
+    uses: ./.github/workflows/reusable-tested.yml
+    permissions:
+      contents: none
+    with:
+      untested: ${{ needs.plan.outputs.untested }}
+
+  verdict:
+    name: Verdict
+    needs:
+      - plan
+      - tested
+    uses: ./.github/workflows/reusable-all-green.yml
+    permissions:
+      contents: none
+    with:
+      results: ${{ toJSON(needs) }}
+
   docs-tier:
+    name: Docs tier
     uses: ./.github/workflows/reusable-docs.yml
     permissions:
       contents: read
 
   lint-tier:
+    name: Lint tier
     uses: ./.github/workflows/reusable-lint.yml
     permissions:
       contents: read
 
   # Both tiers in one job, as a private repository calls them.
   checks:
+    name: Tiers in one job
     uses: ./.github/workflows/reusable-checks.yml
     permissions:
       contents: read
 
-  # The linting of these three, and that they call the test gate behind it. The gates have their own jobs in ci.yml, with
-  # every input that they take.
+  # The linting of these three, and that they call the stages behind it. Fuzzing as well: it is no stage of ci.yml.
   go:
+    name: Go
     uses: ./.github/workflows/reusable-go.yml
     permissions:
       contents: read
     with:
       platforms: '["ubuntu-24.04"]'
       tags: slow
+      fuzz-seconds: 30
 
   ansible:
+    name: Ansible
     uses: ./.github/workflows/reusable-ansible.yml
     permissions:
       contents: read
     with:
       collection: tests/collections/ansible_collections/get_sybers/standin
       requirements: tests/collections/ansible_collections/get_sybers/standin/test-requirements.txt
+      molecule: true
+      integration: true
 
   image:
+    name: Container
     uses: ./.github/workflows/reusable-container.yml
     permissions:
       contents: read
@@ -56,23 +92,26 @@ jobs:
       test-script: tests/images/{image}/test.sh
 
   image-version:
+    name: Image version
     uses: ./.github/workflows/reusable-image-version.yml
     permissions:
       contents: read
     with:
       version-arg: IMAGE_VERSION
 
-  # It installs its tools and runs this repository's lint with them.
+  # It installs its tools and holds the scripts of this repository to them.
   shell:
+    name: Shell
     uses: ./.github/workflows/reusable-shell.yml
     permissions:
       contents: read
     with:
-      target: lint
+      target: shell
 
   # Without publishing: it reads the version that the changelog of the stand-in module names, holds greet.go to it and
   # looks its tag up. With `contents: read` it could not make a release if it tried.
   version:
+    name: Changelog
     uses: ./.github/workflows/reusable-release-version.yml
     permissions:
       contents: read
@@ -85,6 +124,7 @@ jobs:
   # Without publishing: it builds the archives of the stand-in module and checks them. The attestation and the upload are
   # what is left to a caller.
   release-go:
+    name: Go archives
     uses: ./.github/workflows/reusable-release-go.yml
     permissions:
       contents: read

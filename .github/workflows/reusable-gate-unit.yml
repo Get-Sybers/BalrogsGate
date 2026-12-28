@@ -1,0 +1,328 @@
+---
+# The gate Unit: does each part work alone? It stands behind Build.
+#
+# It finds by itself what has unit tests, and runs each on its own:
+#
+#   Go       every module, on every platform
+#   Ansible  every collection with a tox-ansible.ini and tests/unit, in every environment that tox-ansible finds
+#   Shell    every *.bats file
+#
+# Test data and other people's code, below testdata/, vendor/, third_party/ or node_modules/, are not looked at.
+name: Reusable | Gate | Unit
+
+on:
+  workflow_call:
+    inputs:
+      technology:
+        description: One technology alone, by its name in the checks, such as Go; empty, every one that is here
+        type: string
+        default: ""
+      go-platforms:
+        description: JSON list of runners every module is tested on
+        type: string
+        default: '["ubuntu-24.04", "ubuntu-24.04-arm"]'
+      go-tags:
+        description: Build-tag sets, separated by spaces; every module is also tested with each. A comma joins the tags of one set.
+        type: string
+        default: ""
+      ansible-core:
+        description: ansible-core version for a collection whose requirements file pins none
+        type: string
+        default: "2.21.5"
+      ansible-python:
+        description: Python version for a collection's toolchain
+        type: string
+        default: "3.13"
+      ansible-collection:
+        description: Folder of the one collection to take; empty, every collection that is here
+        type: string
+        default: ""
+      ansible-requirements:
+        description: pip requirements file of the toolchain; empty, the nearest test-requirements.txt or requirements.txt
+        type: string
+        default: ""
+
+permissions:
+  contents: none
+
+env:
+  # ansible-core imports DSA, which cryptography deprecates from this version on. No ansible-core leaves it out yet:
+  # ansible/ansible issue 88014. tests/unit/deprecations.rb says when this can go.
+  CRYPTOGRAPHY_BELOW: "51"
+  BATS_VERSION: "1.14.0"
+  BATS_SHA256: "bb537b70b15b732f6d8827dd6578e3d8ce166636ce1f18ea9a074184fcce9177"
+  BATS_SUPPORT_VERSION: "0.3.0"
+  BATS_SUPPORT_SHA256: "7815237aafeb42ddcc1b8c698fc5808026d33317d8701d5ec2396e9634e2918f"
+  BATS_ASSERT_VERSION: "2.2.4"
+  BATS_ASSERT_SHA256: "e305df20c4c36cba4570e10f1cd824efb1ae71d88b5ef474550781ebee04192f"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  find:
+    name: Repository / what is here
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      jobs: ${{ steps.jobs.outputs.jobs }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: What has unit tests
+        id: jobs
+        env:
+          TECHNOLOGY: ${{ inputs.technology }}
+          PLATFORMS: ${{ inputs.go-platforms }}
+          COLLECTION: ${{ inputs.ansible-collection }}
+          REQUIREMENTS: ${{ inputs.ansible-requirements }}
+        run: |
+          set -euo pipefail
+          # Every folder with a file of this name, and the name that its job is shown by. Test data and other people's code are
+          # not the repository's own.
+          folders() {
+            git ls-files -z -- ":(glob)**/$1" | jq -Rsc --arg repository "${GITHUB_REPOSITORY#*/}" '
+              [split("\u0000")[] | select(length > 0) | select(test("(^|/)(testdata|vendor|third_party|node_modules)/") | not)
+                | if contains("/") then sub("/[^/]*\\z"; "") else "." end] | unique
+              | if all(.[]; test("\\A[A-Za-z0-9._/-]+\\z")) then . else error("a name that is none") end
+              | map({folder: ., name: (if . == "." then $repository else split("/")[-1] end)})
+              | group_by(.name) | map(if length > 1 then map(.name = .folder) else . end) | add // []' 2> /dev/null && return
+            echo "::error::A folder with a $1 may use letters, digits, '.', '_', '-' and '/' alone." >&2
+            return 1
+          }
+          # Every collection, with the file that pins its toolchain: its own, or the one at the root.
+          collections() {
+            local all folder name inside file toolchain rows='[]'
+            all="$(folders galaxy.yml)" || return
+            while IFS=$'\t' read -r folder name; do
+              [[ -z "$COLLECTION" || "$COLLECTION" == "$folder" ]] || continue
+              inside=""
+              [[ "$folder" == . ]] || inside="$folder/"
+              toolchain="$REQUIREMENTS"
+              for file in "${inside}test-requirements.txt" "${inside}requirements.txt" test-requirements.txt requirements.txt; do
+                [[ -n "$toolchain" || ! -f "$file" ]] || toolchain="$file"
+              done
+              if [[ -z "$toolchain" ]]; then
+                echo "::error::The collection $name has no test-requirements.txt or requirements.txt that pins its toolchain." >&2
+                return 1
+              fi
+              rows="$(jq -c --arg folder "$folder" --arg name "$name" --arg requirements "$toolchain" --arg inside "$inside" \
+                '. + [{folder: $folder, name: $name, requirements: $requirements, inside: $inside}]' <<< "$rows")"
+            done < <(jq -r '.[] | [.folder, .name] | @tsv' <<< "$all")
+            if [[ -n "$COLLECTION" && "$rows" == '[]' ]]; then
+              echo "::error::ansible-collection has to be the folder of a collection: it holds no galaxy.yml." >&2
+              return 1
+            fi
+            echo "$rows"
+          }
+          wanted() { [[ -z "$TECHNOLOGY" || "$TECHNOLOGY" == "$1" ]]; }
+          go='[]'
+          ansible='[]'
+          shell='[]'
+          if wanted Go; then go="$(folders go.mod)"; fi
+          if wanted Ansible; then
+            all="$(collections)"
+            while IFS= read -r one; do
+              inside="$(jq -r .inside <<< "$one")"
+              if [[ -f "${inside}tox-ansible.ini" && -n "$(git ls-files -- "${inside}tests/unit")" ]]; then
+                ansible="$(jq -c --argjson one "$one" '. + [$one]' <<< "$ansible")"
+              fi
+            done < <(jq -c '.[]' <<< "$all")
+          fi
+          if wanted Shell; then
+            all="$(folders '*.bats')"
+            [[ "$all" == '[]' ]] || shell='[{"name": "bats"}]'
+          fi
+          jobs="$(jq -nc --argjson go "$go" --argjson platforms "$PLATFORMS" --argjson ansible "$ansible" --argjson shell "$shell" '
+            [$go[] | . as $one | $platforms[] | {technology: "Go", task: "\($one.name) on \(.)", folder: $one.folder, os: .}]
+            + [$ansible[] | {technology: "Ansible", task: .name, folder, requirements}]
+            + [$shell[] | {technology: "Shell", task: .name}]')"
+          # One technology that was asked for has to be here. Of all of them none may be, and then the stage says so by name.
+          if [[ -n "$TECHNOLOGY" && "$jobs" == '[]' ]]; then
+            echo "::error::technology is $TECHNOLOGY, and nothing of it is here to test."
+            exit 1
+          fi
+          jobs="$(jq -c 'if . == [] then [{technology: "Repository", task: "nothing here to test"}] else . end | map({os: "ubuntu-24.04"} + .)' <<< "$jobs")"
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
+          jq -r '.[] | "- \(.technology): \(.task)"' <<< "$jobs" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+
+  unit:
+    name: ${{ matrix.technology }} / ${{ matrix.task }}
+    needs:
+      - find
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.find.outputs.jobs) }}
+    env:
+      GOTOOLCHAIN: local
+      GOWORK: "off"
+    steps:
+      - name: Nothing to do
+        if: matrix.technology == 'Repository'
+        env:
+          TASK: ${{ matrix.task }}
+        run: echo "$TASK"
+      - name: Checkout
+        if: matrix.technology != 'Repository'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # ---- Go
+      - name: Set up Go
+        if: matrix.technology == 'Go'
+        id: go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ matrix.folder }}/go.mod
+          cache: false
+      - name: Take up the modules and builds that Build has left
+        if: matrix.technology == 'Go'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/Library/Caches/go-build
+            ~/AppData/Local/go-build
+          key: go-${{ matrix.os }}-${{ matrix.folder }}-${{ steps.go.outputs.go-version }}-${{ hashFiles(format('{0}/go.mod', matrix.folder), format('{0}/go.sum', matrix.folder)) }}
+          restore-keys: |
+            go-${{ matrix.os }}-${{ matrix.folder }}-${{ steps.go.outputs.go-version }}-
+      - name: Test the module
+        if: matrix.technology == 'Go'
+        working-directory: ${{ matrix.folder }}
+        run: go test -count=1 -shuffle=on -cover ./...
+      - name: Test it with each build-tag set
+        if: matrix.technology == 'Go' && inputs.go-tags != ''
+        working-directory: ${{ matrix.folder }}
+        env:
+          TAGS: ${{ inputs.go-tags }}
+        run: |
+          read -r -a sets <<< "$TAGS"
+          for tags in "${sets[@]}"; do
+            echo "== tags: $tags"
+            CGO_ENABLED=0 go test -count=1 -shuffle=on -cover -tags "$tags" ./...
+          done
+      # ---- Ansible
+      - name: Keep Ansible Galaxy out of reach
+        if: matrix.technology == 'Ansible'
+        # What a list forgets fails here by its name, instead of coming from Galaxy unseen.
+        run: echo '127.0.0.1 galaxy.ansible.com' | sudo tee -a /etc/hosts
+      - name: Set up Python
+        if: matrix.technology == 'Ansible'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.ansible-python }}
+          cache: pip
+          cache-dependency-path: ${{ matrix.requirements }}
+      - name: Install the toolchain of the collection
+        if: matrix.technology == 'Ansible'
+        env:
+          CORE: ${{ inputs.ansible-core }}
+          REQUIREMENTS: ${{ matrix.requirements }}
+        run: |
+          # What the repository pins itself stands. pip reads the variable in the environments of tox as well.
+          if ! grep -qiE '^cryptography([^A-Za-z0-9._-]|$)' "$REQUIREMENTS"; then
+            echo "cryptography<$CRYPTOGRAPHY_BELOW" > "$RUNNER_TEMP/constraints.txt"
+            export PIP_CONSTRAINT="$RUNNER_TEMP/constraints.txt"
+            echo "PIP_CONSTRAINT=$PIP_CONSTRAINT" >> "$GITHUB_ENV"
+          fi
+          if grep -qiE '^ansible-core *==' "$REQUIREMENTS"; then CORE=""; fi
+          python3 -m pip install -r "$REQUIREMENTS" ${CORE:+"ansible-core==$CORE"}
+      - name: Ask tox-ansible for the environments
+        if: matrix.technology == 'Ansible'
+        id: tox
+        working-directory: ${{ matrix.folder }}
+        run: tox --ansible --conf tox-ansible.ini --gh-matrix --matrix-scope unit
+      - name: Take their names, and the Pythons that they need
+        if: matrix.technology == 'Ansible'
+        id: environments
+        env:
+          LISTED: ${{ steps.tox.outputs.envlist }}
+        run: |
+          set -euo pipefail
+          if ! jq -e 'type == "array" and length > 0 and all(.[]; (.name | type) == "string" and (.python | type) == "string")' <<< "$LISTED" > /dev/null 2>&1; then
+            echo "::error::tox-ansible found no unit environment. tox-ansible.ini skips them all."
+            exit 1
+          fi
+          {
+            jq -r '"names=" + (map(.name) | unique | join(","))' <<< "$LISTED"
+            echo "pythons<<END"
+            jq -r 'map(.python) | unique | .[]' <<< "$LISTED"
+            echo END
+          } >> "$GITHUB_OUTPUT"
+      - name: Set up those Pythons
+        if: matrix.technology == 'Ansible'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          # The last one is the python3 of the toolchain.
+          python-version: |
+            ${{ steps.environments.outputs.pythons }}
+            ${{ inputs.ansible-python }}
+      - name: Install the pinned collections
+        if: matrix.technology == 'Ansible'
+        env:
+          # Only what is there counts as installed, and not a collection beside this one in the repository.
+          ANSIBLE_COLLECTIONS_PATH: ${{ runner.temp }}/collections
+          FOLDER: ${{ matrix.folder }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/collections/ansible_collections"
+          for attempt in 1 2 3; do
+            if ansible-galaxy collection install --offline -r "$FOLDER/requirements.yml" -p "$RUNNER_TEMP/collections"; then exit 0; fi
+            echo "Attempt $attempt failed."
+            if ((attempt < 3)); then sleep $((attempt * 15)); fi
+          done
+          echo "::error::The collections could not be installed in three attempts."
+          exit 1
+      - name: Give them to each environment
+        if: matrix.technology == 'Ansible'
+        # tox-ansible installs what galaxy.yml names, and asks Galaxy for what is not there yet.
+        env:
+          NAMES: ${{ steps.environments.outputs.names }}
+        working-directory: ${{ matrix.folder }}
+        run: |
+          tox --ansible -e "$NAMES" --conf tox-ansible.ini --notest
+          for site in .tox/*/lib/python3*/site-packages; do
+            rm -rf "$site/ansible_collections"
+            cp -R "$RUNNER_TEMP/collections/ansible_collections" "$site/"
+          done
+      - name: Run the unit tests in each environment
+        if: matrix.technology == 'Ansible'
+        env:
+          NAMES: ${{ steps.environments.outputs.names }}
+        working-directory: ${{ matrix.folder }}
+        run: tox --ansible -e "$NAMES" --conf tox-ansible.ini
+      # ---- shell
+      - name: Install bats and its libraries (checksums pinned)
+        if: matrix.technology == 'Shell'
+        working-directory: ${{ runner.temp }}
+        run: |
+          bats="bats-core-$BATS_VERSION.tar.gz"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$bats" "https://github.com/bats-core/bats-core/archive/refs/tags/v$BATS_VERSION.tar.gz"
+          echo "$BATS_SHA256  $bats" | sha256sum -c -
+          tar xzf "$bats"
+          sudo "bats-core-$BATS_VERSION/install.sh" /usr/local
+
+          # test/test_helper.bash loads these from BATS_LIB_PATH (/usr/lib/bats).
+          for lib in "support $BATS_SUPPORT_VERSION $BATS_SUPPORT_SHA256" "assert $BATS_ASSERT_VERSION $BATS_ASSERT_SHA256"; do
+            read -r name version sha <<< "$lib"
+            archive="bats-$name-$version.tar.gz"
+            curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$archive" "https://github.com/bats-core/bats-$name/archive/refs/tags/v$version.tar.gz"
+            echo "$sha  $archive" | sha256sum -c -
+            sudo mkdir -p "/usr/lib/bats/bats-$name"
+            sudo tar xzf "$archive" --strip-components=1 -C "/usr/lib/bats/bats-$name"
+          done
+      - name: Run every bats file
+        if: matrix.technology == 'Shell'
+        run: |
+          mapfile -d '' -t files < <(git ls-files -z -- ':(glob)**/*.bats' | grep -zvE '(^|/)(testdata|vendor|third_party|node_modules)/')
+          bats "${files[@]}"

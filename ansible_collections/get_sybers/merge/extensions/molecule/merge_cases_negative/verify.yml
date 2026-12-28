@@ -9,7 +9,7 @@
         fail_msg: "The role does not name this: {{ item }}"
         quiet: true
       loop:
-        - "it has no mistake in it and ended as failure: go / test"
+        - "it has no mistake in it and ended as failure: Unit / Go / fixture on ubuntu-24.04"
         - the gate lint has let it through; all_green did not fail
-        - "the gate go has let it through; this failed as well: lint / Lint"
-        - "this started behind the gate screen: lint / Lint; the log of the gate does not say: leaks found"
+        - "the gate unit has let it through; this failed as well: Lint / Repository / hooks and documents"
+        - "this started behind the gate screen: Lint / Repository / hooks and documents; the log of the gate does not say: leaks found"

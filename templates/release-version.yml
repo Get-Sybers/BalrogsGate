@@ -1,0 +1,50 @@
+---
+# Releases the version that CHANGELOG.md names, by hand. The stages of ci.yml run first, on the very commit that is released,
+# and the tag and the release are made once all of them have passed. Without `publish` it ends there. ci.yml needs the
+# trigger `workflow_call` for it. What only a release needs is a job between the two.
+# Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the newest version in CHANGELOG.md as a tag and a release (from main only)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: none
+
+# A name of its own: ci.yml, which this calls, takes the name of the workflow.
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Which version it is, and its notes.
+  version:
+    name: Version
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-release-version.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      contents: read
+    with:
+      publish: false
+
+  stages:
+    name: Stages
+    needs:
+      - version
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  publish:
+    name: Publish
+    needs:
+      - stages
+    if: ${{ inputs.publish }}
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-release-version.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      contents: write

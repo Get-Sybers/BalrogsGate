@@ -1,0 +1,509 @@
+---
+# The gate Build: can it be made? What it makes, no later stage makes again.
+#
+# It finds by itself what there is to make, and makes each on its own:
+#
+#   Go         every module, on every platform, and once more as somebody else would get it from Go's proxy
+#   Ansible    every collection, as the archive that a release would hold
+#   Container  every image of a Bake file, for linux/amd64. It is kept for a day, and Vuln and Integration take it up
+#
+# Nothing is linted, tested or published here. Every image is built without a cache, so that the stages behind this one
+# judge the base image and the packages of the day. The runner's own Docker builds: an action that sets up a builder would
+# come from outside, and fetch that builder by a tag that moves.
+name: Reusable | Gate | Build
+
+on:
+  workflow_call:
+    inputs:
+      technology:
+        description: One technology alone, by its name in the checks, such as Go; empty, every one that is here
+        type: string
+        default: ""
+      go-platforms:
+        description: JSON list of runners every module is built on
+        type: string
+        default: '["ubuntu-24.04", "ubuntu-24.04-arm"]'
+      go-tags:
+        description: Build-tag sets, separated by spaces; every module is also built with each. A comma joins the tags of one set.
+        type: string
+        default: ""
+      go-cross:
+        description: GOOS/GOARCH pairs, separated by spaces, that every module also has to build for with cgo off
+        type: string
+        default: ""
+      ansible-core:
+        description: ansible-core version for a collection whose requirements file pins none
+        type: string
+        default: "2.21.5"
+      ansible-python:
+        description: Python version for a collection's toolchain
+        type: string
+        default: "3.13"
+      ansible-collection:
+        description: Folder of the one collection to take; empty, every collection that is here
+        type: string
+        default: ""
+      ansible-requirements:
+        description: pip requirements file of the toolchain; empty, the nearest test-requirements.txt or requirements.txt
+        type: string
+        default: ""
+      bake-file:
+        description: Docker Bake definition; empty, every docker-bake.hcl that is here
+        type: string
+        default: ""
+      bake-target:
+        description: Target of the Bake definition, or a group whose every target is an image of the repository
+        type: string
+        default: default
+      version-arg:
+        description: >-
+          Build argument that holds an image's version in its Dockerfile, as in
+          `ARG NAME=v1.2.3`. Set, every image has to carry a version that way,
+          and every Dockerfile that does has to be an image of the group.
+        type: string
+        default: ""
+
+permissions:
+  contents: none
+
+env:
+  # ansible-core imports DSA, which cryptography deprecates from this version on. No ansible-core leaves it out yet:
+  # ansible/ansible issue 88014. tests/unit/deprecations.rb says when this can go.
+  CRYPTOGRAPHY_BELOW: "51"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  find:
+    name: Repository / what is here
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      jobs: ${{ steps.jobs.outputs.jobs }}
+    steps:
+      - name: The inputs are well-formed
+        env:
+          TAGS: ${{ inputs.go-tags }}
+          CROSS: ${{ inputs.go-cross }}
+        run: |
+          set -euo pipefail
+          status=0
+          check() {
+            local input=$1 pattern=$2 want=$3 value
+            shift 3
+            for value in "$@"; do
+              if [[ ! "$value" =~ $pattern ]]; then
+                echo "::error::$input: every entry has to be $want"
+                status=1
+              fi
+            done
+          }
+          read -r -a sets <<< "$TAGS"
+          read -r -a pairs <<< "$CROSS"
+          check go-tags '^[A-Za-z0-9_.]+(,[A-Za-z0-9_.]+)*$' "a tag, or tags joined by commas" "${sets[@]}"
+          check go-cross '^[a-z0-9]+/[a-z0-9]+$' "a GOOS/GOARCH pair such as windows/amd64" "${pairs[@]}"
+          exit "$status"
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The images of each Bake file
+        id: images
+        env:
+          TECHNOLOGY: ${{ inputs.technology }}
+          BAKE_FILE: ${{ inputs.bake-file }}
+          BAKE_TARGET: ${{ inputs.bake-target }}
+          VERSION_ARG: ${{ inputs.version-arg }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$VERSION_ARG" && ! "$VERSION_ARG" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+            echo "::error::version-arg has to be the name of a build argument"
+            exit 1
+          fi
+          files=()
+          if [[ -n "$TECHNOLOGY" && "$TECHNOLOGY" != Container ]]; then
+            echo "Images are not asked for."
+          elif [[ -n "$BAKE_FILE" ]]; then
+            files=("$BAKE_FILE")
+          else
+            mapfile -d '' -t files < <(git ls-files -z -- ':(glob)**/docker-bake.hcl' | { grep -zvE '(^|/)(testdata|vendor|third_party|node_modules)/' || true; })
+          fi
+          images='[]'
+          grouped=false
+          for file in "${files[@]}"; do
+            definition="$(docker buildx bake --file "$file" --print "$BAKE_TARGET")"
+            # A group holds targets and other groups. Bake also prints the targets
+            # that an image is only built from: they are no images of their own.
+            images="$(jq -ce --arg name "$BAKE_TARGET" --arg file "$file" --argjson others "$images" '
+              .group as $groups | .target as $targets
+              | def members: . as $one | ($groups[$one].targets // [$one])
+                  | if . == [$one] then $one else .[] | members end;
+              [$name | members] | unique
+              | if . == [] then error("the group holds no target") else . end
+              | $others + map(. as $image | $targets[$image]
+                  | {name: $image, file: $file,
+                     artifact: (["image", ($file | sub("(^|/)docker-bake\\.hcl\\z"; "") | gsub("[^A-Za-z0-9._-]"; "_")), $image]
+                       | map(select(. != "")) | join("-")),
+                     dockerfile: ((.dockerfile // "Dockerfile") as $dockerfile
+                       | if $dockerfile | startswith("/") then $dockerfile
+                         else ((.context // ".") | rtrimstr("/")) + "/" + $dockerfile | ltrimstr("./") end)})
+            ' <<< "$definition")"
+            if jq -e --arg name "$BAKE_TARGET" '(.group[$name].targets // [$name]) != [$name]' <<< "$definition" > /dev/null; then grouped=true; fi
+          done
+          status=0
+          while IFS=$'\t' read -r name dockerfile; do
+            if [[ ! -f "$dockerfile" ]]; then
+              echo "::error::The Dockerfile of the image $name is not in this repository."
+              status=1
+              continue
+            fi
+            version=""
+            if [[ -n "$VERSION_ARG" ]]; then
+              version="$(sed -nE "/^ARG $VERSION_ARG=/{s///p;q}" "$dockerfile")"
+              if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                echo "::error::The Dockerfile of the image $name has to hold its version as 'ARG $VERSION_ARG=vX.Y.Z'."
+                status=1
+              fi
+            fi
+            echo "$name: $dockerfile $version"
+          done < <(jq -r '.[] | [.name, .dockerfile] | @tsv' <<< "$images")
+          # A Dockerfile that holds a version is an image. One the group does not
+          # name would be built by no run, and nothing would say so. An empty
+          # default holds none: a test's stand-in is no image of the repository.
+          if [[ -n "$VERSION_ARG" && "$grouped" == true ]]; then
+            git grep -lzE "^ARG $VERSION_ARG=[\"']?[^\"'[:space:]]" -- '*Dockerfile*' '*Containerfile*' > "$RUNNER_TEMP/versioned" || (( $? == 1 ))
+            while IFS= read -r -d '' dockerfile; do
+              if ! jq -e --arg file "$dockerfile" 'any(.[]; .dockerfile == $file)' <<< "$images" > /dev/null; then
+                echo "::error::A Dockerfile holds $VERSION_ARG and is no image of the group $BAKE_TARGET. Add a target for it to the Bake definition."
+                printf 'It is this file: %q\n' "$dockerfile"
+                status=1
+              fi
+            done < "$RUNNER_TEMP/versioned"
+          fi
+          (( status == 0 )) || exit 1
+          # What its checks are called by: its name, and its Bake file where another one has an image of that name.
+          images="$(jq -c 'group_by(.name) | map(if length > 1 then map(.task = "\(.name) of \(.file)") else map(.task = .name) end) | add // []' <<< "$images")"
+          echo "$images" > "$RUNNER_TEMP/images.json"
+          echo "images=$images" >> "$GITHUB_OUTPUT"
+          # Its name says what was asked for, so that two calls in one run keep two lists.
+          list=images
+          [[ -z "$BAKE_FILE" ]] || list="images-$(tr -c 'A-Za-z0-9._\n-' _ <<< "$BAKE_FILE $BAKE_TARGET")"
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+      - name: Keep the list for the stages behind this one
+        if: steps.images.outputs.images != '[]'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.images.outputs.list }}
+          path: ${{ runner.temp }}/images.json
+          retention-days: 1
+          overwrite: true
+      - name: What there is to build
+        id: jobs
+        env:
+          TECHNOLOGY: ${{ inputs.technology }}
+          PLATFORMS: ${{ inputs.go-platforms }}
+          COLLECTION: ${{ inputs.ansible-collection }}
+          REQUIREMENTS: ${{ inputs.ansible-requirements }}
+          IMAGES: ${{ steps.images.outputs.images }}
+        run: |
+          set -euo pipefail
+          # Every folder with a file of this name, and the name that its job is shown by. Test data and other people's code are
+          # not the repository's own.
+          folders() {
+            git ls-files -z -- ":(glob)**/$1" | jq -Rsc --arg repository "${GITHUB_REPOSITORY#*/}" '
+              [split("\u0000")[] | select(length > 0) | select(test("(^|/)(testdata|vendor|third_party|node_modules)/") | not)
+                | if contains("/") then sub("/[^/]*\\z"; "") else "." end] | unique
+              | if all(.[]; test("\\A[A-Za-z0-9._/-]+\\z")) then . else error("a name that is none") end
+              | map({folder: ., name: (if . == "." then $repository else split("/")[-1] end)})
+              | group_by(.name) | map(if length > 1 then map(.name = .folder) else . end) | add // []' 2> /dev/null && return
+            echo "::error::A folder with a $1 may use letters, digits, '.', '_', '-' and '/' alone." >&2
+            return 1
+          }
+          # Every collection, with the file that pins its toolchain: its own, or the one at the root.
+          collections() {
+            local all folder name inside file toolchain rows='[]'
+            all="$(folders galaxy.yml)" || return
+            while IFS=$'\t' read -r folder name; do
+              [[ -z "$COLLECTION" || "$COLLECTION" == "$folder" ]] || continue
+              inside=""
+              [[ "$folder" == . ]] || inside="$folder/"
+              toolchain="$REQUIREMENTS"
+              for file in "${inside}test-requirements.txt" "${inside}requirements.txt" test-requirements.txt requirements.txt; do
+                [[ -n "$toolchain" || ! -f "$file" ]] || toolchain="$file"
+              done
+              if [[ -z "$toolchain" ]]; then
+                echo "::error::The collection $name has no test-requirements.txt or requirements.txt that pins its toolchain." >&2
+                return 1
+              fi
+              rows="$(jq -c --arg folder "$folder" --arg name "$name" --arg requirements "$toolchain" --arg inside "$inside" \
+                '. + [{folder: $folder, name: $name, requirements: $requirements, inside: $inside}]' <<< "$rows")"
+            done < <(jq -r '.[] | [.folder, .name] | @tsv' <<< "$all")
+            if [[ -n "$COLLECTION" && "$rows" == '[]' ]]; then
+              echo "::error::ansible-collection has to be the folder of a collection: it holds no galaxy.yml." >&2
+              return 1
+            fi
+            echo "$rows"
+          }
+          wanted() { [[ -z "$TECHNOLOGY" || "$TECHNOLOGY" == "$1" ]]; }
+          go='[]'
+          ansible='[]'
+          if wanted Go; then go="$(folders go.mod)"; fi
+          if wanted Ansible; then ansible="$(collections)"; fi
+          jobs="$(jq -nc --argjson go "$go" --argjson platforms "$PLATFORMS" --argjson ansible "$ansible" --argjson images "$IMAGES" '
+            [$go[] | . as $one | $platforms | to_entries[]
+              | {technology: "Go", task: "\($one.name) on \(.value)", folder: $one.folder, os: .value, how: "checkout", first: (.key == 0)}]
+            + [$go[] | {technology: "Go", task: "\(.name) as a release", folder, how: "release"}]
+            + [$ansible[] | {technology: "Ansible", task: .name, folder, requirements}]
+            + [$images[] | {technology: "Container", task, image: .name, file, artifact}]')"
+          # One technology that was asked for has to be here. Of all of them none may be, and then the stage says so by name.
+          if [[ -n "$TECHNOLOGY" && "$jobs" == '[]' ]]; then
+            echo "::error::technology is $TECHNOLOGY, and nothing of it is here to build."
+            exit 1
+          fi
+          jobs="$(jq -c 'if . == [] then [{technology: "Repository", task: "nothing here to build"}] else . end | map({os: "ubuntu-24.04"} + .)' <<< "$jobs")"
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
+          jq -r '.[] | "- \(.technology): \(.task)"' <<< "$jobs" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+
+  build:
+    name: ${{ matrix.technology }} / ${{ matrix.task }}
+    needs:
+      - find
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.find.outputs.jobs) }}
+    env:
+      GOTOOLCHAIN: local
+      GOWORK: "off"
+    steps:
+      - name: Nothing to do
+        if: matrix.technology == 'Repository'
+        env:
+          TASK: ${{ matrix.task }}
+        run: echo "$TASK"
+      - name: Checkout
+        if: matrix.technology != 'Repository'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # ---- Go
+      - name: Set up Go
+        if: matrix.technology == 'Go'
+        id: go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ matrix.folder }}/go.mod
+          cache: false
+      - name: Take up the modules and builds of an earlier run
+        if: matrix.how == 'checkout'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/Library/Caches/go-build
+            ~/AppData/Local/go-build
+          key: go-${{ matrix.os }}-${{ matrix.folder }}-${{ steps.go.outputs.go-version }}-${{ hashFiles(format('{0}/go.mod', matrix.folder), format('{0}/go.sum', matrix.folder)) }}
+          restore-keys: |
+            go-${{ matrix.os }}-${{ matrix.folder }}-${{ steps.go.outputs.go-version }}-
+      - name: Build the module
+        if: matrix.how == 'checkout'
+        working-directory: ${{ matrix.folder }}
+        run: go build ./...
+      - name: Build it with each build-tag set
+        if: matrix.how == 'checkout' && inputs.go-tags != ''
+        working-directory: ${{ matrix.folder }}
+        env:
+          TAGS: ${{ inputs.go-tags }}
+        run: |
+          read -r -a sets <<< "$TAGS"
+          for tags in "${sets[@]}"; do
+            echo "== tags: $tags"
+            CGO_ENABLED=0 go build -tags "$tags" ./...
+          done
+      - name: go generate changes nothing
+        if: matrix.first
+        # A generated file that differs from what its source now gives is stale.
+        working-directory: ${{ matrix.folder }}
+        run: |
+          directives="$(git ls-files -z -- '*.go' | xargs -0 -r grep -lE '^//go:generate' || true)"
+          if [[ -z "$directives" ]]; then
+            echo "This module has no go:generate directive."
+            exit 0
+          fi
+          # By content: git status calls a file changed when only its size differs,
+          # which the line endings of a checkout on Windows are enough for.
+          changed() { { git diff --name-only -- .; git ls-files --others --exclude-standard --full-name -- .; } | sort; }
+          before="$(changed)"
+          go generate ./...
+          drift="$(comm -13 <(printf '%s\n' "$before") <(changed))"
+          if [[ -n "$drift" ]]; then
+            echo "::error::go generate changed files: commit what it writes"
+            printf '%s\n' "$drift"
+            exit 1
+          fi
+      - name: Fetch the module and build it from outside
+        if: matrix.how == 'release'
+        # It starts from nothing, for it stands for somebody else. Nothing is published, and nobody is asked for this module:
+        # `go` takes it from a repository on the runner that holds this commit under a tag.
+        working-directory: ${{ matrix.folder }}
+        env:
+          # Without `direct`: Go's proxy keeps a version that its own host may lose.
+          GOPROXY: https://proxy.golang.org
+          TAGS: ${{ inputs.go-tags }}
+          CROSS: ${{ inputs.go-cross }}
+        run: |
+          set -euo pipefail
+          bad() {
+            echo "::error title=Go module::$1"
+            exit 1
+          }
+          checkout="$PWD"
+          work="$(mktemp -d)"
+          mkdir "$work/user"
+          # Empty, so that nothing an earlier job left there is taken for this commit or its requirements.
+          export GOMODCACHE="$work/modules"
+          echo "== every requirement of go.mod, from Go's proxy"
+          for attempt in 1 2 3; do
+            if go mod download; then break; fi
+            if ((attempt < 3)); then
+              sleep $((attempt * 15))
+            else
+              bad "Go's proxy does not serve a version that go.mod names. A release that is minutes old can take half an hour to appear: run the job again then."
+            fi
+          done
+
+          # github.com/<owner>/<repository>, the folder, and the major version from /v2 on.
+          path="$(go list -m)"
+          repository="$(cut -d/ -f1-3 <<< "$path")"
+          folder="${path#"$repository"}"
+          major=1
+          if [[ "$folder" =~ ^(.*)/v([2-9]|[1-9][0-9]+)$ ]]; then
+            folder="${BASH_REMATCH[1]}"
+            major="${BASH_REMATCH[2]}"
+          fi
+          folder="${folder#/}"
+          # No release will ever have this version, and no requirement asks for a higher one.
+          version="v$major.999999.0"
+
+          echo "== the module of this commit"
+          # What Go's proxy does with a release: `go` fetches the tag and makes the module.
+          git clone --quiet --bare --depth 1 "file://$(git rev-parse --show-toplevel)" "$work/repository.git"
+          git -C "$work/repository.git" tag "${folder:+$folder/}$version"
+          cd "$work/user"
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$work/repository.git.insteadOf" GIT_CONFIG_VALUE_0="https://$repository" \
+            GOPROXY=direct GONOSUMDB="$path" go mod download "$path@$version" \
+            || bad "Go cannot make a module of this commit, so nobody could fetch a release of it."
+
+          # What its user does. The module cache is laid out as a proxy and holds
+          # all there is to ask for, so no request for this module leaves the runner.
+          export GOPROXY="file://$GOMODCACHE/cache/download" GONOSUMDB="$path"
+          go mod init user.invalid/user
+          go mod edit -require="$path@$version"
+          # The files each package is made of, with the embedded ones and those for other platforms.
+          files() {
+            go -C "$1" list -json=ImportPath,GoFiles,CgoFiles,IgnoredGoFiles,IgnoredOtherFiles,CFiles,CXXFiles,MFiles,HFiles,FFiles,SFiles,SwigFiles,SwigCXXFiles,SysoFiles,EmbedFiles "${@:2}" \
+              | jq -r '.ImportPath as $package | .[] | arrays | "\($package)/\(.[])"' | LC_ALL=C sort
+          }
+          build() {
+            files "$checkout" "$@" ./... > "$work/checkout.txt" || bad "The checkout itself does not build."
+            files . -mod=mod "$@" "$path/..." > "$work/module.txt" || bad "Whoever requires this module gets the error above: the checkout has what the module lacks."
+            LC_ALL=C comm -23 "$work/checkout.txt" "$work/module.txt" > "$work/lost.txt"
+            if [[ -s "$work/lost.txt" ]]; then
+              cat "$work/lost.txt"
+              bad "The module lacks the files named above. Go takes no symbolic link into a module, and nothing below a folder called vendor."
+            fi
+            go build -mod=mod "$@" "$path/..." || bad "Whoever requires this module gets the error above, whether the checkout builds or not."
+          }
+          echo "== every package, from another module"
+          build
+          read -r -a sets <<< "$TAGS"
+          for tags in "${sets[@]}"; do
+            echo "== the same with the build tags $tags"
+            CGO_ENABLED=0 build -tags "$tags"
+          done
+          read -r -a pairs <<< "$CROSS"
+          for pair in "${pairs[@]}"; do
+            echo "== the same for $pair"
+            CGO_ENABLED=0 GOOS="${pair%/*}" GOARCH="${pair#*/}" build
+          done
+          commands="$(go list -mod=mod -f '{{if eq .Name "main"}}{{.ImportPath}}{{end}}' "$path/..." | xargs)"
+          if [[ -n "$commands" ]]; then
+            echo "== go install"
+            GOBIN="$work/bin" go install "$path/...@$version" || bad "go install refuses the commands of this module, and says why above."
+          fi
+          echo "$path: fetched as a release would be, and built from outside. Commands installed: ${commands:-none}" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+      # ---- Ansible
+      - name: Keep Ansible Galaxy out of reach
+        if: matrix.technology == 'Ansible'
+        # What a list forgets fails here by its name, instead of coming from Galaxy unseen.
+        run: echo '127.0.0.1 galaxy.ansible.com' | sudo tee -a /etc/hosts
+      - name: Set up Python
+        if: matrix.technology == 'Ansible'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.ansible-python }}
+          cache: pip
+          cache-dependency-path: ${{ matrix.requirements }}
+      - name: Install the toolchain of the collection
+        if: matrix.technology == 'Ansible'
+        env:
+          CORE: ${{ inputs.ansible-core }}
+          REQUIREMENTS: ${{ matrix.requirements }}
+        run: |
+          # What the repository pins itself stands. pip reads the variable in the environments of tox as well.
+          if ! grep -qiE '^cryptography([^A-Za-z0-9._-]|$)' "$REQUIREMENTS"; then
+            echo "cryptography<$CRYPTOGRAPHY_BELOW" > "$RUNNER_TEMP/constraints.txt"
+            export PIP_CONSTRAINT="$RUNNER_TEMP/constraints.txt"
+            echo "PIP_CONSTRAINT=$PIP_CONSTRAINT" >> "$GITHUB_ENV"
+          fi
+          if grep -qiE '^ansible-core *==' "$REQUIREMENTS"; then CORE=""; fi
+          python3 -m pip install -r "$REQUIREMENTS" ${CORE:+"ansible-core==$CORE"}
+      - name: Build the collection
+        if: matrix.technology == 'Ansible'
+        working-directory: ${{ matrix.folder }}
+        run: ansible-galaxy collection build --force --output-path "$RUNNER_TEMP/dist"
+      # ---- images
+      - name: Build the image and load it
+        if: matrix.technology == 'Container'
+        env:
+          BAKE_FILE: ${{ matrix.file }}
+          IMAGE: ${{ matrix.image }}
+        run: |
+          build() {
+            docker buildx bake \
+              --file "$BAKE_FILE" \
+              --set "$IMAGE.platform=linux/amd64" \
+              --set "$IMAGE.tags=ci-scan:$GITHUB_SHA" \
+              --set "$IMAGE.output=type=docker" \
+              --load \
+              "$IMAGE"
+          }
+          # A build fetches from many places, and each drops a connection now and
+          # then. It is tried once more, and starts at the step that failed.
+          if ! build; then
+            echo "::warning::The build failed and is tried once more."
+            sleep 30
+            build
+          fi
+      - name: Write the image to a file
+        if: matrix.technology == 'Container'
+        run: docker save --output "$RUNNER_TEMP/image.tar" "ci-scan:$GITHUB_SHA"
+      - name: Keep it for the stages behind this one
+        if: matrix.technology == 'Container'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ runner.temp }}/image.tar
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 1
+          overwrite: true

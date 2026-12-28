@@ -12,23 +12,28 @@ reviewed release tag through a [pinned thin caller](secure-release.md#how-caller
 Every reusable workflow is named `reusable-<purpose>.yml`; every caller
 template is named after the workflow file it becomes.
 
+The first six are [the stages](#the-seven-stages) of a change, and new repositories call these. The tiers below them are for
+the callers that have not moved yet.
+
 | Tier | Reusable workflow | Jobs, in order | Caller template |
 | --- | --- | --- | --- |
+| Screen | `reusable-gate-screen.yml` | Secrets in the whole history, mandatory files, pins, the title of the pull request, the policy of the repository | `ci.yml` |
+| Lint | `reusable-gate-lint.yml` | Find the languages -> lint each folder of one in a job of its own, driven by Ansible | `ci.yml` |
+| Build | `reusable-gate-build.yml` | Find what there is to make -> every Go module on every platform and as a release, every collection, every image | `ci.yml`, `vuln.yml` |
+| Unit | `reusable-gate-unit.yml` | Find what has unit tests -> Go on every platform, collections in every environment of tox-ansible, bats | `ci.yml` |
+| Vuln | `reusable-gate-vuln.yml` | Take the images from Build -> govulncheck over every module, Trivy over every image | `ci.yml`, `vuln.yml` |
+| Integration | `reusable-gate-integration.yml` | Take the images from Build -> Molecule, the integration environments of tox-ansible, the own test of every image | `ci.yml` |
+| Beside | `reusable-fuzz.yml` | Every fuzz test of every Go module, for a while -> an issue for each that breaks. It blocks nothing | A job in `ci.yml`: [fuzz tests](caller-implementation.md#fuzz-tests) |
 | Plan | `reusable-changes.yml` | Plan whether the technology gate is needed | All `ci-*.yml` |
-| Gate 1 | `reusable-gate-screen.yml` | What refuses a change by itself: the policy of the repository, secrets, workflows. [One gate opens the next](#one-gate-opens-the-next) | `ci.yml` |
-| Gate 2 | `reusable-gate-lint.yml` | All linting, in one job that Ansible drives: find the languages -> install what lints them -> lint everything side by side | `ci.yml` |
-| Gate 3 Go | `reusable-gate-test-go.yml` | per module: build and test on each platform -> fetch it as Go's proxy would serve it; govulncheck; fuzz tests where the caller asks for them. It lints nothing | A job in `ci.yml`: [the tests behind the linting](#the-tests-behind-the-linting) |
-| Gate 3 Ansible | `reusable-gate-test-ansible.yml` | tox-ansible unit matrix -> Molecule, integration matrix. It lints nothing | The same |
-| Gate 3 Container | `reusable-gate-test-container.yml` | build each image of the caller's Bake target or group, test it and scan it (Trivy). It lints nothing and publishes nothing | The same |
 | 1 Lint | `reusable-lint.yml` | Structure, hooks (prek) and that [the common ones](#the-hooks-that-every-repository-runs) are there, [Ansible from GitHub alone](#ansible-comes-from-github), secrets (gitleaks over the history of the commit), comment budget (scc), PR title; run in parallel | All `ci-*.yml` |
 | 1 Lint | `reusable-latest-release.yml` | Every pin of BalrogsGate names its latest release, and Dependabot looks for the next one | The lint tier calls it. A job in the CI of a repository [without that tier](caller-implementation.md#a-repository-with-a-ci-of-its-own) |
 | 1 Lint | `reusable-openssf.yml` | A security policy by which a vulnerability can be reported, private reports switched on, the OpenSSF scan in place | The lint tier calls it. A job in the CI of a repository [without that tier](caller-implementation.md#a-repository-with-a-ci-of-its-own) |
 | 1 Lint and docs | `reusable-checks.yml` | Every check of the two tiers in one job, for a [private repository](caller-implementation.md#a-private-repository) | `private-ci.yml` |
 | 1 Docs | `reusable-docs.yml` | Markdown (markdownlint-cli2 at the caller's pin), offline links and anchors (lychee), spelling (typos), [documents that keep up](#documents-that-keep-up) with the files; run in parallel | All `ci-*.yml` |
-| 2 Go | `reusable-go.yml` | per module, natively: structure, gofmt, `go vet`, `go mod tidy -diff`, golangci-lint at the caller's pin -> the test gate of Go | `ci-go.yml` |
+| 2 Go | `reusable-go.yml` | per module, natively: structure, gofmt, `go vet`, `go mod tidy -diff`, golangci-lint at the caller's pin -> Build, Unit and Vuln for Go alone | `ci-go.yml` |
 | 2 Shell | `reusable-shell.yml` | `make conform` (shfmt, shellcheck, bats) | `ci-shell.yml` |
-| 2 Ansible | `reusable-ansible.yml` | caller-pinned ansible-lint over the repository, then in the collection's directory: pins, changelog, build -> tox-ansible sanity matrix from `tox-ansible.ini` -> the test gate of Ansible | `ci-ansible.yml` |
-| 2 Container | `reusable-container.yml` | find the images of the caller's Bake target or group -> hadolint -> the test gate of images | `ci-container.yml` |
+| 2 Ansible | `reusable-ansible.yml` | caller-pinned ansible-lint over the repository, then in the collection's directory: pins, changelog -> tox-ansible sanity matrix from `tox-ansible.ini` -> Build, Unit and Integration for this collection alone | `ci-ansible.yml` |
+| 2 Container | `reusable-container.yml` | find the images of the caller's Bake target or group -> hadolint -> Build, Vuln and Integration for these images alone | `ci-container.yml` |
 | 2 Container | `reusable-image-version.yml` | On a pull request, a changed Dockerfile that holds its image's version has to raise it | A job in `ci.yml`: [images with a version of their own](caller-implementation.md#images-with-a-version-of-their-own) |
 | 2 Other | `reusable-conform.yml` | install the Python and the collections the caller names -> `make conform` on chosen runners: stacks without a gate of their own (Swift, PowerShell, Python...), and the rules that are one repository's alone | `ci-conform.yml` |
 | Verdict | `reusable-all-green.yml` | Hold every job to what the plan asked of it; the caller's `all_green` passes the result on | All `ci-*.yml` |
@@ -36,10 +41,10 @@ template is named after the workflow file it becomes.
 | Release | `reusable-release.yml` | lint -> test -> build once -> `staging` -> `production` | `release.yml` |
 | Release | `reusable-release-go.yml` | tag ancestry check -> goreleaser builds, without a token -> checksums verified -> build-provenance attestation -> upload of what was attested; with `publish` off, every archive built and checked and nothing published | `release-go.yml` |
 | Release | `reusable-release-image.yml` | a container image or an LXC template: refuse what may not be released -> ask the owner, whom nobody can stand in for -> build and push a candidate -> scan its digest -> give that digest its version, a signature, a provenance attestation and a Git tag | `release-image.yml`, `release-template.yml` |
-| Release | `reusable-release-version.yml` | Read the newest version section of the changelog -> hold the named files to it -> tag and release it on the default branch unless its tag is there | A [`release` job](caller-implementation.md#releasing-the-version-the-changelog-names) in `ci.yml` |
+| Release | `reusable-release-version.yml` | Read the newest version section of the changelog -> hold the named files to it -> tag and release it on the default branch unless its tag is there | `release-version.yml`, or a [`release` job](caller-implementation.md#releasing-the-version-the-changelog-names) in a `ci-*.yml` |
 | Schedule | `reusable-links.yml` | Nightly external links into one report issue | `links.yml` |
 | Schedule | `reusable-update.yml` | Weekly: find what can be raised (`prek update --cooldown-days 7`, an optional repository command) -> open or refresh one signed PR with the owner's token | `update.yml` |
-| Schedule | `reusable-rules.yml` | Nightly and when a rule file changes: the default branch requires `all_green`, and each rule file is the ruleset in force | `rules.yml` |
+| Schedule | `reusable-rules.yml` | Nightly: the default branch requires `all_green`, and each rule file is the ruleset in force | `rules.yml` |
 | Schedule | (inline) | OpenSSF Scorecard; must run in the repository's own workflow | `scorecard.yml` |
 
 The Ansible caller and staged release template opt into the versioned
@@ -47,86 +52,87 @@ The Ansible caller and staged release template opt into the versioned
 The controller runs with read-only permissions and does not change lint,
 `all_green`, artifact promotion, or deployment approvals.
 
-## Hierarchy
+## The seven stages
+
+Every check asks one question, and the question says in which stage it stands:
+
+| Stage | Its question | What belongs in it |
+| --- | --- | --- |
+| Screen | May this change come in at all? | Secrets, mandatory files, pins, the title |
+| Lint | Is it written correctly? | All linters, the documents, the changelog |
+| Build | Can it be made? | Go modules, Ansible collections, images |
+| Unit | Does each part work alone? | The unit tests of Go, Ansible and shell |
+| Vuln | Does it contain known vulnerabilities? | govulncheck, Trivy |
+| Integration | Do the parts work together? | Molecule, the integration tests of a collection, the own test of an image |
+| Release | Can others use this version? | The version and its notes, what only a release needs, publishing |
 
 ```text
-changes ─┐
-lint ────┼─> <technology gate> ─> verdict ─> all_green
-docs ────┘
+Screen ─> Lint ─> Build ─> Unit ─> Vuln ─> Integration ─> all_green
 ```
 
-- `lint` and `docs` run first and on every event; they are fast and cover
-  every file. `docs` is never planned away: a documentation-only change still
-  has its Markdown, links and spelling checked.
-- The technology gate needs `changes`, `lint` and `docs`. It starts only after
-  lint and docs pass, and it runs unless `changes` said in so many words that
-  it is not needed (`run` is `false`). A plan that gave no answer runs it.
-- Inside each gate, fast checks run before slow ones (see the catalogue).
-- `verdict` needs every job, runs `if: always()` and calls
-  `reusable-all-green.yml`, which holds each job to what the plan asked of it.
-  A job has to have succeeded. `skipped` is accepted only for a job the caller
-  lists in `not-needed`, and the templates list the gate there only when the
-  plan said `false`. A job that ran although the plan said it is not needed
-  fails too, and so does a result that cannot be read. Each job that is wrong
-  is named in an error.
-- `all_green` needs `verdict`, runs `if: always()` and passes only when the
-  verdict succeeded. It is the one status check the ruleset requires, so
-  adding a job never changes the ruleset: add it to `verdict`'s `needs`. A
-  job left out of that list is not judged at all.
-- `tested` stands beside the others. It needs `changes` alone and nothing
-  needs it. It fails when a pull request changes a file that no CI job runs,
-  and names each with the reason. It does not block: CI has no means to run
-  those files, so a required check could never be met by a change to one. It
-  keeps a pull request from looking tested where it is not. A red `tested` is
-  work to do: say on the pull request how those files were proven, or give
-  them a test CI can run. Do not require it in a ruleset.
-- Releases repeat the order: lint, test and build, then promotion through
-  `staging` and `production`.
+### The boundaries
 
-## One gate opens the next
+- **A check stands in one stage**, the one whose question it answers.
+- **A stage starts once the one in front of it has passed.** A stage is a workflow, and the order stands in the caller,
+  with `needs`, and nowhere else. A repository puts in a stage of its own by naming it under `needs` of what has to wait
+  for it.
+- **What one stage has made, no other makes again.** Build keeps each image for a day, and Vuln and Integration take it
+  up. So Build has to stand in front of them.
+- **Each stage finds what it has to do by itself**, by the files that are here. No caller names a language, and there is no
+  plan: `ci.yml` is the same in every repository, and every stage runs for every change. What lies below `testdata/`,
+  `vendor/`, `third_party/` or `node_modules/` is not the repository's own.
+- **A check is shown as stage / technology / task**, such as `Unit / Go / gomodule on macos-15`. A stage with nothing to do
+  says so in the same way: `Vuln / Repository / nothing here to search`.
 
-In the hierarchy above every technology gate starts at once, with its own linting
-and tests inside, so the tests of one language run on although the linting of
-another has failed. `templates/ci.yml` calls one workflow after the other, and each
-is the gate for the next:
+`tests/lint/stages.rb` holds BalrogsGate and its templates to all of this. What each stage does with what it finds:
 
-```text
-screen ─> lint ─> the tests ─> all_green
-```
+| Technology | Found by | Build | Unit | Vuln | Integration |
+| --- | --- | --- | --- | --- | --- |
+| Go | `go.mod` | On every platform; what `go generate` writes is current; once as Go's proxy would serve it, with every set of build tags and for every other platform | `go test` on every platform | govulncheck | |
+| Ansible | `galaxy.yml` | The archive of the collection | tox-ansible, where there is a `tests/unit` | | Molecule, where there are scenarios; tox-ansible, where there is a `tests/integration` |
+| Container | `docker-bake.hcl` | Every image of the group `default`, for `linux/amd64` | | Trivy: critical and high, where a fix is out | The script that `test-script` names |
+| Shell | `*.bats` | | bats | | |
 
-- **A gate is a workflow.** The next job starts only when the gate that it `needs`
-  has passed. The order stands in the caller and nowhere else, and a repository puts
-  in a gate of its own by naming it under `needs` of what has to wait for it.
-- **A check stands in one gate.** The linting lints and the tests test, so nothing runs twice.
-  What only a release needs runs at the release, which calls the gates below it first.
-- **All linting is one gate and one job.** What differs between languages is no
-  workflow but a role, and Ansible decides which of them run.
-- **No caller names a language.** The files that a language is managed with say that
-  it is here, so `ci.yml` is the same in every repository. There is no plan: what is
-  here is linted on every run, whatever changed.
+### When they run
+
+| When | What |
+| --- | --- |
+| A pull request | Screen to Integration. The last one is the last thing before a merge |
+| A merge | Nothing. The ruleset of the default branch takes only a branch that is up to date with it, so what is on it has passed as it is |
+| A release, by hand | Screen to Integration on what is released, and then Release |
+| A schedule | Build and Vuln, because new vulnerabilities become known while the code stands still. What looks at the world and not at a change: external links, pins, rules, the OpenSSF scan |
+
+An edit of a title or a text starts nothing. The check of the title reads the title as it is now, so whoever has put it right
+starts that check again.
+
+### The collections and the stages
+
+What drives a stage with Ansible stands in the collection of its moment: `get_sybers.pre_commit` for Screen and Lint,
+`get_sybers.pull_request` for Build, Unit and Vuln, `get_sybers.merge` for Integration and `get_sybers.release` for Release.
+So far that is Lint. The steps of the other stages stand in their workflows, and
+[roles are to take their place](https://github.com/Get-Sybers/BalrogsGate/issues/68) without a change of the boundaries.
 
 ### How Ansible drives the linting
 
-`reusable-gate-lint.yml` checks out the play `get_sybers.pre_commit.lint_repository`
-from the very commit of BalrogsGate that the workflow is of. A caller installs nothing
-and has no second pin to raise. The collection holds what lints and nothing else: each
-stage has one of its own. The play has two steps:
+`reusable-gate-lint.yml` checks out two plays of `get_sybers.pre_commit` from the very
+commit of BalrogsGate that the workflow is of. A caller installs nothing and has no
+second pin to raise.
 
-1. **Find.** `pre_commit_find` reads the tracked files and adds every language, and every
-   folder of it, to the inventory.
-2. **Lint.** Each folder is a host of its own. The role of its language installs what
-   lints it, at the version that the repository or BalrogsGate pins, and runs every
-   check. All folders are linted side by side, each in a clone of the checkout, so that
-   a hook which repairs a file is no change under the feet of another linter.
+1. **`find_languages`** reads the tracked files with the role `pre_commit_find`, and names
+   every folder of every language. Each gets a job of its own.
+2. **`lint_repository`** lints in each of these jobs the one folder that it is for. The role
+   of its language installs what lints it, at the version that the repository or
+   BalrogsGate pins, and runs every check, in a clone of the checkout. Without
+   `LINT_ONLY` the play lints all of them side by side, for a run on your own machine.
 
 | Role | Finds | Has to be there as well | Lints |
 | --- | --- | --- | --- |
-| `pre_commit_common` | Every repository | Nothing | The hooks that the screen has not run, Markdown among them, links, spelling, [documents that keep up](#documents-that-keep-up), [the changelog](#the-changelog), the comment budget |
+| `pre_commit_common` | Every repository | Nothing | The hooks that Screen has not run, those for workflows and Markdown among them, links, spelling, [documents that keep up](#documents-that-keep-up), [the changelog](#the-changelog), the comment budget |
 | `pre_commit_go` | `go.mod` | `go.sum`, unless the module requires nothing; `.golangci.yml` in the module's folder, in one above it or under `.github/`; golangci-lint's version among the hooks | Structure, gofmt, `go vet`, `go mod tidy`, golangci-lint |
-| `pre_commit_ansible` | `galaxy.yml` | `ansible.cfg` and a `test-requirements.txt` or `requirements.txt`, beside it or at the root; `requirements.yml` beside it; ansible-lint's version among the hooks | ansible-lint, build, and where their files are there the pins, the changelog and sanity |
+| `pre_commit_ansible` | `galaxy.yml` | `ansible.cfg` and a `test-requirements.txt` or `requirements.txt`, beside it or at the root; `requirements.yml` beside it; ansible-lint's version among the hooks | ansible-lint, and where their files are there the pins, the changelog and sanity. Every file of the repository is linted once, however many collections are in it |
 | `pre_commit_container` | `Dockerfile` and `Containerfile`, also with a name before or behind | Nothing | hadolint, the version of a changed image |
 
-- **The roles follow the Ansible standards**, in every collection. `tests/ansible-standards.rb`
+- **The roles follow the Ansible standards**, in every collection. `tests/lint/ansible-standards.rb`
   holds each role, play and scenario to them where ansible-lint cannot. What differs here:
 
   | The standards | BalrogsGate | Why |
@@ -162,23 +168,54 @@ stage has one of its own. The play has two steps:
   linter: the comment budget, the documents, the changelog, the version of an image and the structure of a
   Go module. Their roles work them out with tasks and templates. The older workflows make the
   same four in Bash, and both are held to the same faults.
-- **What lies below** `testdata/`, `vendor/`, `third_party/` or `node_modules/` is not
-  the repository's own and is not looked at.
 
-### The tests behind the linting
+### The older workflows
 
-Go, Ansible and images have a test gate each. It lints nothing, for `lint` has done that before it
-starts. `ci.yml` [calls the ones that a repository needs](caller-implementation.md#test-gates-behind-the-lint-gate).
-One job that finds the languages by itself, as the linting does, is
-[still to come](https://github.com/Get-Sybers/BalrogsGate/issues/68).
+`reusable-go.yml`, `reusable-ansible.yml` and `reusable-container.yml` are for a repository that has not moved to
+`templates/ci.yml`. Each lints one technology, and then calls the stages behind Lint for it alone. They stay until the last
+caller has moved.
 
-`reusable-go.yml`, `reusable-ansible.yml` and `reusable-container.yml` are for a repository that has not
-moved to these gates. Each lints its own language and then calls the same test gate.
+## The order of the callers that have not moved
 
-[BalrogsFurnace](testing.md#in-balrogsfurnace) calls the gates for Go, Ansible, shell and an image, and
-shows for each what it refuses.
+The templates `ci-<stack>.yml` have two tiers and one gate for their technology, and a plan that can leave the gate out.
+
+```text
+changes ─┐
+lint ────┼─> <technology gate> ─> verdict ─> all_green
+docs ────┘
+```
+
+- `lint` and `docs` run first and on every event; they are fast and cover
+  every file. `docs` is never planned away: a documentation-only change still
+  has its Markdown, links and spelling checked.
+- The technology gate needs `changes`, `lint` and `docs`. It starts only after
+  lint and docs pass, and it runs unless `changes` said in so many words that
+  it is not needed (`run` is `false`). A plan that gave no answer runs it.
+- Inside each gate, fast checks run before slow ones (see the catalogue).
+- `verdict` needs every job, runs `if: always()` and calls
+  `reusable-all-green.yml`, which holds each job to what the plan asked of it.
+  A job has to have succeeded. `skipped` is accepted only for a job the caller
+  lists in `not-needed`, and the templates list the gate there only when the
+  plan said `false`. A job that ran although the plan said it is not needed
+  fails too, and so does a result that cannot be read. Each job that is wrong
+  is named in an error.
+- `all_green` needs `verdict`, runs `if: always()` and passes only when the
+  verdict succeeded. It is the one status check the ruleset requires, so
+  adding a job never changes the ruleset: add it to `verdict`'s `needs`. A
+  job left out of that list is not judged at all.
+- `tested` stands beside the others. It needs `changes` alone and nothing
+  needs it. It fails when a pull request changes a file that no CI job runs,
+  and names each with the reason. It does not block: CI has no means to run
+  those files, so a required check could never be met by a change to one. It
+  keeps a pull request from looking tested where it is not. A red `tested` is
+  work to do: say on the pull request how those files were proven, or give
+  them a test CI can run. Do not require it in a ruleset.
+- Releases repeat the order: lint, test and build, then promotion through
+  `staging` and `production`.
 
 ## Running only when needed
+
+This is for the callers with a plan. The stages have none.
 
 Required workflows have no `paths` filters on their triggers, because GitHub
 leaves a required check pending when a filtered workflow does not start.
@@ -323,7 +360,7 @@ check may turn red for that. Whatever a workflow fetches is
 tried again: a download five times, an installation three times, the build of an
 image once more. The second build starts at the step that failed. A job that
 checks a repository out has at least ten minutes, because a checkout tries three
-times and waits up to 135 seconds for each connection. `tests/retries.rb` holds
+times and waits up to 135 seconds for each connection. `tests/unit/retries.rb` holds
 every workflow to this.
 
 A runner that cannot reach GitHub at all fails its job all the same. **Re-run
@@ -413,10 +450,11 @@ code, moving design notes into `docs/`, or splitting the file.
   new one. GitHub gives a cache to the later runs of the pull request that
   saved it, and to every pull request where the pipeline saved it on the
   default branch: a caller that never runs there begins each pull request with
-  nothing. Whoever can open a pull request can read a cache, so no secret goes
-  into one. Three things start from nothing: the `fetch` job of the Go
-  gate, which stands for somebody else, the builds of the container gate, and
-  whatever is released.
+  nothing. With the stages nothing runs there but `vuln.yml` on its schedule, so
+  the first run of a pull request takes longer than the ones behind it. Whoever
+  can open a pull request can read a cache, so no secret goes
+  into one. Three things start from nothing: a Go module as a release, which
+  stands for somebody else, the build of every image, and whatever is released.
 - The Go gate holds each module to the Go standard's structure: the module
   path is `github.com/<owner>/<repository>`, as GitHub has it or all in lower
   case, then the module's directory, and the major version from `/v2` on, as Go
@@ -432,8 +470,8 @@ code, moving design notes into `docs/`, or splitting the file.
   [asks for more](caller-implementation.md#what-the-go-gate-can-be-asked-for)
   through inputs, which reach the steps as data and are checked for their
   shape in the gate's first job.
-- The Go gate also proves that a release could be fetched, before there is one.
-  The job `fetch` lets `go` make the module from the commit under test, as
+- Build also proves that a release of a Go module could be fetched, before there is one.
+  Its check `<module> as a release` lets `go` make the module from the commit under test, as
   Go's proxy does once a tag is there, and builds every package and command of
   it from an empty folder outside the checkout. That finds what the checkout
   hides: a symbolic link, a file below a folder called `vendor`, a file name Go
@@ -456,10 +494,12 @@ code, moving design notes into `docs/`, or splitting the file.
   matrix job under its name as written, so `Sanity (${{ matrix.env.name }})`
   would be how a job that did not run is shown. Such a job has no name of its
   own: one that runs is listed after its matrix values, as in
-  `sanity (sanity-py3.13-2.21, 3.13)`, and a skipped one as `sanity`.
-- A job the caller asked for is never skipped for want of work. The Ansible
-  gate fails in its first job when `integration` is on and tox-ansible finds no
-  integration environment.
+  `sanity (sanity-py3.13-2.21, 3.13)`, and a skipped one as `sanity`. In the stages a
+  job waits for `find` alone, and `find` always gives it something to do. So it is
+  skipped only when `find` has failed, and may be named after its technology and task.
+- A job the caller asked for is never skipped for want of work. `reusable-ansible.yml`
+  fails in its first job when `integration` or `molecule` is on and there is none, and a
+  stage that is told a `technology` fails when nothing of it is here.
 - What is not checked is written in the caller. The Ansible gate runs every
   part of the standard layout unless the caller switches one off by name, and
   it refuses to leave out a part that the collection has.
@@ -472,7 +512,7 @@ code, moving design notes into `docs/`, or splitting the file.
   `get_sybers.pull_request.compare_pins` does both the comparison and, in a clone,
   the raise. Dependabot raises the actions.
 - A deprecation warning is not hidden: it says what will stop working. What BalrogsGate
-  installs warns of none, and `tests/deprecations.rb` holds it to that. Where no release
+  installs warns of none, and `tests/unit/deprecations.rb` holds it to that. Where no release
   leaves the old way out yet, the package that warns is held below the version that does,
   with its reason, and the test fails once the reason is gone. One hold is in force:
   `cryptography` below 51, because `ansible-core` still imports DSA keys. When DSA is removed,
@@ -546,15 +586,13 @@ code, moving design notes into `docs/`, or splitting the file.
    Add the handbook's mandatory files (`repository/template/000-git` plus the
    stack template). Shell and other stacks also need a `Makefile` with
    `conform`; Go needs only its `go.mod` files and `.golangci.yml`.
-2. Copy the matching `ci-*.yml`, or `ci.yml` for [the gates that open one another](#one-gate-opens-the-next),
-   and pin an exact release tag.
-3. Pilot a documentation-only PR (docs runs, gate skipped, `all_green` green),
-   a code PR (gate runs after lint and docs), a failing lint PR (gate never
-   starts, `all_green` red), and a PR whose gate is switched off by hand
-   (`verdict` names it as skipped, `all_green` red). Then require `all_green`
-   in the branch ruleset.
-4. Add `links.yml`, `update.yml`, `rules.yml` and `scorecard.yml`; add a release
-   template if the repository ships artifacts.
+2. Copy `templates/ci.yml` with [the stages](caller-implementation.md#the-stages), and pin an exact
+   release tag.
+3. Pilot it with [the checklist](caller-implementation.md#verification-checklist): a pull request that
+   passes, and one that fails lint, behind which nothing may start. Then require `all_green` and an
+   up-to-date branch in the ruleset.
+4. Add `vuln.yml`, `links.yml`, `update.yml`, `rules.yml` and `scorecard.yml`; add a release
+   template if the repository ships something.
 
 BalrogsGate tests itself with the same shape, and
 [BalrogsFurnace](https://github.com/Get-Sybers/BalrogsFurnace) shows it from the side of a

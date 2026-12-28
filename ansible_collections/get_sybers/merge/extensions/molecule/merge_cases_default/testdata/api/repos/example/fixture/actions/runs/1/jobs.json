@@ -4,25 +4,25 @@
     {
       "id": 11,
       "run_id": 1,
-      "name": "screen / Screen",
+      "name": "Screen / Repository / secrets and policy",
       "conclusion": "success"
     },
     {
       "id": 12,
       "run_id": 1,
-      "name": "lint / Lint",
+      "name": "Lint / Repository / hooks and documents",
       "conclusion": "success"
     },
     {
       "id": 13,
       "run_id": 1,
-      "name": "go / test",
+      "name": "Unit / Go / fixture on ubuntu-24.04",
       "conclusion": "success"
     },
     {
       "id": 14,
       "run_id": 1,
-      "name": "go / fuzz",
+      "name": "Vuln",
       "conclusion": "skipped"
     },
     {

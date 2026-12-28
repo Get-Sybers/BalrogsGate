@@ -2,9 +2,12 @@
 
 Lint one Ansible collection.
 
-Runs ansible-lint over the repository and builds the collection, with the collection's own toolchain in a virtual
-environment and a home of its own. A part of the standard layout is linted where its file is: the pins with
-`scripts/check_pins.py`, the changelog with `changelogs/config.yaml`, and the sanity tests with `tox-ansible.ini`.
+Runs ansible-lint with the collection's own toolchain, in a virtual environment and a home of its own. A part of the
+standard layout is linted where its file is: the pins with `scripts/check_pins.py`, the changelog with
+`changelogs/config.yaml`, and the sanity tests with `tox-ansible.ini`. Nothing is built: that is for the gate Build.
+
+ansible-lint reads every file of the repository once, however many collections are in it. The first collection is linted
+together with all that is in none, and each other one by its folder.
 
 The collection needs an `ansible.cfg`, beside it or at the root, a `requirements.yml`, and a `test-requirements.txt`
 or `requirements.txt`, beside it or at the root. Where that file pins ansible-core, its version counts.

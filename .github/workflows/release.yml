@@ -1,7 +1,7 @@
 ---
-# Releases the version that CHANGELOG.md names, by hand and as in the other repositories. Without `publish` the run shows which
-# version that is and its notes. With it, on main, it calls every stage of ci.yml and what only a release needs, and once all
-# of it has passed it makes the tag and the release, and starts the test cases.
+# Releases the version that CHANGELOG.md names, by hand and as in the other repositories. It reads that version, runs every
+# stage of ci.yml, and then what only a release needs. Without `publish` it ends there, and nothing is published. With it, on
+# main, it makes the tag and the release once all of that has passed, and starts the test cases.
 name: Release
 
 on:
@@ -12,12 +12,6 @@ on:
         required: false
         type: boolean
         default: false
-  # A pull request that changes this file reads the changelog and publishes nothing.
-  pull_request:
-    branches:
-      - main
-    paths:
-      - .github/workflows/release.yml
 
 permissions:
   contents: none
@@ -28,34 +22,43 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  read:
+  version:
+    name: Version
     uses: ./.github/workflows/reusable-release-version.yml
     permissions:
       contents: read
     with:
       publish: false
 
-  # Every stage below this one, and what only a release needs. Nothing is published before all of it has passed.
-  gates:
+  # Every stage below this one.
+  stages:
+    name: Stages
     needs:
-      - read
-    if: ${{ inputs.publish }}
+      - version
     uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
-    with:
-      release-checks: true
+
+  release:
+    name: Release
+    needs:
+      - stages
+    uses: ./.github/workflows/release-checks.yml
+    permissions:
+      contents: read
 
   publish:
+    name: Publish
     needs:
-      - gates
+      - release
+    if: ${{ inputs.publish }}
     uses: ./.github/workflows/reusable-release-version.yml
     permissions:
       contents: write
 
   # A release that a workflow makes starts no other, so this starts the one of the test cases, from the new tag.
   cases:
-    name: Start the test cases
+    name: Cases / Repository / start them
     needs:
       - publish
     if: ${{ needs.publish.outputs.made == 'true' }}

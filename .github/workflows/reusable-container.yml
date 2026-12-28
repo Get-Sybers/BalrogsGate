@@ -1,7 +1,6 @@
 ---
 # Images in one call, for a repository that has not moved to the gates of templates/ci.yml: hadolint over the Dockerfile
-# of each image of the caller's Bake file, and then reusable-gate-test-container.yml builds, tests and scans it. Behind
-# reusable-gate-lint.yml that gate is called by itself.
+# of each image of the caller's Bake file, and then the gates Build, Vuln and Integration take the images alone.
 # Nothing is published from here, and no job holds more than `contents: read`.
 name: Reusable | Container
 
@@ -155,14 +154,40 @@ jobs:
           done < <(jq -r '.[]' <<< "$DOCKERFILES")
           exit "$status"
 
-  scan:
+  build:
+    name: Build
     needs:
       - hadolint
-    uses: ./.github/workflows/reusable-gate-test-container.yml
+    uses: ./.github/workflows/reusable-gate-build.yml
     permissions:
       contents: read
     with:
+      technology: Container
       bake-file: ${{ inputs.bake-file }}
       bake-target: ${{ inputs.bake-target }}
       version-arg: ${{ inputs.version-arg }}
+
+  vuln:
+    name: Vuln
+    needs:
+      - build
+    uses: ./.github/workflows/reusable-gate-vuln.yml
+    permissions:
+      contents: read
+    with:
+      technology: Container
+      bake-file: ${{ inputs.bake-file }}
+      bake-target: ${{ inputs.bake-target }}
+
+  integration:
+    name: Integration
+    needs:
+      - vuln
+    uses: ./.github/workflows/reusable-gate-integration.yml
+    permissions:
+      contents: read
+    with:
+      technology: Container
+      bake-file: ${{ inputs.bake-file }}
+      bake-target: ${{ inputs.bake-target }}
       test-script: ${{ inputs.test-script }}

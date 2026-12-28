@@ -5,22 +5,15 @@
 # workflow: tools.yml says every week which tool pinned in one is behind, and
 # Dependabot raises the actions.
 #
-# On a pull request that changes the workflow only its first job runs. Its
-# second needs the environment `update-pins`, which lets in the default branch
-# alone. To run both before a change is merged, the owner lets the branch in for
-# the time of the proof, and the workflow is started there by hand.
+# Its second job needs the environment `update-pins`, which lets in the default
+# branch alone. To run both before a change is merged, the owner lets the branch
+# in for the time of the proof, and the workflow is started there by hand.
 name: Update pins
 
 on:
   schedule:
     - cron: "25 19 * * 1"
   workflow_dispatch:
-  pull_request:
-    branches:
-      - main
-    paths:
-      - .github/workflows/update.yml
-      - .github/workflows/reusable-update.yml
 
 permissions:
   contents: none

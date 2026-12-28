@@ -11,8 +11,8 @@
 
     - name: Require one report to a check
       ansible.builtin.assert:
-        that: __pre_commit_ansible_reports['matched'] == 2
-        fail_msg: "Expected 2 reports, and found {{ __pre_commit_ansible_reports['files'] | map(attribute='path') | map('basename') | join(', ') }}."
+        that: __pre_commit_ansible_reports['matched'] == 1
+        fail_msg: "Expected 1 report, and found {{ __pre_commit_ansible_reports['files'] | map(attribute='path') | map('basename') | join(', ') }}."
 
     - name: Require the ending of each check
       ansible.builtin.assert:
@@ -21,8 +21,6 @@
         quiet: true
       loop:
         - check: ansible-lint
-          ending: passed
-        - check: build
           ending: passed
       loop_control:
         label: "{{ item['check'] }}"

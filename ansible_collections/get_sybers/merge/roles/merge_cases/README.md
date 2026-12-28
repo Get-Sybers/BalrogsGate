@@ -2,7 +2,8 @@
 
 Run every test case of a repository, and hold each to what it has to show.
 
-A case is a branch `case/<gate>-<mistake>`: the default branch with one mistake. The role starts the CI of the default
+A case is a branch `case/<gate>-<mistake>`: the default branch with one mistake. The gate is a stage, such as `lint` or
+`unit`, and the checks of a stage are shown as `Lint / technology / task`. The role starts the CI of the default
 branch and of each case with the token of a run in that very repository, so no token of one repository opens another. It
 waits for all of them, and then the default branch has to be green, and each case
 
@@ -30,7 +31,7 @@ A run tests the branch as it is, and not merged with the default branch as a pul
 | `merge_cases_api` | str | `https://api.github.com` | The address of GitHub's REST API. |
 | `merge_cases_workflow` | str | `ci.yml` | The file name of the workflow that calls the gates. |
 | `merge_cases_prefix` | str | `case/` | What the name of a branch begins with that is a case. |
-| `merge_cases_order` | list | `screen`, `lint` | The gates that open the next one, in their order. |
+| `merge_cases_order` | list | `screen`, `lint`, `build`, `unit`, `vuln`, `integration` | The stages that open the next one, in their order. |
 | `merge_cases_required` | str | `all_green` | The job that waits for all gates. |
 | `merge_cases_trailer` | str | `Refused-because` | The line in a commit message that says what the log of the gate has to say. |
 | `merge_cases_attempts` | int | `160` | How often a run is asked whether it has ended. |

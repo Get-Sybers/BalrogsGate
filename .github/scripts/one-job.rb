@@ -1,7 +1,7 @@
 #!/usr/bin/env ruby
 # Writes .github/workflows/reusable-checks.yml: the lint and docs tiers in one job, for repositories whose every
 # job is billed as a full minute. Each step is taken over word for word from the workflow that holds it, so a
-# check is changed there alone. Run it after such a change; tests/one-job.rb holds the file to what this writes.
+# check is changed there alone. Run it after such a change; tests/lint/one-job.rb holds the file to what this writes.
 require_relative "tiers"
 
 # Workflow, job, and the condition that its tier puts on the job. The order is that of the report.

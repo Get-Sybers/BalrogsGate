@@ -1,12 +1,11 @@
 ---
 # Go in one call, for a repository that has not moved to the gates of templates/ci.yml: each module is linted in its own
-# directory, where its structure is held to the Go standard too, and then reusable-gate-test-go.yml tests it. Behind
-# reusable-gate-lint.yml that gate is called by itself.
+# directory, where its structure is held to the Go standard too, and then the gates Build, Unit and Vuln take Go alone.
 # Reads each go.mod, .golangci.yml and the golangci-lint pin in
 # .pre-commit-config.yaml; the two configuration files sit under .github/ or at
 # the root (.github/ wins).
 #
-# This file takes no permission away at the top: `test` hands on what the caller grants, `issues: write` or nothing.
+# This file takes no permission away at the top: `fuzz` hands on what the caller grants, `issues: write` or nothing.
 name: Reusable | Go
 
 on:
@@ -317,15 +316,49 @@ jobs:
             golangci-lint run "${config[@]}" --build-tags "$set" ./...
           done
 
-  # It holds what the caller grants, `issues: write` or nothing: to name it here would break who does not grant it.
-  test: # zizmor: ignore[excessive-permissions]
+  build:
+    name: Build
     needs:
       - lint
-    uses: ./.github/workflows/reusable-gate-test-go.yml
+    uses: ./.github/workflows/reusable-gate-build.yml
+    permissions:
+      contents: read
     with:
-      platforms: ${{ inputs.platforms }}
-      vuln: ${{ inputs.vuln }}
-      tags: ${{ inputs.tags }}
-      cross: ${{ inputs.cross }}
-      fuzz-seconds: ${{ inputs.fuzz-seconds }}
-      fuzz-seconds-scheduled: ${{ inputs.fuzz-seconds-scheduled }}
+      technology: Go
+      go-platforms: ${{ inputs.platforms }}
+      go-tags: ${{ inputs.tags }}
+      go-cross: ${{ inputs.cross }}
+
+  unit:
+    name: Unit
+    needs:
+      - build
+    uses: ./.github/workflows/reusable-gate-unit.yml
+    permissions:
+      contents: read
+    with:
+      technology: Go
+      go-platforms: ${{ inputs.platforms }}
+      go-tags: ${{ inputs.tags }}
+
+  vuln:
+    name: Vuln
+    needs:
+      - unit
+    if: inputs.vuln
+    uses: ./.github/workflows/reusable-gate-vuln.yml
+    permissions:
+      contents: read
+    with:
+      technology: Go
+
+  # It holds what the caller grants, `issues: write` or nothing: to name it here would break who does not grant it.
+  fuzz: # zizmor: ignore[excessive-permissions]
+    name: Fuzz
+    needs:
+      - unit
+    if: inputs.fuzz-seconds > 0
+    uses: ./.github/workflows/reusable-fuzz.yml
+    with:
+      seconds: ${{ inputs.fuzz-seconds }}
+      seconds-scheduled: ${{ inputs.fuzz-seconds-scheduled }}

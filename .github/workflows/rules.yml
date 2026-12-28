@@ -1,24 +1,11 @@
 ---
-# BalrogsGate checking its own rules, with the play as this checkout has it:
-# every night, by hand, and when a rule file or this workflow changes.
+# BalrogsGate checking its own rules, with the play as this checkout has it, every night and by hand.
 name: Rules
 
 on:
   schedule:
     - cron: "35 17 * * *"
   workflow_dispatch:
-  push:
-    branches:
-      - main
-    paths:
-      - .github/rulesets/**
-      - .github/workflows/rules.yml
-  pull_request:
-    branches:
-      - main
-    paths:
-      - .github/rulesets/**
-      - .github/workflows/rules.yml
 
 permissions:
   contents: none

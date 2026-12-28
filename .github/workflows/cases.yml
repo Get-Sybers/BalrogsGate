@@ -8,12 +8,6 @@ on:
       - published
   # Once more for a release that is out: gh workflow run cases.yml --ref vX.Y.Z
   workflow_dispatch:
-  # A pull request that changes this file runs the first job alone.
-  pull_request:
-    branches:
-      - main
-    paths:
-      - .github/workflows/cases.yml
 
 permissions:
   contents: none
@@ -37,7 +31,6 @@ jobs:
     name: Start the cases
     needs:
       - ready
-    if: ${{ github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: furnace-cases

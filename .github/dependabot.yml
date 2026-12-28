@@ -1,6 +1,6 @@
 ---
 # Dependabot raises the actions, in this repository's workflows and in the
-# templates it gives out, in one pull request: tests/openssf.rb holds the two
+# templates it gives out, in one pull request: tests/unit/openssf.rb holds the two
 # scans to the same pins. The same for the Ansible of the planner. Releases are
 # taken seven days after they are made. The tools that the workflows install are
 # no actions: tools.yml watches those.
@@ -35,7 +35,7 @@ updates:
         patterns:
           - "*"
     ignore:
-      # From 51 on it deprecates DSA, which ansible-core imports. tests/deprecations.rb says when this can go.
+      # From 51 on it deprecates DSA, which ansible-core imports. tests/unit/deprecations.rb says when this can go.
       - dependency-name: cryptography
         versions:
           - ">=51"

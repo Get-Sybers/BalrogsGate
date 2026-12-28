@@ -1,0 +1,2 @@
+---
+pre_commit_find_only: "{{ lookup('ansible.builtin.env', 'LINT_ONLY') }}"

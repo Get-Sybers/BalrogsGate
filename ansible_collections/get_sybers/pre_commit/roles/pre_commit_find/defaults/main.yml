@@ -3,3 +3,11 @@
 pre_commit_find_source: "{{ pre_commit_source }}"
 # The inventory group that everything found is added to.
 pre_commit_find_group: pre_commit_units
+# One folder of one language alone, as the name of its host: pre_commit_go/tools/x. Empty, everything that is found.
+pre_commit_find_only: ""
+# For tasks/jobs.yml: the file that a step of a workflow gives its outputs in, who owns it, and the name of the repository,
+# which what lies at its root is called by.
+pre_commit_find_output: "{{ lookup('ansible.builtin.env', 'GITHUB_OUTPUT') }}"
+pre_commit_find_owner: "{{ ansible_facts['user_id'] }}"
+pre_commit_find_owner_group: "{{ ansible_facts['user_gid'] }}"
+pre_commit_find_repository: "{{ lookup('ansible.builtin.env', 'GITHUB_REPOSITORY') | basename }}"

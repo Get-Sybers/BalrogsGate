@@ -3,7 +3,7 @@
     "ref": "refs/heads/case/lint-link"
   },
   {
-    "ref": "refs/heads/case/go-test"
+    "ref": "refs/heads/case/unit-test"
   },
   {
     "ref": "refs/heads/case-notes"

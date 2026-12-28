@@ -4,19 +4,19 @@
     {
       "id": 31,
       "run_id": 3,
-      "name": "screen / Screen",
+      "name": "Screen / Repository / secrets and policy",
       "conclusion": "success"
     },
     {
       "id": 32,
       "run_id": 3,
-      "name": "lint / Lint",
+      "name": "Lint / Repository / hooks and documents",
       "conclusion": "failure"
     },
     {
       "id": 33,
       "run_id": 3,
-      "name": "go",
+      "name": "Build",
       "conclusion": "skipped"
     },
     {

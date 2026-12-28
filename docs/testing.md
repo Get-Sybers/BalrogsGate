@@ -6,19 +6,19 @@ calls BalrogsGate gets.
 
 | | BalrogsGate's own CI | BalrogsFurnace |
 | --- | --- | --- |
-| What it is | The scripts in `tests/`, the Molecule scenarios, and each gate run on a stand-in | An ordinary repository: hello, world, in every language that has a gate |
+| What it is | The tests in `tests/`, the Molecule scenarios, and each stage run on a stand-in | An ordinary repository: hello, world, in every technology that a stage knows |
 | What it runs | The commit of the pull request | `main` of BalrogsGate, or [a branch](#trying-a-branch-before-it-is-merged) |
-| When | On every pull request, and on `main` | When BalrogsGate has a new release, and when somebody asks for it |
+| When | On every pull request, and before a release | When BalrogsGate has a new release, and when somebody asks for it |
 | It passes when | It is green | The clean repository is green, and each mistake is refused by the right gate |
 
 ## In BalrogsFurnace
 
 Its [`ci.yml`](https://github.com/Get-Sybers/BalrogsFurnace/blob/main/.github/workflows/ci.yml)
-is what any repository would have. It starts from `templates/ci.yml` and puts the test gates
-behind the linting:
+is what any repository would have: `templates/ci.yml` with [the seven stages](ci-workflow-standard.md#the-seven-stages),
+of which a pull request runs the first six.
 
 ```text
-screen ─> lint ─> go, ansible, shell, image ─> all_green
+Screen ─> Lint ─> Build ─> Unit ─> Vuln ─> Integration ─> all_green
 ```
 
 It differs from other callers in one thing: it names BalrogsGate at `main` and not at a
@@ -41,7 +41,7 @@ A case that is green, or red somewhere else, shows a fault of BalrogsGate.
 | --- | --- |
 | `screen` | A key among the settings, an action that is not pinned, a mandatory file that is gone, a collection from Ansible Galaxy |
 | `lint` | A link that leads nowhere, Go without gofmt, a `go.sum` or a `requirements.yml` that is missing, an image from `latest`, a shell variable without quotes, a command that no document names, a changelog that a release could not read, a hook that asks for the rights of root |
-| `go`, `ansible`, `shell`, `image` | One each: a test that fails |
+| `unit`, `integration` | A test that fails, one for each technology that has tests there |
 
 ### Running the cases
 
@@ -75,8 +75,6 @@ gh pr create --repo Get-Sybers/BalrogsFurnace --draft --base main \
 
 - **Close the pull request and keep the branch.** A case is never merged, and a draft cannot
   be. The branch is the test: the next run takes it again.
-- **Write a result as a comment.** An edit of the title or the description starts the run
-  again, on a closed pull request too.
 - **A pull request tests the case merged with `main`, and the play tests the branch as it is.** A case in
   conflict with `main` does not run as a pull request at all. Rebase it.
 
@@ -129,43 +127,38 @@ Its cases are broken on purpose and everybody can read them, so nothing may depe
 
 ## In BalrogsGate itself
 
-`.github/workflows/ci.yml` has the stages that every repository gets, and runs each gate on something of its own:
+[`ci.yml`](../.github/workflows/ci.yml) has the same stages, and each finds the four collections and the stand-ins under
+`tests/`: a Go module, a collection and two images. What BalrogsGate is made of itself, workflows, no stage knows. So
+three of them have a second job, which runs the tests of that stage:
 
-```text
-screen ─> lint ─> the tests ─> all_green
-```
-
-| Job | Runs | On |
+| Shown as | Runs | Asks |
 | --- | --- | --- |
-| `screen`, `lint` | The two gates of `templates/ci.yml`, for every change | The whole repository with its stand-ins |
-| `molecule` | `make molecule`: every scenario of every role | The fixture of each scenario |
-| `test` | The conform gate, `make test` | The scripts in `tests/` |
-| `ansible`, `collection` | The test gate of Ansible | The stand-in collection under `tests/collections/`, and `get_sybers.merge` |
-| `go` | The test gate of Go | The stand-in module under `tests/gomodule/` |
-| `image` | The test gate of images | The stand-in images under `tests/images/` |
-| `release-checks` | What only a release needs | See below |
+| `Lint / Workflows / rules` | `make lint`: `tests/lint/` | Does every workflow, template and role keep to the rules, and every check to its stage? |
+| `Unit / Workflows / steps` | `make unit`: `tests/unit/` | Does each step of a workflow work alone, with stand-ins for all around it? |
+| `Integration / Workflows / whole runs` | `make integration`: `tests/integration/` | Do whole runs work, with the real Ansible and a real registry? |
 
-`.github/workflows/release-checks.yml` runs the workflows for repositories that have not moved to the gates, and the two that
-release. A release calls it. A pull request runs it as well when it changes one of the workflows in it, and no other does.
+`tests/integration/controller-run.rb` runs `reusable-release.yml` and `reusable-rules.yml` from their first step to their last
+with a stand-in for GitHub, and `tests/integration/update-run.rb` does so for `reusable-update.yml`. No reusable workflow is
+left that nothing runs: `tests/lint/stages.rb` holds BalrogsGate to that.
+
+**What only a release needs runs at a release**, once every stage has passed: `.github/workflows/release-checks.yml` calls the
+workflows for repositories that have not moved to the stages, and the two that release. To run all of it without publishing
+anything, start the action **Release** without `publish`, from any branch.
 
 No scenario runs its role twice. A second run proves a deployment, and nothing here deploys.
-
-What cannot run on a pull request runs in a script instead. `tests/controller-run.rb` runs
-`reusable-release.yml` and `reusable-rules.yml` from their first step to their last with a
-stand-in for GitHub, and `tests/update-run.rb` does so for `reusable-update.yml`. No reusable
-workflow is left that nothing runs: `tests/changes.rb` holds BalrogsGate to that.
 
 On your own machine:
 
 | Command | Needs |
 | --- | --- |
-| `make lint` | Go and shellcheck |
-| `make test` | Ruby, Go, Git, Bash, `jq`, `yq`, the pinned Ansible and Docker. Without Docker the one test that needs a registry says that it did not run |
+| `make lint` | Ruby and Git |
+| `make unit` | Ruby, Go, Git, Bash, `jq`, `yq` and the pinned Ansible |
+| `make integration` | The same, and Docker. Without Docker the one test that needs a registry says that it did not run |
 | `make molecule` | Linux, the pinned Ansible and Molecule, Go, `sudo`, `gh` and a token in `CI_GITHUB_TOKEN`. It makes the account `balrogsgate-lint` on the machine. On a Mac, leave it to CI |
-| `make conform` | All of that, for all three |
+| `make conform` | All of that, for all four |
 
-The pinned versions are in `requirements.txt` and `test-requirements.txt` of
-`ansible_collections/get_sybers/pre_commit/`.
+`prek run --config .github/.pre-commit-config.yaml --all-files` runs the hooks. The pinned versions are in `requirements.txt`
+and `test-requirements.txt` of `ansible_collections/get_sybers/pre_commit/`.
 
 ## Which one to use
 
@@ -173,12 +166,13 @@ The pinned versions are in `requirements.txt` and `test-requirements.txt` of
 | --- | --- |
 | Changed anything | Open the pull request: BalrogsGate's own CI runs all of it |
 | Changed what a gate refuses, or the order of the gates | Try the branch in BalrogsFurnace as well, and add or change its case |
+| Changed a workflow for repositories that have not moved | Start **Release** without `publish` from your branch |
 | Merged, and are about to release | Run the cases: they call the very `main` that is released |
 
 ## What neither one shows
 
 - **A private repository.** Both are public. The one job for private repositories runs here,
   but GitHub bills and restricts a private repository in its own way.
-- **A language without a gate of its own**, such as Swift or Python. Its repository runs
-  `make conform`, and BalrogsFurnace has no greeting in it yet.
-- **Every script in `tests/` as a case.** The scripts stay here until a case shows the same.
+- **A technology that no stage knows**, such as Swift or Python. Its repository runs a target
+  of its Makefile in each stage, and BalrogsFurnace has no greeting in it yet.
+- **Every file in `tests/` as a case.** The files stay here until a case shows the same.
