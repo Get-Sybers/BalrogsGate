@@ -529,7 +529,7 @@ already does, and say in the Makefile where the rest runs.
 Without being asked, `reusable-go.yml` holds every module to the Go standard's
 structure. Behind that Build runs `go generate` where a module has a directive and fails when a
 file changes, and it fetches each module as Go's proxy would serve it and builds it
-from outside. Seven inputs add to that. [The stages](#the-stages) have the same under other names:
+from outside. Five inputs add to that. [The stages](#the-stages) have the same under other names:
 
 | Input | Adds |
 | --- | --- |
@@ -538,7 +538,6 @@ from outside. Seven inputs add to that. [The stages](#the-stages) have the same 
 | `tags` | Build-tag sets, as in `fuse integration,slow`: every module is also linted, built and tested with each, and built with each as Go's proxy would serve it |
 | `vet-flags` | Flags for `go vet`, as in `-unsafeptr=false` |
 | `get-accessors` | Accepts exported `Get` names, for a module that mirrors a foreign API |
-| `fuzz-seconds`, `fuzz-seconds-scheduled` | [Fuzzing](#fuzz-tests), which is off without it: how long each fuzz test runs, for a change (as in `30`) and on a schedule (300) |
 
 The files the lint tier requires of every repository are listed above; name
 what a Go repository needs beside them in the lint tier's `must-have`.
@@ -582,14 +581,14 @@ schedule, and it is granted the permission to log the issue:
       issues: write
 ```
 
-`seconds` and `seconds-scheduled` change how long it runs. A repository that calls
-`reusable-go.yml` asks for it there with `fuzz-seconds: 30` and the same permission.
+`seconds` and `seconds-scheduled` change how long it runs. Beside `reusable-go.yml` it is
+the same job, and needs the one that calls that workflow.
 
 What a fuzz test finds is a lead and no proof, and neither is a repair that only
 the test itself confirms: hold it against a real file or another program.
 
-Without the permission, and for a pull request from a fork, the summary of the job that
-fuzzes holds the text of the issue, and a warning says so.
+For a pull request from a fork GitHub takes the permission away. Then the summary of the
+job that fuzzes holds the text of the issue, and a warning says so.
 
 #### Writing one that finds something
 
@@ -664,10 +663,10 @@ installed, as anybody would. The job `served` fails when the proxy does not
 have the release, or has another commit under that version. It cannot undo a
 release; it says at once what the next user would find out.
 
-The job declares no permission of its own, so it holds what the caller
-grants. With `contents: write` it releases, and only from the default branch:
-a run for another ref fails. With `publish: false` and `contents: read` it
-reads, checks and says what it would release. The outputs `version` and `made`
+It releases from the default branch alone: a run for another ref fails. To read the
+version, hold the files to it and see what a release would make, call
+`reusable-version.yml` with the same inputs. That one may only read, so
+`contents: read` is all it is granted. The outputs `version` and `made`
 say which version it is and whether this run has made it. A release made with the workflow's token starts no other
 workflow, so a repository that builds archives on a published release keeps
 `release.yml` and publishes by hand.
@@ -779,7 +778,8 @@ stands in the repository.
 answer.** No input turns that off. `run-name` in the caller names each run after
 what it releases, so that the owner can tell several requests apart.
 
-- *In a public repository* GitHub asks, in the environment `release`. Create it
+- *In a public repository* GitHub asks, in the environment `release`, once the image is
+  built and scanned. What was built waits a week for the answer. Create the environment
   before the first release, exactly so, or the workflow stops:
 
   | Setting | Value |
@@ -790,9 +790,9 @@ what it releases, so that the owner can tell several requests apart.
   | Deployment branches and tags | **Selected branches and tags**: the default branch and nothing else |
 
 - *In a private repository on a personal plan* GitHub has no required
-  reviewers. The caller adds the trigger `issue_comment` and the permission
-  `issues: write`, as in `templates/release-template.yml`. A run that is started
-  opens an issue that asks the owner, and ends. The owner's comment `approve`
+  reviewers. The caller adds the trigger `issue_comment` and the job `owner`, as in
+  `templates/release-template.yml`, which calls `reusable-release-ask.yml` with
+  `issues: write`. A run that is started opens an issue that asks the owner, and ends. The owner's comment `approve`
   starts the release of exactly that commit; `reject` closes the request. A
   comment of anybody else's, or with any other text, does nothing.
 

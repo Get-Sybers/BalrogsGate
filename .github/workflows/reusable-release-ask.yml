@@ -1,0 +1,111 @@
+---
+# Ask the owner of a private repository, in an issue, whether an image or a
+# template may be released, and tell them there what became of it. On a personal
+# plan GitHub has no required reviewers for a private repository, so its
+# environment cannot ask. A public repository has no use for this.
+#
+# It is the second job of the caller, behind the one that calls
+# reusable-release-image.yml, and takes what that one says: see
+# templates/release-template.yml. The owner's comment `approve` starts the caller
+# again, and that run releases.
+#
+# It runs nothing of the repository's and has none of its files.
+name: Reusable | Release (ask the owner)
+
+on:
+  workflow_call:
+    inputs:
+      release:
+        description: The job that calls reusable-release-image.yml, as in toJSON(needs.release)
+        type: string
+        required: true
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  ask:
+    name: Ask the owner
+    if: fromJSON(inputs.release).result == 'success' && fromJSON(inputs.release).outputs.next == 'ask'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read # what was released before
+      issues: write
+    timeout-minutes: 5
+    steps:
+      - name: Open the issue the owner answers in
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KIND: ${{ fromJSON(inputs.release).outputs.kind }}
+          NAME: ${{ fromJSON(inputs.release).outputs.name }}
+          LATEST: ${{ fromJSON(inputs.release).outputs.latest }}
+          IMAGE: ${{ fromJSON(inputs.release).outputs.image }}
+          VERSION: ${{ fromJSON(inputs.release).outputs.version }}
+        run: |
+          set -euo pipefail
+          export GH_REPO="$GITHUB_REPOSITORY"
+          # One question about an image at a time: an older one was about something else.
+          gh issue list --state open --author "app/github-actions" --limit 200 --json number,title,body \
+            | jq -r --arg title "Release $NAME v" '.[] | select((.title | startswith($title)) and (.body | contains("<!-- balrogsgate release {"))) | .number' \
+            | while read -r number; do gh issue close "$number" --reason "not planned" --comment "Replaced by a newer request." < /dev/null; done
+          before="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$NAME/v" --jq '.[].ref | ltrimstr("refs/tags/")' | sort -V | tail -1)"
+          asked="$(jq -cn --arg kind "$KIND" --arg name "$NAME" --argjson latest "$LATEST" --arg version "$VERSION" --arg commit "$GITHUB_SHA" \
+            '{image: (if $kind == "image" then $name else "" end), template: (if $kind == "template" then $name else "" end), latest: $latest, version: $version, commit: $commit}')"
+          {
+            echo "@$GITHUB_REPOSITORY_OWNER, may this be released?"
+            echo
+            echo "| | |"
+            echo "| --- | --- |"
+            echo "| ${KIND^} | \`$NAME\` |"
+            echo "| Version | \`$VERSION\` |"
+            echo "| Commit | [\`${GITHUB_SHA:0:7}\`]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA) |"
+            if [[ -n "$before" ]]; then echo "| Changes | [since \`$before\`]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$before...$GITHUB_SHA) |"; fi
+            echo "| Goes to | \`$IMAGE:$VERSION\` |"
+            echo
+            echo "Answer with a comment here:"
+            echo
+            echo "- \`approve\` builds it from exactly this commit, scans it and publishes it."
+            echo "- \`reject\` closes this request."
+            echo
+            echo "Only your answer counts, and it is good for one run."
+            echo
+            echo "<!-- balrogsgate release $asked -->"
+          } > "$RUNNER_TEMP/question.md"
+          url="$(gh issue create --title "Release $NAME $VERSION" --assignee "$GITHUB_REPOSITORY_OWNER" --body-file "$RUNNER_TEMP/question.md")"
+          echo "Asked in $url. This run releases nothing." | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+
+  answer:
+    name: Tell the owner what became of it
+    # After an answer of the owner's, whatever became of the release. Every other comment leaves the release with nothing to do.
+    if: >-
+      github.event_name == 'issue_comment' &&
+      (fromJSON(inputs.release).result == 'failure' ||
+      contains(fromJSON('["release", "rejected"]'), fromJSON(inputs.release).outputs.next))
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    timeout-minutes: 5
+    steps:
+      - name: Answer in the issue
+        env:
+          DIGEST: ${{ fromJSON(inputs.release).outputs.digest }}
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ fromJSON(inputs.release).outputs.image }}
+          ISSUE: ${{ github.event.issue.number }}
+          NEXT: ${{ fromJSON(inputs.release).outputs.next }}
+          PUBLISHED: ${{ fromJSON(inputs.release).outputs.published }}
+          VERSION: ${{ fromJSON(inputs.release).outputs.version }}
+        run: |
+          set -euo pipefail
+          export GH_REPO="$GITHUB_REPOSITORY"
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [[ "$PUBLISHED" == success ]]; then
+            gh issue close "$ISSUE" --reason completed --comment "Released \`$IMAGE:$VERSION\` as \`$DIGEST\` ([run]($run))."
+          elif [[ "$NEXT" == rejected ]]; then
+            gh issue close "$ISSUE" --reason "not planned" --comment "Rejected, and nothing was released."
+          else
+            gh issue comment "$ISSUE" --body "Nothing was released: [the run]($run) says why. \`approve\` tries again, if the default branch has not moved on."
+          fi

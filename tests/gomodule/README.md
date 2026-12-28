@@ -1,9 +1,8 @@
 # The stand-in Go module
 
-BalrogsGate's own CI runs `reusable-go.yml`, `reusable-release-version.yml` and
-`reusable-release-go.yml` on this module, so a change to any of them is run by
-the pull request that makes it. The module is as small as a caller can be and still give every step
-something to do:
+The stages of BalrogsGate's own CI find this module and run on it. Before a release so do
+`reusable-go.yml`, `reusable-fuzz.yml`, `reusable-version.yml` and `reusable-go-archives.yml`.
+The module is as small as a caller can be and still give every step something to do:
 
 | Step of the gate | What it finds here |
 | --- | --- |

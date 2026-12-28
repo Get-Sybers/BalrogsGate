@@ -1,5 +1,5 @@
-# reusable-release-version.yml: the newest version section of the changelog is
-# released once, on the default branch, and only where the caller lets it.
+# reusable-version.yml reads the newest version section of the changelog, and
+# reusable-release-version.yml releases it once, on the default branch.
 # The steps are run here against a stand-in `gh`.
 require "fileutils"
 require "open3"
@@ -7,27 +7,45 @@ require "tmpdir"
 require "yaml"
 
 ROOT = File.expand_path("../..", __dir__)
-WORKFLOW = YAML.safe_load_file(File.join(ROOT, ".github/workflows/reusable-release-version.yml"))
+def load(file) = YAML.safe_load_file(File.join(ROOT, ".github/workflows", file))
+WORKFLOW = load("reusable-release-version.yml")
+READER = load("reusable-version.yml")
 JOB = WORKFLOW.dig("jobs", "release")
-STEPS = JOB.fetch("steps")
+READING = READER.dig("jobs", "read")
+STEPS = READING.fetch("steps") + JOB.fetch("steps")
 
 def fail!(message) = raise(message)
 def script(name) = STEPS.find { |step| step["name"] == name }&.fetch("run") || fail!("no step #{name}")
 
-# Shape: the job holds what its caller grants and nothing of its own, so a caller that grants
-# `contents: read` gets a run that cannot release.
-fail!("the workflow and its job must declare no permission: the caller's grant is the limit") if WORKFLOW.key?("permissions") || JOB.key?("permissions")
-inputs = (WORKFLOW["on"] || WORKFLOW[true]).dig("workflow_call", "inputs")
-fail!("publish must be a boolean that is on by default") unless inputs.dig("publish", "type") == "boolean" && inputs.dig("publish", "default") == true
-fail!("the changelog must default to CHANGELOG.md") unless inputs.dig("changelog", "default") == "CHANGELOG.md"
+# Shape: what reads and what writes are two jobs. The one that writes runs nothing of the repository's and has none of its files
+# but the notes, and whoever only wants to look calls a workflow that could not write if it tried.
+[WORKFLOW, READER].each { |flow| fail!("a workflow takes every permission away at the top") unless flow["permissions"] == {} }
+fail!("reusable-version.yml has one job, and that may read") unless READER["jobs"].keys == ["read"] && READING["permissions"] == { "contents" => "read" }
+fail!("the job that releases may write contents, and nothing else") unless JOB["permissions"] == { "contents" => "write" }
+inputs, outputs = %w[inputs outputs].map { |what| ->(flow) { (flow["on"] || flow[true]).dig("workflow_call", what) } }
+fail!("both take the same three inputs") unless inputs.call(WORKFLOW) == inputs.call(READER) && inputs.call(READER).keys == %w[changelog names go-modules]
+fail!("the changelog must default to CHANGELOG.md") unless inputs.call(READER).dig("changelog", "default") == "CHANGELOG.md"
+fail!("a release reads first, what its caller gave: #{WORKFLOW.dig('jobs', 'read')}") unless JOB["needs"] == ["read"] && WORKFLOW.dig("jobs", "read") ==
+  { "name" => "Read", "uses" => "./.github/workflows/reusable-version.yml", "permissions" => { "contents" => "read" },
+    "with" => inputs.call(READER).keys.to_h { |name| [name, "${{ inputs.#{name} }}"] } }
 STEPS.each { |step| fail!("#{step['name']}: an input must reach a script through env") if step["run"].to_s.include?("${{") }
+told = ->(flow) { outputs.call(flow).transform_values { |output| output["value"] } }
 fail!("the release has to say what it did, or nobody asks Go's proxy for it") unless
-  JOB["outputs"] == { "version" => "${{ steps.read.outputs.version }}", "made" => "${{ steps.tag.outputs.made }}" } && STEPS.last["id"] == "tag"
-checkout = STEPS.find { |step| step["uses"].to_s.start_with?("actions/checkout@") }
+  %w[jobs steps].zip([told.call(READER), READING["outputs"]]).all? { |where, given| given == %w[version notes].to_h { |name| [name, "${{ #{where}.read.outputs.#{name} }}"] } } &&
+  told.call(WORKFLOW) == { "version" => "${{ jobs.read.outputs.version }}", "made" => "${{ jobs.release.outputs.made }}" } &&
+  JOB["outputs"] == { "made" => "${{ steps.tag.outputs.made }}" } && STEPS.last["id"] == "tag" && STEPS.last.dig("env", "VERSION") == "${{ needs.read.outputs.version }}"
+used = ->(job) { job["steps"].filter_map { |step| step["uses"]&.split("@")&.first } }
+fail!("the job that releases takes the notes and nothing else: #{used.call(JOB)}") unless used.call(JOB) == ["actions/download-artifact"]
+checkout, keep = %w[checkout upload-artifact].map { |name| READING["steps"].find { |step| step["uses"].to_s.start_with?("actions/#{name}@") } }
 fail!("the checkout must not keep the token") unless checkout.dig("with", "persist-credentials") == false
-guard = STEPS.first
-fail!("the first step must refuse to publish from another ref") unless guard["name"] == "Only the default branch is released" && guard["if"] == "inputs.publish"
-fail!("the token must reach the last step alone") unless STEPS.select { |step| step.dig("env", "GH_TOKEN") }.map { |step| step["name"] } == ["Tag and release the version unless its tag is there"]
+take = JOB["steps"].find { |step| step["uses"] }
+fail!("the notes that are read have to be the ones that are published") unless
+  keep["with"].slice("name", "path") == { "name" => "${{ steps.read.outputs.notes }}", "path" => "${{ runner.temp }}/release-notes.md" } && keep.dig("with", "overwrite") == true &&
+  take["with"] == { "name" => "${{ needs.read.outputs.notes }}", "path" => "${{ runner.temp }}/notes" }
+guard = JOB["steps"].first
+fail!("the first step must refuse to publish from another ref") unless guard["name"] == "Only the default branch is released" && !guard.key?("if")
+fail!("the token must reach these two steps alone") unless STEPS.select { |step| step.dig("env", "GH_TOKEN") }.map { |step| step["name"] } ==
+  ["Say what a release would make", "Tag and release the version unless its tag is there"]
 
 def run_step(name, env, files: {}, gh: nil)
   Dir.mktmpdir("release-version-") do |dir|
@@ -55,7 +73,8 @@ def run_step(name, env, files: {}, gh: nil)
              "GITHUB_REPOSITORY" => "Owner/Repo", "GITHUB_SHA" => "abc123", "GITHUB_REF" => "refs/heads/main" }.merge(env)
     out, err, status = Open3.capture3(full, "bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script(name), chdir: repo)
     notes = File.join(dir, "release-notes.md")
-    { ok: status.success?, out: out + err, calls: File.read(calls).lines.map(&:chomp), output: File.read(output), notes: File.read(notes) }
+    said = File.read(output)
+    { ok: status.success?, out: out + err, calls: File.read(calls).lines.map(&:chomp), output: said.sub(/^notes=.*\n/, ""), kept: said[/^notes=(.*)$/, 1], notes: File.read(notes) }
   end
 end
 
@@ -96,6 +115,9 @@ fail!("read: the notes are the section's own text: #{result[:notes].inspect}") u
   result[:notes] == "\n- the first line\n- the second line\n\n### Fixed\n\n- a fix\n\n"
 result = read.call({ "docs/HISTORY.md" => CHANGELOG }, "", "docs/HISTORY.md")
 fail!("read: a changelog at another path: #{result[:out]}") unless result[:ok] && result[:output] == "version=1.4.0\n"
+# Two changelogs that are released in one run may not take each other's notes, and the same one is found again.
+kept = %w[CHANGELOG.md docs/HISTORY.md docs-HISTORY.md CHANGELOG.md].map { |path| read.call({ path => CHANGELOG }, "", path)[:kept] }
+fail!("read: the notes of each changelog need a name of their own: #{kept}") unless kept.all?(/\Arelease-notes-\h{12}\z/) && kept.first == kept.last && kept.uniq.size == 3
 { "no changelog" => {}, "no version section" => { "CHANGELOG.md" => "# Changelog\n\n## [Unreleased]\n" },
   "a version that is not X.Y.Z" => { "CHANGELOG.md" => "## [Unreleased]\n\n## [1.4] - 2026-12-25\n\n## [1.3.9] - 2026-12-01\n" },
   "a version with a suffix" => { "CHANGELOG.md" => "## [1.4.0-rc1] - 2026-12-25\n" } }.each do |name, files|
@@ -137,20 +159,29 @@ end
 # Releasing: once, on this run's commit, and never on an answer that is not a clear "not found".
 NOT_FOUND = 'echo "gh: Not Found (HTTP 404)" >&2; exit 1'
 release = lambda do |env = {}, gh = NOT_FOUND|
-  run_step("Tag and release the version unless its tag is there", { "VERSION" => "1.4.0", "PUBLISH" => "true", "GO_MODULES" => "" }.merge(env), gh: gh)
+  run_step("Tag and release the version unless its tag is there", { "VERSION" => "1.4.0", "GO_MODULES" => "" }.merge(env), gh: gh)
 end
 result = release.call
 fail!("release: #{result[:out]}") unless result[:ok]
 fail!("release: the tag must be looked up, then made on this commit with the notes: #{result[:calls]}") unless
   result[:calls][0] == "api repos/Owner/Repo/git/ref/tags/v1.4.0" && result[:calls].size == 2 &&
   result[:calls][1].start_with?("release create v1.4.0 --repo Owner/Repo --target abc123 --title v1.4.0 --notes-file ") &&
-  result[:calls][1].end_with?("/release-notes.md --generate-notes")
+  result[:calls][1].end_with?("/notes/release-notes.md --generate-notes")
 result = release.call({}, nil)
 fail!("release: a tag that is there must not be released again: #{result[:calls]}") unless result[:ok] && result[:calls].size == 1 && result[:out].include?("already there")
 result = release.call({}, 'echo "gh: Server Error (HTTP 502)" >&2; exit 1')
 fail!("release: an answer that is no clear 'not found' must fail and release nothing: #{result[:calls]}") if result[:ok] || result[:calls].size != 1
-result = release.call("PUBLISH" => "false")
-fail!("release: with publish off nothing is made: #{result[:calls]}") unless result[:ok] && result[:calls].size == 1 && result[:out].include?("a run that publishes releases it")
+
+# Looking: it says what a release would make, and makes nothing whatever the answer is.
+look = lambda do |env = {}, gh = NOT_FOUND|
+  run_step("Say what a release would make", { "VERSION" => "1.4.0", "GO_MODULES" => "" }.merge(env), gh: gh)
+end
+result = look.call
+fail!("look: a version that is not released, with its notes: #{result}") unless
+  result[:ok] && result[:calls] == ["api repos/Owner/Repo/git/ref/tags/v1.4.0"] && result[:out].include?("v1.4.0 is not there yet. A release makes it, with these notes.\n- the notes\n")
+result = look.call({}, nil)
+fail!("look: a version that is released: #{result}") unless result[:ok] && result[:calls].size == 1 && result[:out] == "v1.4.0 is already there: nothing to release.\n"
+fail!("look: an answer that is no clear 'not found' must fail") if look.call({}, 'echo "gh: Server Error (HTTP 502)" >&2; exit 1')[:ok]
 
 # A module in a folder gets its tag on the commit of the release, also when an earlier run ended before it.
 MODULES = { "GO_MODULES" => "go\n\ntools/x\n" }.freeze
@@ -166,20 +197,20 @@ fail!("release: a missing tag must go to the commit of the release that is there
   result[:ok] && result[:calls] == [LOOK_UPS[0], LOOK_UPS[1], LOOK_UPS[2], "api repos/Owner/Repo/commits/tags/v1.4.0 --jq .sha", tagged.call("tools/x", "def456")]
 result = release.call(MODULES, nil)
 fail!("release: nothing is made where every tag is there: #{result[:calls]}") unless result[:ok] && result[:calls] == LOOK_UPS
-result = release.call(MODULES.merge("PUBLISH" => "false"))
-fail!("release: with publish off no module is tagged: #{result[:calls]}") unless result[:ok] && result[:calls] == LOOK_UPS && result[:out].include?("go/v1.4.0 is not there yet")
+result = look.call(MODULES, answers.call(["v1.4.0", "tools/x/v1.4.0"]))
+fail!("look: each module's tag is looked up, and none is made: #{result[:calls]}#{result[:out]}") unless result[:ok] && result[:calls] == LOOK_UPS &&
+  result[:out].lines(chomp: true) == ["v1.4.0 is already there: nothing to release.", "go/v1.4.0 is not there yet. A release makes it.", "tools/x/v1.4.0 is already there."]
 result = release.call(MODULES, answers.call(["v1.4.0"], 'echo "gh: Server Error (HTTP 502)" >&2; exit 1'))
 fail!("release: a module's tag that cannot be looked up must fail and make nothing: #{result[:calls]}") if result[:ok] || result[:calls] != LOOK_UPS.first(2)
 
 # What was made is told, and only then is Go's proxy asked for it.
-{ "a release" => [{}, NOT_FOUND, "true"], "a tag that was missing" => [MODULES, answers.call(["v1.4.0", "go/v1.4.0"]), "true"], "nothing" => [MODULES, nil, "false"],
-  "a look" => [MODULES.merge("PUBLISH" => "false"), NOT_FOUND, "false"] }.each do |what, (env, gh, made)|
+{ "a release" => [{}, NOT_FOUND, "true"], "a tag that was missing" => [MODULES, answers.call(["v1.4.0", "go/v1.4.0"]), "true"], "nothing" => [MODULES, nil, "false"] }.each do |what, (env, gh, made)|
   result = release.call(env, gh)
   fail!("release: #{what} has to say made=#{made}: #{result[:output]}#{result[:out]}") unless result[:ok] && result[:output] == "made=#{made}\n"
 end
 SERVED = WORKFLOW.dig("jobs", "served")
 fail!("served: it runs after a release was made, never for a private repository, and reads only") unless
-  SERVED["needs"] == ["release"] && SERVED["if"] == "needs.release.outputs.made == 'true' && !github.event.repository.private" && SERVED["permissions"] == { "contents" => "read" }
+  SERVED["needs"] == %w[read release] && SERVED["if"] == "needs.release.outputs.made == 'true' && !github.event.repository.private" && SERVED["permissions"] == { "contents" => "read" }
 fail!("served: the release must come from Go's proxy and from nowhere else") unless SERVED["env"] == { "GOPROXY" => "https://proxy.golang.org" }
 serve = lambda do |files, go, modules = ""|
   Dir.mktmpdir("served-") do |dir|

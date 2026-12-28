@@ -7,7 +7,7 @@
 # `approve` on it starts the run that releases, and nobody else's counts.
 #
 # A public repository leaves out what is marked "private". GitHub asks there,
-# in the environment `release`.
+# in the environment `release`, once the template is built and scanned.
 # Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
 name: Release a template
 # The name under which GitHub asks for the approval.
@@ -48,6 +48,17 @@ jobs:
       packages: write # the image, on ghcr.io
       id-token: write # the identity it is signed with, in a public repository
       attestations: write # its provenance, in a public repository
-      issues: write # private: the question, and what became of it
     with:
       template: ${{ inputs.template }}
+
+  # private: asks the owner in an issue, and says there what became of it
+  owner:
+    needs:
+      - release
+    if: ${{ !cancelled() }}
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-release-ask.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      contents: read # what was released before
+      issues: write # the question, and what became of it
+    with:
+      release: ${{ toJSON(needs.release) }}

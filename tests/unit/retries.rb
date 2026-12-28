@@ -69,8 +69,8 @@ end
 # An image is built once more, and a build that fails for a reason of its own still fails.
 built = "while (($#)); do [[ \"$1\" == --metadata-file ]] && echo '{\"one\":{\"containerimage.digest\":\"sha256:1\"}}' > \"$2\"; shift; done"
 [["reusable-gate-build.yml", "build", "Build the image and load it", { "BAKE_FILE" => "b.hcl", "IMAGE" => "one" }],
- ["reusable-release-image.yml", "candidate", WORKFLOWS["reusable-release-image.yml"]["candidate"]["steps"].find { |step| step["run"].to_s.include?("ci-candidate-") }["name"],
-  { "BAKE_FILE" => "b.hcl", "BAKE_TARGET" => "one", "IMAGE" => "ghcr.io/owner/repo/one", "PLATFORMS" => "linux/amd64", "GITHUB_RUN_ID" => "1", "GITHUB_RUN_ATTEMPT" => "1" }]].each do |file, job, name, env|
+ ["reusable-release-image.yml", "build", "Build the image from the caller's Bake target",
+  { "BAKE_FILE" => "b.hcl", "BAKE_TARGET" => "one", "IMAGE" => "ghcr.io/owner/repo/one", "VERSION" => "v1.0.0", "PLATFORMS" => "linux/amd64" }]].each do |file, job, name, env|
   { 1 => [true, 1], 2 => [true, 2], 3 => [false, 2] }.each do |works_on, (good, tries)|
     ok, tried, out = attempts(file, job, name, "docker", works_on, env: env, more: built)
     fail!("#{file}: #{name}: works on attempt #{works_on}: #{ok}, #{tried} tries: #{out}") unless ok == good && tried == tries

@@ -58,7 +58,7 @@ jobs:
     permissions:
       contents: read
 
-  # The linting of these three, and that they call the stages behind it. Fuzzing as well: it is no stage of ci.yml.
+  # The linting of these three, and that they call the stages behind it.
   go:
     name: Go
     uses: ./.github/workflows/reusable-go.yml
@@ -67,7 +67,14 @@ jobs:
     with:
       platforms: '["ubuntu-24.04"]'
       tags: slow
-      fuzz-seconds: 30
+
+  # No stage of ci.yml. It logs what it finds, and so it alone may write here, and an issue is all it may write.
+  fuzz:
+    name: Fuzz
+    uses: ./.github/workflows/reusable-fuzz.yml
+    permissions:
+      contents: read
+      issues: write
 
   ansible:
     name: Ansible
@@ -108,26 +115,23 @@ jobs:
     with:
       target: shell
 
-  # Without publishing: it reads the version that the changelog of the stand-in module names, holds greet.go to it and
-  # looks its tag up. With `contents: read` it could not make a release if it tried.
+  # What a release of the stand-in module would read: the version that its changelog names, greet.go, which has to carry it
+  # too, and whether its tag is there.
   version:
     name: Changelog
-    uses: ./.github/workflows/reusable-release-version.yml
+    uses: ./.github/workflows/reusable-version.yml
     permissions:
       contents: read
     with:
       changelog: tests/gomodule/CHANGELOG.md
       names: tests/gomodule/greet.go
       go-modules: tests/gomodule
-      publish: false
 
-  # Without publishing: it builds the archives of the stand-in module and checks them. The attestation and the upload are
-  # what is left to a caller.
+  # What a release of the stand-in module would publish. The attestation and the upload are what is left to a caller.
   release-go:
     name: Go archives
-    uses: ./.github/workflows/reusable-release-go.yml
+    uses: ./.github/workflows/reusable-go-archives.yml
     permissions:
       contents: read
     with:
       directory: tests/gomodule
-      publish: false

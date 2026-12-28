@@ -1,5 +1,6 @@
 # Go in the stages: what Build, Unit, Vuln and the fuzzing do with a module, the linting of reusable-go.yml, and the safeguards
 # of a Go release.
+require "digest"
 require "fileutils"
 require "json"
 require "open3"
@@ -14,7 +15,7 @@ end
 
 def fail!(message) = raise(message)
 
-# reusable-go.yml lints, and then calls the stages for Go alone, with what its own caller has given and granted.
+# reusable-go.yml lints, and then calls the stages for Go alone, with what its own caller has given.
 older = load_workflow(".github/workflows/reusable-go.yml")
 GATES = %w[build unit vuln].to_h { |stage| [stage, load_workflow(".github/workflows/reusable-gate-#{stage}.yml")] }.freeze
 fuzzing = load_workflow(".github/workflows/reusable-fuzz.yml")
@@ -25,10 +26,8 @@ handed.each do |stage, names|
     { "name" => stage.capitalize, "uses" => "./.github/workflows/reusable-gate-#{stage}.yml", "permissions" => { "contents" => "read" },
       "with" => { "technology" => "Go" }.merge(names.transform_values { |name| "${{ inputs.#{name} }}" }) }
 end
-called = older.dig("jobs", "fuzz")
-fail!("reusable-go.yml: it hands the fuzzing what its caller grants") unless called["uses"] == "./.github/workflows/reusable-fuzz.yml" && !called.key?("permissions") &&
-  called["with"] == { "seconds" => "${{ inputs.fuzz-seconds }}", "seconds-scheduled" => "${{ inputs.fuzz-seconds-scheduled }}" }
-fail!("reusable-go.yml: a caller switches off these two") unless older["jobs"].slice("vuln", "fuzz").transform_values { |job| job["if"] } == { "vuln" => "inputs.vuln", "fuzz" => "inputs.fuzz-seconds > 0" }
+fail!("reusable-go.yml: a caller switches off this one, and fuzzing is called beside it, because it logs issues") unless
+  older["jobs"]["vuln"]["if"] == "inputs.vuln" && older["jobs"].keys == %w[modules lint build unit vuln]
 jobs = older.fetch("jobs").slice("modules", "lint").merge(GATES.transform_values { |gate| gate["jobs"].values.last }, fuzzing["jobs"].slice("fuzz", "issues"))
 step = ->(job, name) { jobs.dig(job, "steps").find { |item| item["name"].to_s.start_with?(name) } || fail!("#{job}: missing step #{name}") }
 
@@ -309,7 +308,8 @@ fail!("generate: a stale artefact was accepted beside other line endings") if ok
 # fuzz: every fuzz test of the module, and of no other one in its folders; what breaks one is named, shown and kept.
 fuzz = step.call("fuzz", "Every fuzz test, for a while")
 fail!("fuzzing must be longer on a schedule") unless fuzz["env"] == { "SECONDS_EACH" => "${{ github.event_name == 'schedule' && inputs.seconds-scheduled || inputs.seconds }}", "JOB" => "${{ strategy.job-index }}" }
-fail!("reusable-go.yml: fuzzing is off until a caller asks for it") unless inputs.dig("fuzz-seconds", "default") == 0 && inputs.dig("fuzz-seconds-scheduled", "default") == 300
+fail!("reusable-fuzz.yml: half a minute for a change, and five on a schedule") unless
+  (fuzzing["on"] || fuzzing[true]).dig("workflow_call", "inputs").transform_values { |input| input["default"] } == { "seconds" => 30, "seconds-scheduled" => 300 }
 restore, save = ["Take up what earlier runs learned", "Keep what this run learned"].map { |name| step.call("fuzz", name).fetch("with") }
 fail!("reusable-go.yml: a run must take up what an earlier one kept") unless restore.values_at("path", "key") == save.values_at("path", "key") && save["key"].start_with?(restore["restore-keys"].strip)
 target = ->(name, body) { "package x\n\nimport \"testing\"\n\nfunc #{name}(f *testing.F) {\n\tf.Add([]byte(\"a\"))\n\tf.Fuzz(func(t *testing.T, data []byte) {\n\t\t#{body}\n\t})\n}\n" }
@@ -357,14 +357,10 @@ fail!("fuzz: a seed that breaks: #{FOUND}: #{out}") unless ok && FOUND.dig(0, "b
 ok, out = run_fuzz.call({ "a_test.go" => target.call("FuzzLoop", "for len(data) > 0 {\n\t\t}") })
 fail!("fuzz: a test that hardly ran has to be told: #{out}") unless ok && FOUND.empty? && out.include?("One of them may run without end") && out.include?("| hardly tried |")
 
-# The job that logs it runs nothing of the caller's, and holds what the caller grants.
+# The job that logs it runs nothing of the caller's, and it alone may write, and nothing but issues.
 issues = jobs.fetch("issues")
-fail!("reusable-go.yml: the job that logs has no permission of its own, no checkout, and runs only for a finding") if
-  issues.key?("permissions") || issues["steps"].any? { |item| item["uses"].to_s.include?("checkout") } || issues["if"] != "${{ !cancelled() && needs.fuzz.outputs.findings == 'true' }}"
-# A line at the top would hold for this job too, whatever the caller grants, so every other job names its own.
-fail!("reusable-go.yml: a permission at the top would take the caller's grant from the job that logs") if older.key?("permissions") || fuzzing.key?("permissions")
-bare = older["jobs"].except("fuzz").merge(fuzzing["jobs"].except("issues")).reject { |_, job| job["permissions"] == { "contents" => "read" } }.keys
-fail!("reusable-go.yml: #{bare} must name their permission, or they hold all that the caller grants") unless bare.empty?
+fail!("reusable-fuzz.yml: the job that logs writes issues, has no checkout, and runs only for a finding") if
+  issues["permissions"] != { "issues" => "write" } || issues["steps"].any? { |item| item["uses"].to_s.include?("checkout") } || issues["if"] != "${{ !cancelled() && needs.fuzz.outputs.findings == 'true' }}"
 logs = issues["steps"].last
 # Two modules write into one folder, so each file carries the number of its job, and where the folder is does not hang on how many there are.
 fail!("reusable-go.yml: what several jobs found has to end up in one folder") unless issues["steps"].first["with"] == { "pattern" => "fuzz-findings-*", "path" => "findings", "merge-multiple" => true } && logs["run"].include?("for file in findings/*.json; do")
@@ -407,7 +403,7 @@ fail!("issues: the same test at another place belongs to its issue: #{calls}: #{
 ok, out, calls, = log_issues.call([one, one.merge("title" => "Fuzzing: FuzzTwo in example.invalid/x breaks")])
 fail!("issues: each test gets an issue of its own: #{calls}: #{out}") unless ok && calls.size == 2
 ok, out, calls, = log_issues.call([one], can: false)
-fail!("issues: a token that may not write turns nothing red and is told: #{out}") unless ok && calls.empty? && out.include?("has to grant 'issues: write'")
+fail!("issues: a token that may not write turns nothing red and is told: #{out}") unless ok && calls.empty? && out.include?("A pull request from a fork may not write one.")
 hostile = one.merge("place" => "x --> <img src=x> `$(touch hacked)`")
 ok, out, _, bodies = log_issues.call([hostile])
 fail!("issues: a place is a name and nothing else: #{bodies}: #{out}") unless ok && bodies[0].lines.last == "<!-- fuzzing found: x--imgsrcx(touchhacked) -->\n"
@@ -462,56 +458,83 @@ in_folder = { "sub/go.mod" => MOD.sub("Repo", "Repo/sub"), "sub/lib.go" => LIB, 
   fail!("fetch: #{name} must be named: #{out}") unless out.include?("::error title=Go module::") && out.include?(message)
 end
 
+# A release of a Go module is two jobs: one builds, with the repository's own hooks in it, and may only read. The other builds
+# nothing, runs nothing of the repository's, and has none of its files but the archives.
+archives = load_workflow(".github/workflows/reusable-go-archives.yml")
 go_release = load_workflow(".github/workflows/reusable-release-go.yml")
-release_steps = go_release.dig("jobs", "release", "steps")
-ancestry = release_steps.index { |step| step["name"] == "Require the release tag on origin/main" }
-install = release_steps.index { |step| step["name"] == "Install goreleaser (checksum pinned)" }
-build = release_steps.index { |step| step["name"] == "Build the archives" }
-config = release_steps.index { |step| step["name"] == "Validate GoReleaser checksum configuration" }
-verify = release_steps.index { |step| step["name"] == "Verify configured GoReleaser checksums" }
-attest = release_steps.index { |step| step["name"] == "Attest build provenance" }
-upload = release_steps.index { |step| step["name"] == "Upload what was attested" }
+build_steps = archives.dig("jobs", "archives", "steps")
+publish_steps = go_release.dig("jobs", "publish", "steps")
+place = ->(steps, name) { steps.index { |item| item["name"] == name } || fail!("release go: no step #{name}") }
+ancestry, install, config, build, verify, keep = ["Require the release tag on origin/main", "Install goreleaser (checksum pinned)", "Validate GoReleaser checksum configuration",
+  "Build the archives", "Verify configured GoReleaser checksums", "Keep the archives for the job that publishes"].map { |name| place.call(build_steps, name) }
+fail!("reusable-go-archives.yml: the tag, the tool and the configuration are checked before anything is built, and what was built before it is kept") unless
+  ancestry < install && install < config && config < build && build < verify && verify < keep && keep == build_steps.size - 1
+fail!("reusable-go-archives.yml: goreleaser comes from its release and is checked before it is unpacked") unless
+  build_steps[install]["run"].match?(%r{goreleaser/releases/download/v\$GORELEASER_VERSION/.*\$GORELEASER_SHA256 .*sha256sum -c -.*tar xzf}m) && archives.dig("env", "GORELEASER_SHA256").to_s.match?(/\A[0-9a-f]{64}\z/)
+fail!("reusable-go-archives.yml: release commands must use the installed Go toolchain") unless archives.dig("env", "GOTOOLCHAIN") == "local"
+fail!("reusable-go-archives.yml: checksum configuration must fix the attested filename and algorithm") unless
+  ['.checksum.name_template // ""', '.checksum.algorithm // "sha256"', ".checksum.disable // false", ".checksum.split // false", "checksums.txt", "sha256"].all? { |part| build_steps[config]["run"].include?(part) }
+fail!("reusable-go-archives.yml: it may read, and holds no token") unless archives.dig("jobs", "archives", "permissions") == { "contents" => "read" } && !archives.to_s.match?(/github\.token|secrets\./)
+only = build_steps.select { |item| item.key?("if") }.to_h { |item| [item["name"], item["if"]] }
+fail!("reusable-go-archives.yml: only a release is held to its tag: #{only}") unless only == { "Require the release tag on origin/main" => "inputs.release" }
+asks = ->(flow) { (flow["on"] || flow[true]).dig("workflow_call", "inputs").transform_values { |input| input["default"] } }
+fail!("release go: the module at the root unless told otherwise") unless asks.call(archives) == { "directory" => ".", "release" => false } && asks.call(go_release) == { "directory" => "." }
 
-fail!("reusable-release-go.yml: tag ancestry must be checked before GoReleaser") unless ancestry && install && build && ancestry < install && ancestry < build
-fail!("reusable-release-go.yml: goreleaser comes from its release and is checked before it is unpacked") unless
-  release_steps[install]["run"].match?(%r{goreleaser/releases/download/v\$GORELEASER_VERSION/.*\$GORELEASER_SHA256 .*sha256sum -c -.*tar xzf}m) && go_release.dig("env", "GORELEASER_SHA256").to_s.match?(/\A[0-9a-f]{64}\z/)
-fail!("reusable-release-go.yml: release commands must use the installed Go toolchain") unless go_release.dig("env", "GOTOOLCHAIN") == "local"
-fail!("reusable-release-go.yml: checksum configuration must be validated before publishing") unless config && build && config < build
-fail!("reusable-release-go.yml: checksum configuration must fix the attested filename and algorithm") unless release_steps[config].dig("run").include?(".checksum.name_template // \"\"") &&
-  release_steps[config].dig("run").include?(".checksum.algorithm // \"sha256\"") &&
-  release_steps[config].dig("run").include?(".checksum.disable // false") &&
-  release_steps[config].dig("run").include?(".checksum.split // false") &&
-  release_steps[config].dig("run").include?("checksums.txt") && release_steps[config].dig("run").include?("sha256")
-fail!("reusable-release-go.yml: checksums must be verified before attestation") unless verify && attest && verify < attest
-fail!("reusable-release-go.yml: checksum verification must validate every checksum") unless release_steps[verify].dig("run").include?("sha256sum --check --strict checksums.txt")
-
-# One job, two ways: a release, or every archive built and checked and nothing published. ci.yml runs the second
-# on the stand-in module, so the caller's grant decides what the job may do, and only the upload holds the token.
-fail!("reusable-release-go.yml: the caller's grant must decide what the job may do") if go_release.key?("permissions") || go_release.dig("jobs", "release").key?("permissions")
-release_inputs = (go_release["on"] || go_release[true]).dig("workflow_call", "inputs")
-fail!("reusable-release-go.yml: it must release the module at the root unless told otherwise") unless release_inputs.dig("publish", "default") == true && release_inputs.dig("directory", "default") == "."
-# Whoever forgot a permission is stopped at the attestation, and nothing is on the release yet.
-fail!("reusable-release-go.yml: nothing may be uploaded before it is attested") unless attest && upload && attest < upload && upload == release_steps.size - 1
-only = release_steps.select { |step| step.key?("if") }.to_h { |step| [step["name"], step["if"]] }
-fail!("reusable-release-go.yml: only a release may be held to its tag, attested and uploaded: #{only}") unless
-  only == ["Require the release tag on origin/main", "Attest build provenance", "Upload what was attested"].to_h { |name| [name, "inputs.publish"] }
-fail!("reusable-release-go.yml: only the upload may hold the token") unless release_steps.select { |step| step.to_s.include?("github.token") }.map { |step| step["name"] } == ["Upload what was attested"]
-fail!("templates/release-go.yml: a release needs three permissions") unless
-  load_workflow("templates/release-go.yml").dig("jobs", "release", "permissions") == { "contents" => "write", "id-token" => "write", "attestations" => "write" }
+fail!("reusable-release-go.yml: it takes the archives of a release from the job that may only read") unless go_release["jobs"].keys == %w[archives publish] && go_release.dig("jobs", "archives") ==
+  { "name" => "Archives", "uses" => "./.github/workflows/reusable-go-archives.yml", "permissions" => { "contents" => "read" }, "with" => { "directory" => "${{ inputs.directory }}", "release" => true } }
+THREE = { "contents" => "write", "id-token" => "write", "attestations" => "write" }.freeze
+fail!("reusable-release-go.yml: publishing needs three permissions, and so does its caller") unless go_release.dig("jobs", "publish", "permissions") == THREE &&
+  load_workflow("templates/release-go.yml").dig("jobs", "release", "permissions") == THREE
+# Nothing is uploaded that was not attested, and nothing is attested that is not what was built.
+fail!("reusable-release-go.yml: take, check, attest, upload, and nothing else: #{publish_steps.map { |item| item['name'] }}") unless
+  publish_steps.map { |item| [item["name"], item["uses"]&.split("@")&.first] } == [["Take the archives", "actions/download-artifact"], ["Hold them to their checksums once more", nil],
+    ["Attest build provenance", "actions/attest-build-provenance"], ["Upload what was attested", nil]] && publish_steps.none? { |item| item.key?("if") }
+fail!("reusable-release-go.yml: what is taken, checked, attested and uploaded has to be the same") unless
+  build_steps[keep]["with"].slice("name", "path") == { "name" => "${{ steps.verify.outputs.artifact }}", "path" => "${{ runner.temp }}/archives" } && build_steps[verify]["id"] == "verify" &&
+  archives.dig("jobs", "archives", "outputs") == { "artifact" => "${{ steps.verify.outputs.artifact }}" } && (archives["on"] || archives[true]).dig("workflow_call", "outputs", "artifact", "value") == "${{ jobs.archives.outputs.artifact }}" &&
+  publish_steps[0]["with"] == { "name" => "${{ needs.archives.outputs.artifact }}", "path" => "archives" } &&
+  publish_steps.values_at(1, 3).all? { |item| item["working-directory"] == "archives" } && publish_steps[2]["with"] == { "subject-checksums" => "archives/checksums.txt" }
+fail!("reusable-release-go.yml: only the upload may hold the token") unless publish_steps.select { |item| item.to_s.include?("github.token") }.map { |item| item["name"] } == ["Upload what was attested"]
 # What goreleaser and gh are told, by stand-ins that say it: no build publishes, and what checksums.txt names is uploaded, no more.
-told = lambda do |index, tool, files, env|
+told = lambda do |body, tool, files, env|
   Dir.mktmpdir("release-go-") do |bin|
     File.write(File.join(bin, tool), "#!/usr/bin/env bash\nprintf '%s|' \"$@\"\n")
     File.chmod(0o755, File.join(bin, tool))
-    run_go_step(release_steps[index]["run"], files, env: { "PATH" => "#{bin}:#{ENV.fetch('PATH')}" }.merge(env), commit: false)
+    run_go_step(body, files, env: { "PATH" => "#{bin}:#{ENV.fetch('PATH')}" }.merge(env), commit: false)
   end
 end
-{ "true" => "release|--clean|--skip=publish|", "false" => "release|--clean|--snapshot|" }.each do |publish, words|
-  ok, out = told.call(build, "goreleaser", {}, { "PUBLISH" => publish })
-  fail!("release go: with publish #{publish}: #{out}") unless ok && out == words
+{ "true" => "release|--clean|--skip=publish|", "false" => "release|--clean|--snapshot|" }.each do |release, words|
+  ok, out = told.call(build_steps[build]["run"], "goreleaser", {}, { "RELEASE" => release })
+  fail!("release go: with release #{release}: #{out}") unless ok && out == words
 end
+# Only what checksums.txt names goes on to the job that publishes, and nothing does that is not what goreleaser has written down.
+built = { "greet_1.2.0_linux_amd64.tar.gz" => "an archive\n", "greet 1.2.0 windows.zip" => "another\n" }
+sums_of = ->(files) { files.map { |name, body| "#{Digest::SHA256.hexdigest(body)}  #{name}\n" }.join }
+KEPT = []
+hand_on = lambda do |files, directory = "."|
+  Dir.mktmpdir("archives-") do |temp|
+    said = File.join(temp, "said")
+    ok, out = run_go_step(build_steps[verify]["run"], files.transform_keys { |name| "dist/#{name}" }, env: { "RUNNER_TEMP" => temp, "GITHUB_OUTPUT" => said, "DIRECTORY" => directory }, commit: false)
+    KEPT << (File.exist?(said) ? File.read(said) : nil)
+    [ok, out, Dir.children(temp).include?("archives") ? Dir.children(File.join(temp, "archives")).sort : []]
+  end
+end
+ok, out, taken = hand_on.call(built.merge("checksums.txt" => sums_of.call(built), "metadata.json" => "{}"))
+fail!("release go: what is handed on: #{taken}: #{out}") unless ok && taken == [*built.keys, "checksums.txt"].sort
+# Two modules that are released in one run may not take each other's archives.
+%w[tools/x tools-x .].each { |directory| hand_on.call(built.merge("checksums.txt" => sums_of.call(built)), directory) }
+fail!("release go: the archives of each module need a name of their own: #{KEPT}") unless KEPT.all?(/\Aartifact=go-archives-\h{12}\n\z/) && KEPT.first == KEPT.last && KEPT.uniq.size == 3
+{ "another file than was written down" => built.merge("greet 1.2.0 windows.zip" => "changed\n", "checksums.txt" => sums_of.call(built)), "no manifest" => built,
+  "a file that is gone" => built.first(1).to_h.merge("checksums.txt" => sums_of.call(built)) }.each do |what, files|
+  ok, out, taken = hand_on.call(files)
+  fail!("release go: #{what} was handed on: #{taken}: #{out}") if ok || !taken.empty?
+end
+ok, = run_go_step(publish_steps[1]["run"], built.merge("checksums.txt" => sums_of.call(built)), commit: false)
+fail!("release go: the archives as they were built are refused") unless ok
+ok, = run_go_step(publish_steps[1]["run"], built.merge("checksums.txt" => sums_of.call(built), built.keys.last => "changed\n"), commit: false)
+fail!("release go: an archive that was changed on the way would be attested") if ok
 sums = "#{'a' * 64}  greet_1.2.0_linux_amd64.tar.gz\n#{'b' * 64} *greet 1.2.0 windows.zip\n"
-ok, out = told.call(upload, "gh", { "checksums.txt" => sums, "metadata.json" => "{}" }, { "GITHUB_REF_NAME" => "v1.2.0" })
+ok, out = told.call(publish_steps[3]["run"], "gh", { "checksums.txt" => sums, "metadata.json" => "{}" }, { "GITHUB_REF_NAME" => "v1.2.0" })
 fail!("release go: the upload has to take what checksums.txt names, and the file itself: #{out}") unless
   ok && out == "release|upload|v1.2.0|--repo|Owner/Repo|greet_1.2.0_linux_amd64.tar.gz|greet 1.2.0 windows.zip|checksums.txt|"
 

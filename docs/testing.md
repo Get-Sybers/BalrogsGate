@@ -9,7 +9,7 @@ calls BalrogsGate gets.
 | What it is | The tests in `tests/`, the Molecule scenarios, and each stage run on a stand-in | An ordinary repository: hello, world, in every technology that a stage knows |
 | What it runs | The commit of the pull request | `main` of BalrogsGate, or [a branch](#trying-a-branch-before-it-is-merged) |
 | When | On every pull request, and before a release | When BalrogsGate has a new release, and when somebody asks for it |
-| It passes when | It is green | The clean repository is green, and each mistake is refused by the right gate |
+| It passes when | It is green | The clean repository is green, and each mistake is refused by the right stage |
 
 ## In BalrogsFurnace
 
@@ -28,20 +28,23 @@ release, because it is there to find a fault before the release. So it switches 
 ### A test case is a branch
 
 `main` of BalrogsFurnace has no mistake in it and has to be green. Each branch
-`case/<gate>-<mistake>` is `main` with one mistake, as somebody would make it. **A case that is
+`case/<stage>-<mistake>` is `main` with one mistake, as somebody would make it. **A case that is
 red has passed**, if three things are so:
 
-1. The gate in the name of the branch has failed.
-2. No gate behind that one has started.
-3. The log of that gate gives the reason that the case names in its commit message.
+1. The stage in the name of the branch has failed.
+2. No stage behind that one has started.
+3. The log of that stage gives the reason that the case names in its commit message.
 
 A case that is green, or red somewhere else, shows a fault of BalrogsGate.
 
-| Gate | The mistakes there is a case for |
+| Stage | The mistakes there is a case for |
 | --- | --- |
 | `screen` | A key among the settings, an action that is not pinned, a mandatory file that is gone, a collection from Ansible Galaxy |
 | `lint` | A link that leads nowhere, Go without gofmt, a `go.sum` or a `requirements.yml` that is missing, an image from `latest`, a shell variable without quotes, a command that no document names, a changelog that a release could not read, a hook that asks for the rights of root |
-| `unit`, `integration` | A test that fails, one for each technology that has tests there |
+| `build` | Go that does not compile on Windows |
+| `unit` | A test that fails, in Go and in the shell |
+| `vuln` | A Go module and a base image with a known vulnerability |
+| `integration` | A collection and an image that can be made and do not do what they are for |
 
 ### Running the cases
 
@@ -70,7 +73,7 @@ mistake gets to see:
 ```bash
 gh pr create --repo Get-Sybers/BalrogsFurnace --draft --base main \
   --head case/lint-link --title "test: case/lint-link" \
-  --body "The gate in the name of the branch has to refuse this."
+  --body "The stage in the name of the branch has to refuse this."
 ```
 
 - **Close the pull request and keep the branch.** A case is never merged, and a draft cannot
@@ -86,7 +89,7 @@ The action that [releases a version](secure-release.md#how-balrogsgate-is-releas
 
 ### Trying a branch before it is merged
 
-A change of a gate can be tried there while its pull request in BalrogsGate is open. `uses:`
+A change of a stage can be tried there while its pull request in BalrogsGate is open. `uses:`
 takes no variable, so the branch is written into `ci.yml`, in a branch of BalrogsFurnace:
 
 ```bash
@@ -100,17 +103,17 @@ gh pr create --draft --base main --title "ci: try my-branch of BalrogsGate" \
   --body "Has to be green."
 ```
 
-Start from `origin/case/<gate>-<mistake>` in place of `origin/main` to see what the branch
+Start from `origin/case/<stage>-<mistake>` in place of `origin/main` to see what the branch
 makes of a mistake. Close the pull request and delete the branch afterwards.
 
 ### Adding a case
 
-A gate that refuses something new gets a case, and so does a fault that a caller has found.
+A check that refuses something new gets a case, and so does a fault that a caller has found.
 
-1. Branch from `main` as `case/<gate>-<mistake>`. The gate is the first one that has to refuse it.
+1. Branch from `main` as `case/<stage>-<mistake>`. The stage is the first one that has to refuse it.
 2. Make one mistake, in one commit. With two, the second could hide that the first is let through.
 3. Make up every key and password. The repository is public.
-4. End the commit message with `Refused-because:` and what the log of the gate says, such as
+4. End the commit message with `Refused-because:` and what the log of the stage says, such as
    `Refused-because: go.sum is missing`. Take words that a run without the mistake does not show.
 5. Push the branch and run the cases.
 

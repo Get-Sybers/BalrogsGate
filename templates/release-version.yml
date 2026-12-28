@@ -26,11 +26,9 @@ jobs:
   # Which version it is, and its notes.
   version:
     name: Version
-    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-release-version.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-version.yml@REPLACE_WITH_BALROGSGATE_VERSION
     permissions:
       contents: read
-    with:
-      publish: false
 
   stages:
     name: Stages

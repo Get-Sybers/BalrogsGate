@@ -121,7 +121,10 @@ fail!("release.yml: its order is #{release.transform_values { |job| needs(job) }
 fail!("release.yml: it calls ci.yml and the release checks, whether it publishes or not") unless
   release["stages"].slice("uses", "if") == { "uses" => "./#{FLOWS}/ci.yml" } && release["release"].slice("uses", "if") == { "uses" => "./#{FLOWS}/release-checks.yml" }
 fail!("release.yml: it publishes when it is told to, and nothing else may write") unless release["publish"]["if"] == "${{ inputs.publish }}" && release["publish"]["permissions"] == { "contents" => "write" } &&
-  release.except("publish", "cases").values.all? { |job| job["permissions"] == { "contents" => "read" } } && release["version"]["with"] == { "publish" => false }
+  release.slice("version", "stages").values.all? { |job| job["permissions"] == { "contents" => "read" } } && release["release"]["permissions"] == { "contents" => "read", "issues" => "write" }
+fail!("release.yml: whoever only looks at the version calls what could not release it") unless release["version"]["uses"] == "./#{FLOWS}/reusable-version.yml" && release["publish"]["uses"] == "./#{FLOWS}/reusable-release-version.yml"
+fail!("release-checks.yml: fuzzing logs issues, and nothing else there may write") unless
+  own["release-checks.yml"]["jobs"].select { |_, job| job["permissions"].value?("write") }.transform_values { |job| job["permissions"] } == { "fuzz" => { "contents" => "read", "issues" => "write" } }
 
 # The release that a repository copies has the same shape, without what only BalrogsGate needs.
 copied = load("templates/release-version.yml")
@@ -129,14 +132,15 @@ fail!("templates/release-version.yml starts on #{on(copied).keys}") unless on(co
 same = ->(jobs) { jobs.transform_values { |job| job.slice("name", "if", "permissions", "with") } }
 fail!("templates/release-version.yml: it reads the version, runs every stage, and then publishes") unless
   copied["jobs"].transform_values { |job| needs(job) } == { "version" => [], "stages" => ["version"], "publish" => ["stages"] } &&
-  copied.dig("jobs", "stages", "uses") == "./#{FLOWS}/ci.yml" && same.call(copied["jobs"]) == same.call(release.slice("version", "stages", "publish"))
+  copied["jobs"].transform_values { |job| job["uses"][/reusable-[a-z-]+|ci/] } == { "version" => "reusable-version", "stages" => "ci", "publish" => "reusable-release-version" } && same.call(copied["jobs"]) == same.call(release.slice("version", "stages", "publish"))
 
 # ---- nothing stands idle: a reusable workflow is called by one here, or a test runs it from its first step to its last
-WHOLE = { "reusable-release-image.yml" => "release-image-registry", "reusable-update.yml" => "update-run", "reusable-release.yml" => "controller-run", "reusable-rules.yml" => "controller-run" }.freeze
+WHOLE = { "reusable-release-image.yml" => "integration/release-image-registry", "reusable-update.yml" => "integration/update-run", "reusable-release.yml" => "integration/controller-run",
+          "reusable-rules.yml" => "integration/controller-run", "reusable-release-ask.yml" => "unit/release-image", "reusable-release-go.yml" => "unit/go_workflow" }.freeze
 called = own.values.flat_map { |flow| flow["jobs"].values.filter_map { |job| job["uses"]&.delete_prefix("./#{FLOWS}/") } }.uniq
 idle = own.keys.grep(/\Areusable-/) - called - WHOLE.keys
 fail!("no workflow here calls these, and no test runs them whole: #{idle}") unless idle.empty?
-WHOLE.each { |flow, test| fail!("#{test}.rb does not run #{flow}") unless File.read(File.join(ROOT, "tests/integration/#{test}.rb")).include?(flow) }
+WHOLE.each { |flow, test| fail!("#{test}.rb does not run #{flow}") unless File.read(File.join(ROOT, "tests/#{test}.rb")).include?(flow) }
 fail!("release-checks.yml: a job that is not shown by a name") unless own["release-checks.yml"]["jobs"].values.all? { |job| job["name"] }
 
 puts "stages: ok"
