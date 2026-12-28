@@ -24,11 +24,9 @@ concurrency:
 jobs:
   version:
     name: Version
-    uses: ./.github/workflows/reusable-release-version.yml
+    uses: ./.github/workflows/reusable-version.yml
     permissions:
       contents: read
-    with:
-      publish: false
 
   # Every stage below this one.
   stages:
@@ -46,6 +44,7 @@ jobs:
     uses: ./.github/workflows/release-checks.yml
     permissions:
       contents: read
+      issues: write # what fuzzing finds
 
   publish:
     name: Publish

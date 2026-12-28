@@ -82,10 +82,13 @@ end
 # Reusable workflows: within each, every job after the first waits for an earlier one.
 ORDER = {
   "reusable-fuzz.yml" => { "fuzz" => "find", "issues" => "fuzz" },
-  "reusable-go.yml" => { "lint" => "modules", "build" => "lint", "unit" => "build", "vuln" => "unit", "fuzz" => "unit" },
+  "reusable-go.yml" => { "lint" => "modules", "build" => "lint", "unit" => "build", "vuln" => "unit" },
   "reusable-ansible.yml" => { "sanity" => "collection", "build" => %w[collection sanity], "unit" => "build", "integration" => "unit" },
   "reusable-container.yml" => { "hadolint" => "images", "build" => "hadolint", "vuln" => "build", "integration" => "vuln" },
-  "reusable-release-image.yml" => { "ask" => "ready", "candidate" => "ready", "publish" => %w[ready candidate], "answer" => %w[ready candidate publish] },
+  "reusable-links.yml" => { "report" => "links" },
+  "reusable-release-go.yml" => { "publish" => "archives" },
+  "reusable-release-image.yml" => { "candidate" => "ready", "publish" => %w[ready candidate] },
+  "reusable-release-version.yml" => { "release" => "read", "served" => %w[read release] },
   "reusable-release.yml" => { "test" => "lint", "build" => "test", "deploy-staging" => "build", "deploy-production" => "deploy-staging" }
 }.freeze
 ORDER.each do |file, edges|

@@ -5,7 +5,7 @@
 # .pre-commit-config.yaml; the two configuration files sit under .github/ or at
 # the root (.github/ wins).
 #
-# This file takes no permission away at the top: `fuzz` hands on what the caller grants, `issues: write` or nothing.
+# It only reads. Fuzzing is reusable-fuzz.yml, which a caller that wants it calls beside this one, because it logs issues.
 name: Reusable | Go
 
 on:
@@ -33,18 +33,12 @@ on:
         description: GOOS/GOARCH pairs, separated by spaces, that every module also has to build for with cgo off
         type: string
         default: ""
-      fuzz-seconds:
-        description: Seconds that each fuzz test runs for a change; 0, the default, leaves fuzzing off, on a schedule too
-        type: number
-        default: 0
-      fuzz-seconds-scheduled:
-        description: Seconds that each fuzz test runs on a schedule
-        type: number
-        default: 300
       get-accessors:
         description: Accept exported Get names, for a module that mirrors a foreign API
         type: boolean
         default: false
+
+permissions: {}
 
 defaults:
   run:
@@ -351,14 +345,3 @@ jobs:
       contents: read
     with:
       technology: Go
-
-  # It holds what the caller grants, `issues: write` or nothing: to name it here would break who does not grant it.
-  fuzz: # zizmor: ignore[excessive-permissions]
-    name: Fuzz
-    needs:
-      - unit
-    if: inputs.fuzz-seconds > 0
-    uses: ./.github/workflows/reusable-fuzz.yml
-    with:
-      seconds: ${{ inputs.fuzz-seconds }}
-      seconds-scheduled: ${{ inputs.fuzz-seconds-scheduled }}

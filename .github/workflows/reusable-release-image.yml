@@ -16,8 +16,9 @@
 #     first job stops unless the owner is its one reviewer, administrators
 #     cannot skip the question, and only the default branch may use it.
 #   - GitHub has no required reviewers for a private repository on a personal
-#     plan. There the run opens an issue that asks the owner, and ends. The
-#     owner's comment `approve` on it starts the run that releases.
+#     plan. There the caller has a second job, reusable-release-ask.yml, which
+#     opens an issue that asks the owner, and the run ends. The owner's comment
+#     `approve` on it starts the run that releases.
 # A run that is repeated asks again.
 #
 # On a pull request that changes the caller, the first job checks all that the
@@ -55,6 +56,33 @@ on:
         description: Move the tag latest to the released version too
         type: boolean
         default: false
+    outputs:
+      next:
+        description: What comes next, as in ask, release, rejected or nothing, for reusable-release-ask.yml
+        value: ${{ jobs.ready.outputs.next }}
+      kind:
+        description: What is released, image or template
+        value: ${{ jobs.ready.outputs.kind }}
+      name:
+        description: Its name
+        value: ${{ jobs.ready.outputs.name }}
+      latest:
+        description: Whether the tag latest moves too
+        value: ${{ jobs.ready.outputs.latest }}
+      image:
+        description: The image it is published as, without its version
+        value: ${{ jobs.ready.outputs.image }}
+      version:
+        description: Its version, as in v1.2.3
+        value: ${{ jobs.ready.outputs.version }}
+      digest:
+        description: The digest that was built and scanned
+        value: ${{ jobs.candidate.outputs.digest }}
+      published:
+        description: The word success once the version is published and its commit has the Git tag, and nothing or another word otherwise
+        value: ${{ jobs.publish.outputs.published }}
+
+permissions: {}
 
 env:
   REGISTRY: ghcr.io
@@ -76,7 +104,7 @@ defaults:
 jobs:
   ready:
     name: The release may be made
-    # A comment counts when it is the owner's, on an issue in which `ask` asked. Every other one starts nothing.
+    # A comment counts when it is the owner's, on an issue in which this workflow asked. Every other one starts nothing.
     if: >-
       github.event_name != 'issue_comment' ||
       (github.event.comment.user.login == github.repository_owner &&
@@ -142,13 +170,18 @@ jobs:
           }
           plain='^[a-z0-9]+([._-]+[a-z0-9]+)*$'
           next=release
-          if [[ "$EVENT" == pull_request ]]; then
-            # The file that calls this, as the pull request has it.
+          if [[ "$EVENT" == pull_request || "$PRIVATE" == true ]]; then
+            # The file that calls this, as this commit has it.
             caller="${CALLER#"$GITHUB_REPOSITORY"/}"
             caller="$(yq -o=json '.' "${caller%@*}")"
+          fi
+          if [[ "$PRIVATE" == true ]]; then
+            jq -e '.on.issue_comment.types == ["created"] and any(.jobs[]; .uses // "" | contains("/reusable-release-ask.yml@"))' <<< "$caller" > /dev/null \
+              || bad "In a private repository the caller needs the trigger 'issue_comment' with the type 'created', and the job that calls reusable-release-ask.yml, as in templates/release-template.yml. The owner is asked there."
+          fi
+          if [[ "$EVENT" == pull_request ]]; then
             kind="$(jq -r '.on.workflow_dispatch.inputs // {} | [("image", "template") as $kind | select((.[$kind].options // []) != []) | $kind] | join(" ")' <<< "$caller")"
             [[ "$kind" == image || "$kind" == template ]] || bad "The caller has to offer its images, or its templates, as the options of an input 'image' or 'template'."
-            [[ "$PRIVATE" != true ]] || jq -e '.on.issue_comment.types == ["created"]' <<< "$caller" > /dev/null || bad "In a private repository the caller needs the trigger 'issue_comment' with the type 'created', or the owner's answer starts nothing."
             names="$(jq -r --arg kind "$kind" '.on.workflow_dispatch.inputs[$kind].options | map(tostring) | join("\n")' <<< "$caller")"
             while read -r name; do
               [[ "$name" =~ $plain ]] || bad "The caller offers '$name', and a name has to be one lower-case name, such as my-tool."
@@ -318,56 +351,6 @@ jobs:
             printf '%s\n' "$answer"
             exit 1
           fi
-
-  ask:
-    name: Ask the owner
-    needs:
-      - ready
-    if: needs.ready.outputs.next == 'ask'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    # No permission of its own, or every public caller would have to grant `issues: write` too. It runs nothing of the caller's.
-    steps:
-      - name: Open the issue the owner answers in
-        env:
-          GH_TOKEN: ${{ github.token }}
-          KIND: ${{ needs.ready.outputs.kind }}
-          NAME: ${{ needs.ready.outputs.name }}
-          LATEST: ${{ needs.ready.outputs.latest }}
-          IMAGE: ${{ needs.ready.outputs.image }}
-          VERSION: ${{ needs.ready.outputs.version }}
-        run: |
-          set -euo pipefail
-          export GH_REPO="$GITHUB_REPOSITORY"
-          # One question about an image at a time: an older one was about something else.
-          gh issue list --state open --author "app/github-actions" --limit 200 --json number,title,body \
-            | jq -r --arg title "Release $NAME v" '.[] | select((.title | startswith($title)) and (.body | contains("<!-- balrogsgate release {"))) | .number' \
-            | while read -r number; do gh issue close "$number" --reason "not planned" --comment "Replaced by a newer request." < /dev/null; done
-          before="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$NAME/v" --jq '.[].ref | ltrimstr("refs/tags/")' | sort -V | tail -1)"
-          asked="$(jq -cn --arg kind "$KIND" --arg name "$NAME" --argjson latest "$LATEST" --arg version "$VERSION" --arg commit "$GITHUB_SHA" \
-            '{image: (if $kind == "image" then $name else "" end), template: (if $kind == "template" then $name else "" end), latest: $latest, version: $version, commit: $commit}')"
-          {
-            echo "@$GITHUB_REPOSITORY_OWNER, may this be released?"
-            echo
-            echo "| | |"
-            echo "| --- | --- |"
-            echo "| ${KIND^} | \`$NAME\` |"
-            echo "| Version | \`$VERSION\` |"
-            echo "| Commit | [\`${GITHUB_SHA:0:7}\`]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA) |"
-            if [[ -n "$before" ]]; then echo "| Changes | [since \`$before\`]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$before...$GITHUB_SHA) |"; fi
-            echo "| Goes to | \`$IMAGE:$VERSION\` |"
-            echo
-            echo "Answer with a comment here:"
-            echo
-            echo "- \`approve\` builds it from exactly this commit, scans it and publishes it."
-            echo "- \`reject\` closes this request."
-            echo
-            echo "Only your answer counts, and it is good for one run."
-            echo
-            echo "<!-- balrogsgate release $asked -->"
-          } > "$RUNNER_TEMP/question.md"
-          url="$(gh issue create --title "Release $NAME $VERSION" --assignee "$GITHUB_REPOSITORY_OWNER" --body-file "$RUNNER_TEMP/question.md")"
-          echo "Asked in $url. This run releases nothing." | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
   candidate:
     name: Build and scan the candidate
@@ -702,6 +685,8 @@ jobs:
       packages: write
       id-token: write
       attestations: write
+    outputs:
+      published: ${{ steps.tagged.outcome }}
     steps:
       - name: The digest is of this approved run
         env:
@@ -772,6 +757,7 @@ jobs:
           subject-digest: ${{ needs.candidate.outputs.digest }}
           push-to-registry: true
       - name: Tag the commit
+        id: tagged
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.ready.outputs.tag }}
@@ -780,35 +766,3 @@ jobs:
             gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA" > /dev/null
           fi
           echo "The commit has the Git tag $TAG." | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
-
-  answer:
-    name: Tell the owner what became of it
-    needs:
-      - ready
-      - candidate
-      - publish
-    # After an answer of the owner's, whatever became of the release. A comment that is none leaves `ready` with `nothing`.
-    if: always() && github.event_name == 'issue_comment' && needs.ready.result != 'skipped' && needs.ready.outputs.next != 'nothing'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    # No permission of its own, as for `ask`.
-    steps:
-      - name: Answer in the issue
-        env:
-          DIGEST: ${{ needs.candidate.outputs.digest }}
-          GH_TOKEN: ${{ github.token }}
-          IMAGE: ${{ needs.ready.outputs.image }}
-          ISSUE: ${{ github.event.issue.number }}
-          NEXT: ${{ needs.ready.outputs.next }}
-          PUBLISHED: ${{ needs.publish.result }}
-          VERSION: ${{ needs.ready.outputs.version }}
-        run: |
-          export GH_REPO="$GITHUB_REPOSITORY"
-          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          if [[ "$PUBLISHED" == success ]]; then
-            gh issue close "$ISSUE" --reason completed --comment "Released \`$IMAGE:$VERSION\` as \`$DIGEST\` ([run]($run))."
-          elif [[ "$NEXT" == rejected ]]; then
-            gh issue close "$ISSUE" --reason "not planned" --comment "Rejected, and nothing was released."
-          else
-            gh issue comment "$ISSUE" --body "Nothing was released: [the run]($run) says why. \`approve\` tries again, if the default branch has not moved on."
-          fi

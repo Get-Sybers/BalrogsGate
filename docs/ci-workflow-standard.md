@@ -39,9 +39,12 @@ the callers that have not moved yet.
 | Verdict | `reusable-all-green.yml` | Hold every job to what the plan asked of it; the caller's `all_green` passes the result on | All `ci-*.yml` |
 | Beside | `reusable-tested.yml` | Name each changed file that no CI job runs; fails on one and blocks nothing | BalrogsGate's own `ci.yml`; a caller [adds the job](caller-implementation.md#naming-what-ci-cannot-run) |
 | Release | `reusable-release.yml` | lint -> test -> build once -> `staging` -> `production` | `release.yml` |
-| Release | `reusable-release-go.yml` | tag ancestry check -> goreleaser builds, without a token -> checksums verified -> build-provenance attestation -> upload of what was attested; with `publish` off, every archive built and checked and nothing published | `release-go.yml` |
+| Release | `reusable-go-archives.yml` | For a release the tag ancestry check -> goreleaser builds -> checksums verified. It may only read | `release-go.yml`, through the next one |
+| Release | `reusable-release-go.yml` | Take the archives of the one above -> checksums verified again -> build-provenance attestation -> upload of what was attested | `release-go.yml` |
 | Release | `reusable-release-image.yml` | a container image or an LXC template: refuse what may not be released -> ask the owner, whom nobody can stand in for -> build and push a candidate -> scan its digest -> give that digest its version, a signature, a provenance attestation and a Git tag | `release-image.yml`, `release-template.yml` |
-| Release | `reusable-release-version.yml` | Read the newest version section of the changelog -> hold the named files to it -> tag and release it on the default branch unless its tag is there | `release-version.yml`, or a [`release` job](caller-implementation.md#releasing-the-version-the-changelog-names) in a `ci-*.yml` |
+| Release | `reusable-release-ask.yml` | For a private repository: ask its owner in an issue, and say there what became of the release | `release-template.yml` |
+| Release | `reusable-version.yml` | Read the newest version section of the changelog -> hold the named files to it -> say what a release would make. It may only read | `release-version.yml` |
+| Release | `reusable-release-version.yml` | Read the version with the one above -> tag and release it on the default branch unless its tag is there | `release-version.yml`, or a [`release` job](caller-implementation.md#releasing-the-version-the-changelog-names) in a `ci-*.yml` |
 | Schedule | `reusable-links.yml` | Nightly external links into one report issue | `links.yml` |
 | Schedule | `reusable-update.yml` | Weekly: find what can be raised (`prek update --cooldown-days 7`, an optional repository command) -> open or refresh one signed PR with the owner's token | `update.yml` |
 | Schedule | `reusable-rules.yml` | Nightly: the default branch requires `all_green`, and each rule file is the ruleset in force | `rules.yml` |
@@ -482,12 +485,12 @@ code, moving design notes into `docs/`, or splitting the file.
   alike.
 - The Go release workflow verifies the tag is reachable from `origin/main`
   before running GoReleaser and requires an explicitly configured SHA-256
-  `checksums.txt` manifest (enabled and unsplit). GoReleaser builds without a
-  token and publishes nothing; the workflow attests the files that the manifest
-  names and uploads them only then, so nothing is on a release without its
-  attestation. With `publish` off it needs
-  `contents: read` alone, so a pull request can prove the archives before the
-  merge. Prek is installed
+  `checksums.txt` manifest (enabled and unsplit). GoReleaser builds in a job that
+  may only read, and publishes nothing. The next job takes the files that the
+  manifest names, holds them to it once more, attests them and uploads them only then,
+  so nothing is on a release without its attestation. The first half is
+  `reusable-go-archives.yml`, which a pull request can call to prove the archives
+  before the merge. Prek is installed
   from PyPI with hash-locked wheels for its supported platforms; source
   distributions are not accepted.
 - A job that can be skipped carries no name expression. GitHub lists a skipped
@@ -503,9 +506,15 @@ code, moving design notes into `docs/`, or splitting the file.
 - What is not checked is written in the caller. The Ansible gate runs every
   part of the standard layout unless the caller switches one off by name, and
   it refuses to leave out a part that the collection has.
-- Every job declares least-privilege `permissions` and a timeout, and checks
-  out with `persist-credentials: false`. Only publishing and deployment jobs
-  get write scopes or OIDC.
+- **What the token of a run may do stands in the file.** A workflow takes every
+  permission away at the top, and each job names its own, a timeout, and
+  `persist-credentials: false` for its checkout.
+- **What checks and what writes are two jobs.** One that may write runs nothing of the
+  repository's and has none of its files: it takes what the job before it has made. So
+  code that a dependency or a hook brings along finds no right worth stealing. A
+  workflow that only checks is one of its own, and its caller grants `contents: read`
+  alone. `tests/lint/rights.rb` holds every workflow and template to both rules, and
+  names the four jobs that cannot follow the second one, each with its reason.
 - The tools that a runner installs are pinned in BalrogsGate's workflows by
   version and checksum. `.github/tool-pins.yml` lists where their releases are,
   and `tools.yml` fails every week that one is behind. The role

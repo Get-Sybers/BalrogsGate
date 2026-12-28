@@ -1,0 +1,109 @@
+---
+# Can the archives of a Go module be made? goreleaser builds them from
+# .goreleaser.yaml, and they are held to their checksums.
+#
+# It only reads: what publishes them is reusable-release-go.yml, which takes
+# them from here. goreleaser and the hooks in .goreleaser.yaml run in a job that
+# holds no right worth stealing.
+#
+# goreleaser comes from its own release, held to the checksum pinned here.
+# Nothing comes from a cache: what is released is built from its source alone.
+name: Reusable | Go archives
+
+on:
+  workflow_call:
+    inputs:
+      directory:
+        description: The folder that holds go.mod and .goreleaser.yaml
+        type: string
+        default: "."
+      release:
+        description: The commit carries the tag of a release, whose version the archives get; off, goreleaser makes one up from the last tag
+        type: boolean
+        default: false
+
+permissions: {}
+
+env:
+  GORELEASER_VERSION: "2.20.7"
+  GORELEASER_SHA256: "64e922d54505a8ac65e01b8d494833092c28310c49f4601a41a9d5bc7cda8553"
+  GOTOOLCHAIN: local
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  archives:
+    name: Build and check the archives
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    steps:
+      - name: Checkout (full history for the changelog)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require the release tag on origin/main
+        if: inputs.release
+        run: git merge-base --is-ancestor HEAD refs/remotes/origin/main
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ inputs.directory }}/go.mod
+          cache: false
+      - name: Install goreleaser (checksum pinned)
+        working-directory: ${{ runner.temp }}
+        run: |
+          tarball="goreleaser_Linux_x86_64.tar.gz"
+          curl -fsSLO --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/goreleaser/goreleaser/releases/download/v$GORELEASER_VERSION/$tarball"
+          echo "$GORELEASER_SHA256  $tarball" | sha256sum -c -
+          tar xzf "$tarball" goreleaser
+          sudo install goreleaser /usr/local/bin/goreleaser
+      - name: Validate GoReleaser checksum configuration
+        working-directory: ${{ inputs.directory }}
+        run: |
+          checksum_name="$(yq -r '.checksum.name_template // ""' .goreleaser.yaml)"
+          checksum_algorithm="$(yq -r '.checksum.algorithm // "sha256"' .goreleaser.yaml)"
+          checksum_disabled="$(yq -r '.checksum.disable // false' .goreleaser.yaml)"
+          checksum_split="$(yq -r '.checksum.split // false' .goreleaser.yaml)"
+          if [[ "$checksum_name" != "checksums.txt" || "$checksum_algorithm" != "sha256" || "$checksum_disabled" != "false" || "$checksum_split" != "false" ]]; then
+            echo "::error::Configure an enabled, unsplit SHA-256 checksum named checksums.txt in .goreleaser.yaml"
+            exit 1
+          fi
+          goreleaser check
+      - name: Build the archives
+        # Without a release there is no tag on this commit, and goreleaser makes a
+        # version up from the last one.
+        working-directory: ${{ inputs.directory }}
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          if [[ "$RELEASE" == true ]]; then
+            goreleaser release --clean --skip=publish
+          else
+            goreleaser release --clean --snapshot
+          fi
+      - name: Verify configured GoReleaser checksums
+        working-directory: ${{ inputs.directory }}
+        run: |
+          if [[ ! -s dist/checksums.txt ]]; then
+            echo "::error::GoReleaser did not create the configured dist/checksums.txt manifest"
+            exit 1
+          fi
+          cd dist
+          sha256sum --check --strict checksums.txt
+          # What the manifest names goes on, and nothing else that lies there.
+          mapfile -t files < <(sed -E 's/^[0-9a-f]{64} [ *]//' checksums.txt)
+          mkdir "$RUNNER_TEMP/archives"
+          cp -- "${files[@]}" checksums.txt "$RUNNER_TEMP/archives/"
+      - name: Keep the archives for the job that publishes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-archives
+          path: ${{ runner.temp }}/archives
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1

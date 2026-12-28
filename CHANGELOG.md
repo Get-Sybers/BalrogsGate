@@ -12,6 +12,7 @@ The versions up to v0.9.0 are described in their [releases](https://github.com/G
 - Seven stages, each a gate for the next: Screen, Lint, Build, Unit, Vuln and Integration for a pull request, and Release. `templates/ci.yml` calls the first six as `reusable-gate-<stage>.yml` and is the same file in every repository. Each stage finds what it has to do by itself, and shows its checks as `Stage / technology / task`.
 - `templates/vuln.yml`, which searches for new vulnerabilities on a schedule, and `templates/release-version.yml`, an action that runs every stage and then releases the version that the changelog names.
 - `reusable-fuzz.yml`, the fuzzing of Go modules. It stands outside the stages, because it blocks nothing.
+- `reusable-version.yml`, which reads the version that the changelog names and says what a release would make, and `reusable-go-archives.yml`, which builds the archives of a Go module and checks them. Both may only read.
 - The collections `pre_commit`, `pull_request`, `merge` and `release` in `ansible_collections/get_sybers/`.
 - A check that the documents keep up with the files, in `reusable-docs.yml`, `reusable-checks.yml` and the lint gate. Every reusable workflow, role, Go command and page of `docs/` has to be named in a document, and nothing that a pull request takes away. **It can turn a repository red that was green:** name what it lists, or set `current: false`.
 - A check of `CHANGELOG.md` in the lint gate, so that a release can read it: `## [Unreleased]` first, with its entries under Added, Changed, Deprecated, Removed, Fixed or Security, and below it `## [X.Y.Z] - YYYY-MM-DD`, the newest first. `changelog: false` switches it off.
@@ -22,6 +23,11 @@ The versions up to v0.9.0 are described in their [releases](https://github.com/G
 - `reusable-go.yml`, `reusable-ansible.yml` and `reusable-container.yml` lint and then call the stages behind Lint for their technology alone, one after the other. **Their checks have other names: a ruleset has to require `all_green` and no single check.** An image is kept as an artifact of the run for a day.
 - The check of a pull request's title reads the title as it is now, so it can be started again once the title is put right. The templates no longer start on an edit.
 - The templates `rules.yml`, `update.yml` and `scorecard.yml` start on their schedule and by hand, and no longer on a pull request or a push.
+- What writes is a job of its own, which runs nothing of the repository's. **Four callers change something:**
+  - `reusable-release-version.yml` and `reusable-release-go.yml` always publish and have no `publish`. To look and publish nothing, call `reusable-version.yml` or `reusable-go-archives.yml`.
+  - `reusable-go.yml` has no `fuzz-seconds`. A job beside it calls `reusable-fuzz.yml`.
+  - A private repository that releases images takes the job `owner` from `templates/release-template.yml`, and no longer grants `issues: write` to the release itself.
+  - `reusable-links.yml` is granted `issues: write` with `report` off as well.
 
 ### Fixed
 

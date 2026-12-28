@@ -11,24 +11,28 @@ require "yaml"
 ROOT = File.expand_path("../..", __dir__)
 WORKFLOW = YAML.safe_load_file(File.join(ROOT, ".github/workflows/reusable-release-image.yml"))
 JOBS = WORKFLOW.fetch("jobs")
+# What asks the owner of a private repository, in an issue: a workflow of its own, which the caller runs behind that one.
+ASKING = YAML.safe_load_file(File.join(ROOT, ".github/workflows/reusable-release-ask.yml"))
+ALL = JOBS.merge(ASKING.fetch("jobs")).freeze
 INPUTS = (WORKFLOW["on"] || WORKFLOW[true]).dig("workflow_call", "inputs")
 
 def fail!(message) = raise(message)
-def steps(job) = JOBS.fetch(job).fetch("steps")
+def steps(job) = ALL.fetch(job).fetch("steps")
 def step(job, name) = steps(job).find { |item| item["name"] == name } || fail!("#{job}: no step #{name}")
 def script(job, name) = step(job, name).fetch("run")
 def index(job, name) = steps(job).index { |item| item["name"] == name } || fail!("#{job}: no step #{name}")
 
-# Shape. Each job that has a permission says which; the two that talk to the owner hold what a private caller grants,
-# or a public one would have to grant `issues: write` for jobs it never runs.
-fail!("the workflow may declare no permission: ask and answer hold the caller's grant") if WORKFLOW.key?("permissions")
-{ "ready" => { "actions" => "read", "contents" => "read", "packages" => "read" }, "ask" => nil, "candidate" => { "actions" => "read", "contents" => "read", "packages" => "write" },
-  "publish" => { "contents" => "write", "packages" => "write", "id-token" => "write", "attestations" => "write" }, "answer" => nil }.each do |job, permissions|
-  fail!("#{job}: permissions must be #{permissions.inspect}") unless JOBS.fetch(job)["permissions"] == permissions
+# Shape. Each job says what it may do, and nothing is granted beside that: a caller sees in the file what it hands out, and a
+# public one hands out no right to write issues.
+[WORKFLOW, ASKING].each { |flow| fail!("a workflow takes every permission away at the top") unless flow["permissions"] == {} }
+{ "ready" => { "actions" => "read", "contents" => "read", "packages" => "read" }, "candidate" => { "actions" => "read", "contents" => "read", "packages" => "write" },
+  "publish" => { "contents" => "write", "packages" => "write", "id-token" => "write", "attestations" => "write" },
+  "ask" => { "contents" => "read", "issues" => "write" }, "answer" => { "issues" => "write" } }.each do |job, permissions|
+  fail!("#{job}: permissions must be #{permissions.inspect}") unless ALL.fetch(job)["permissions"] == permissions
 end
-fail!("a job without a permission of its own may run nothing of the caller's") if %w[ask answer].any? { |job| steps(job).any? { |item| item["uses"] } }
-fail!("there are jobs this test does not know") unless JOBS.keys == %w[ready ask candidate publish answer]
-JOBS.each { |id, job| job.fetch("steps").each { |item| fail!("#{id}: #{item['name']}: an expression must reach a script through env") if item["run"].to_s.include?("${{") } }
+fail!("a job that writes issues may run nothing of the caller's") if %w[ask answer].any? { |job| steps(job).any? { |item| item["uses"] } }
+fail!("there are jobs this test does not know") unless JOBS.keys == %w[ready candidate publish] && ASKING["jobs"].keys == %w[ask answer]
+ALL.each { |id, job| job.fetch("steps").each { |item| fail!("#{id}: #{item['name']}: an expression must reach a script through env") if item["run"].to_s.include?("${{") } }
 fail!("publish must not check the caller's files out or build") if steps("publish").any? { |item| item["uses"].to_s.match?(/checkout|build-push/) || item["run"].to_s.match?(/bake|ansible/) }
 { "image" => "", "template" => "", "version-arg" => "", "latest" => false }.each { |name, default| fail!("#{name} must be off by default") unless INPUTS.dig(name, "default") == default }
 
@@ -37,11 +41,19 @@ fail!("publish must not check the caller's files out or build") if steps("publis
 fail!("the environment may be no input") if INPUTS.keys.grep(/environment|approv|ask/).any? || WORKFLOW.dig("env", "ENVIRONMENT") != "release"
 fail!("GitHub must ask before the first write, and once") unless
   JOBS.dig("candidate", "environment") == "${{ !github.event.repository.private && 'release' || '' }}" && JOBS.none? { |id, job| id != "candidate" && job.key?("environment") }
-fail!("whoever writes before the question") if %w[ready ask].any? { |job| (JOBS.dig(job, "permissions") || {}).value?("write") }
+fail!("whoever writes before the question") if JOBS.dig("ready", "permissions").value?("write")
 fail!("the answer must be read before anything else of the job") unless index("candidate", "The owner said yes to this run").zero?
 fail!("the candidate must wait for the refusals and be built for a release alone") unless JOBS.dig("candidate", "needs") == ["ready"] && JOBS.dig("candidate", "if") == "needs.ready.outputs.next == 'release'"
 fail!("publishing must wait for the scan, and hang on nothing else") unless JOBS.dig("publish", "needs") == %w[ready candidate] && !JOBS["publish"].key?("if")
-fail!("the owner is asked for a private repository alone") unless JOBS.dig("ask", "needs") == ["ready"] && JOBS.dig("ask", "if") == "needs.ready.outputs.next == 'ask'"
+GIVEN = "fromJSON(inputs.release)".freeze
+fail!("the owner is asked for a private repository alone, and only once everything that can be refused has been") unless ALL.dig("ask", "if") == "#{GIVEN}.result == 'success' && #{GIVEN}.outputs.next == 'ask'"
+# What the first workflow says is what the second takes, by the same names.
+given = (WORKFLOW["on"] || WORKFLOW[true]).dig("workflow_call", "outputs").transform_values { |output| output["value"] }
+fail!("the release has to say what the asking takes: #{given}") unless given == %w[next kind name latest image version].to_h { |item| [item, "${{ jobs.ready.outputs.#{item} }}"] }
+  .merge("digest" => "${{ jobs.candidate.outputs.digest }}", "published" => "${{ jobs.publish.outputs.published }}") && given.keys.first(6).all? { |item| JOBS.dig("ready", "outputs").key?(item) }
+fail!("an issue would be told of a release that did not get to its end") unless JOBS.dig("publish", "outputs") == { "published" => "${{ steps.tagged.outcome }}" } && steps("publish").last["id"] == "tagged"
+asked_for = %w[ask answer].flat_map { |job| steps(job).flat_map { |item| item["env"].values.filter_map { |value| value.to_s[/#{Regexp.escape(GIVEN)}\.outputs\.(\w+)/, 1] } } }.uniq
+fail!("the asking takes what nobody gives: #{asked_for - given.keys}") unless (asked_for - given.keys).empty? && (ASKING["on"] || ASKING[true]).dig("workflow_call", "inputs").transform_values { |input| input["required"] } == { "release" => true }
 fail!("only the owner's comment on a question of ours is looked at") unless JOBS.dig("ready", "if").split.join(" ") ==
   "github.event_name != 'issue_comment' || (github.event.comment.user.login == github.repository_owner && github.event.issue.user.login == 'github-actions[bot]' && " \
   "github.event.issue.state == 'open' && contains(github.event.issue.body, '<!-- balrogsgate release {'))"
@@ -81,14 +93,27 @@ start = ->(env) { run_step(script("ready", "What may start a release"), { "EVENT
   { "GITHUB_REF" => "refs/heads/", "DEFAULT_BRANCH" => "" } => "from the default branch" }.each { |env, message| refused!("start: #{env}", start.call(env), message) }
 
 # What is to be released: one thing, by a plain name; a private repository asks first, and an answer is held to what was asked.
-what = lambda do |env = {}, files = {}|
-  run_step(script("ready", "What is to be released"), { "EVENT" => "workflow_dispatch", "PRIVATE" => "false", "IMAGE" => "", "TEMPLATE" => "", "LATEST" => "false", "CALLER" => "", "COMMENT" => "", "REQUEST" => "" }.merge(env), files: files)
+# The caller of a private repository starts on the owner's answer, and has the job that asks.
+ANSWER = { "issue_comment" => { "types" => ["created"] } }.freeze
+ASKS = { "owner" => { "uses" => "Get-Sybers/BalrogsGate/.github/workflows/reusable-release-ask.yml@v1.2.3" } }.freeze
+calling = lambda do |events, jobs = {}|
+  jobs = { "release" => { "uses" => "Get-Sybers/BalrogsGate/.github/workflows/reusable-release-image.yml@v1.2.3" } }.merge(jobs)
+  { ".github/workflows/release.yml" => { "name" => "Release", "on" => events, "jobs" => jobs }.to_yaml.sub(/^['"]on['"]:/, "on:") }
+end
+what = lambda do |env = {}, files = calling.call(ANSWER, ASKS)|
+  run_step(script("ready", "What is to be released"), { "EVENT" => "workflow_dispatch", "PRIVATE" => "false", "IMAGE" => "", "TEMPLATE" => "", "LATEST" => "false",
+    "CALLER" => "Owner/Repo/.github/workflows/release.yml@refs/heads/main", "COMMENT" => "", "REQUEST" => "" }.merge(env), files: files)
 end
 said = ->(next_, kind, name, latest = "false") { { "next" => next_, "kind" => kind, "name" => name, "names" => name, "latest" => latest } }
 { { "IMAGE" => "my-tool_2.x" } => said.call("release", "image", "my-tool_2.x"), { "TEMPLATE" => "op-connect", "LATEST" => "true" } => said.call("release", "template", "op-connect", "true"),
   { "IMAGE" => "one", "PRIVATE" => "true" } => said.call("ask", "image", "one"), { "TEMPLATE" => "one", "PRIVATE" => "true" } => said.call("ask", "template", "one") }.each do |env, wanted|
   result = what.call(env)
   fail!("what: #{env}: #{result}") unless result[:ok] && result[:written] == wanted
+end
+# A private repository whose caller could not ask, or would not hear the answer, would wait for ever.
+fail!("what: a public repository needs neither") unless what.call({ "IMAGE" => "one" }, calling.call({ "workflow_dispatch" => nil }))[:ok]
+{ "no job that asks" => [ANSWER, {}], "no trigger for the answer" => [{ "workflow_dispatch" => nil }, ASKS], "a trigger of another kind" => [{ "issue_comment" => { "types" => ["edited"] } }, ASKS] }.each do |case_, (events, jobs)|
+  refused!("what: a private repository with #{case_}", what.call({ "IMAGE" => "one", "PRIVATE" => "true" }, calling.call(events, jobs)), "and the job that calls reusable-release-ask.yml")
 end
 { {} => "Name one thing", { "IMAGE" => "one", "TEMPLATE" => "two" } => "Name one thing", { "IMAGE" => "One" } => "one lower-case name", { "IMAGE" => "a/b" } => "one lower-case name",
   { "TEMPLATE" => "../one" } => "one lower-case name", { "TEMPLATE" => "one\ntwo" } => "one lower-case name" }.each { |env, message| refused!("what: #{env}", what.call(env), message) }
@@ -108,22 +133,21 @@ refused!("answer: no question at all", what.call({ "EVENT" => "issue_comment", "
 refused!("answer: a name that is none", answer.call("approve", ASKED.merge("template" => "../x")), "one lower-case name")
 
 # A pull request that changes a caller: everything it offers is read from the file, and it can never lead to a release.
-offer = lambda do |inputs, env = {}, events = {}|
-  caller_ = { "name" => "Release", "on" => { "workflow_dispatch" => { "inputs" => inputs } }.merge(events) }.to_yaml.sub(/^['"]on['"]:/, "on:")
-  what.call({ "EVENT" => "pull_request", "CALLER" => "Owner/Repo/.github/workflows/release.yml@refs/pull/7/merge" }.merge(env), { ".github/workflows/release.yml" => caller_ })
+offer = lambda do |inputs, env = {}, events = {}, jobs = {}|
+  what.call({ "EVENT" => "pull_request", "CALLER" => "Owner/Repo/.github/workflows/release.yml@refs/pull/7/merge" }.merge(env), calling.call({ "workflow_dispatch" => { "inputs" => inputs } }.merge(events), jobs))
 end
 choice = ->(*options) { { "type" => "choice", "options" => options } }
-ANSWER = { "issue_comment" => { "types" => ["created"] } }.freeze
 { "templates" => [{ "template" => choice.call("op-connect", "semaphore") }, "template", "op-connect semaphore"], "images, and another input" => [{ "image" => choice.call("one"), "latest" => { "type" => "boolean" } }, "image", "one"] }.each do |case_, (inputs, kind, names)|
-  [[{}, {}], [{ "PRIVATE" => "true" }, ANSWER]].each do |env, events|
-    result = offer.call(inputs, env, events)
+  [[{}, {}, {}], [{ "PRIVATE" => "true" }, ANSWER, ASKS]].each do |env, events, jobs|
+    result = offer.call(inputs, env, events, jobs)
     fail!("offer: #{case_}: #{result}") unless result[:ok] && result[:written] == { "next" => "rehearsal", "kind" => kind, "names" => names }
   end
 end
 { "nothing" => [{}, "has to offer"], "both" => [{ "image" => choice.call("one"), "template" => choice.call("two") }, "has to offer"], "no list" => [{ "image" => { "type" => "string" } }, "has to offer"],
   "an input of another name" => [{ "tool" => choice.call("one") }, "has to offer"], "a name that is none" => [{ "template" => choice.call("one", "../two") }, "offers '../two'"],
   "two names in one" => [{ "template" => choice.call("one two") }, "offers 'one two'"] }.each { |case_, (inputs, message)| refused!("offer: #{case_}", offer.call(inputs), message) }
-refused!("offer: a private repository whose owner could not answer", offer.call({ "template" => choice.call("one") }, { "PRIVATE" => "true" }), "needs the trigger 'issue_comment'")
+refused!("offer: a private repository whose owner could not answer", offer.call({ "template" => choice.call("one") }, { "PRIVATE" => "true" }, {}, ASKS), "needs the trigger 'issue_comment'")
+refused!("offer: a private repository whose owner is not asked", offer.call({ "template" => choice.call("one") }, { "PRIVATE" => "true" }, ANSWER), "the job that calls reusable-release-ask.yml")
 
 # The name and the version, from the Dockerfile or the manifest.
 NAME = script("ready", "Name the image and read its version")
@@ -254,8 +278,10 @@ fail!("ask and answer do not fit for an image: #{result}") unless result[:ok] &&
 back = ->(env) { run_step(script("answer", "Answer in the issue"), { "ISSUE" => "9", "NEXT" => "release", "PUBLISHED" => "skipped", "DIGEST" => "sha256:x" }.merge(IMAGE).merge(env), tools: { "gh" => "" })[:calls] }
 { { "PUBLISHED" => "success" } => /\Aissue close 9 --reason completed --comment Released `ghcr.io\/owner\/repo\/one:v1.2.3`/, { "NEXT" => "rejected" } => /\Aissue close 9 --reason not planned/,
   { "PUBLISHED" => "failure" } => /\Aissue comment 9 --body Nothing was released/, { "NEXT" => "" } => /\Aissue comment 9 --body Nothing was released/ }.each { |env, wanted| fail!("back: #{env}: #{back.call(env)}") unless back.call(env).size == 1 && back.call(env).first.match?(wanted) }
-fail!("the owner hears back whatever happened, and nothing after a comment that was no answer") unless
-  JOBS.dig("answer", "needs") == %w[ready candidate publish] && JOBS.dig("answer", "if") == "always() && github.event_name == 'issue_comment' && needs.ready.result != 'skipped' && needs.ready.outputs.next != 'nothing'"
+# The caller starts it whatever became of the release, so that is what it looks at. A comment that was no answer leaves `next` at
+# `nothing`, and one of somebody else leaves the whole release skipped.
+fail!("the owner hears back whatever happened, and nothing after a comment that was no answer: #{ALL.dig('answer', 'if')}") unless ALL.dig("answer", "if").split.join(" ") ==
+  "github.event_name == 'issue_comment' && (#{GIVEN}.result == 'failure' || contains(fromJSON('[\"release\", \"rejected\"]'), #{GIVEN}.outputs.next))"
 
 # The build of an image: pushed once, for the platforms asked for, with provenance and an SBOM.
 build = script("candidate", "Build the candidate from the caller's Bake target")
@@ -355,17 +381,20 @@ tag = ->(reply) { run_step(script("publish", "Tag the commit"), { "TAG" => "one/
 fail!("tag: #{tag.call(NOT_FOUND)}") unless tag.call('case "$*" in *POST*) ;; *) exit 1 ;; esac') == ["api --method POST repos/Owner/Repo/git/refs -f ref=refs/tags/one/v1.2.3 -f sha=abc1234567"]
 fail!("tag: one that is there is left alone") unless tag.call("echo there").empty?
 
-# The two callers to copy: started by hand, in private by the owner's answer, and checked on a pull request that changes them; only the private one may write issues.
+# The two callers to copy: started by hand, in private by the owner's answer, and checked on a pull request that changes them; only the private one asks in an issue.
 CHANGED = { "paths" => [".github/workflows/release.yml"] }.freeze
+OWNER = { "needs" => ["release"], "if" => "${{ !cancelled() }}", "uses" => "Get-Sybers/BalrogsGate/.github/workflows/reusable-release-ask.yml@REPLACE_WITH_BALROGSGATE_VERSION",
+          "permissions" => { "contents" => "read", "issues" => "write" }, "with" => { "release" => "${{ toJSON(needs.release) }}" } }.freeze
 { "release-image.yml" => ["image", { "workflow_dispatch" => nil, "pull_request" => CHANGED }], "release-template.yml" => ["template", { "workflow_dispatch" => nil, "pull_request" => CHANGED }.merge(ANSWER)] }.each do |file, (kind, events)|
   caller_ = YAML.safe_load_file(File.join(ROOT, "templates", file))
   on = caller_["on"] || caller_[true]
   fail!("#{file}: it may start on nothing else than #{events.keys}") unless on.keys == events.keys && %w[issue_comment pull_request].all? { |event| on[event] == events[event] }
   fail!("#{file}: what is released is chosen from a list") unless on.dig("workflow_dispatch", "inputs", kind, "type") == "choice" && on.dig("workflow_dispatch", "inputs").keys == [kind]
-  call = caller_.fetch("jobs").then { |jobs| jobs.size == 1 ? jobs.fetch("release") : fail!("#{file}: one job, and it is the call") }
+  call = caller_.dig("jobs", "release")
+  fail!("#{file}: one job, and in a private repository the one that asks behind it") unless caller_["jobs"].except("release") == (events.key?("issue_comment") ? { "owner" => OWNER } : {})
   fail!("#{file}: a run must be named after what it releases, or the owner cannot tell the requests apart") unless caller_["run-name"].to_s.start_with?("${{ inputs.#{kind} && format('Release {0}', inputs.#{kind}) || ")
   fail!("#{file}: the call must hand on what was chosen") unless call.dig("with", kind) == "${{ inputs.#{kind} }}"
-  fail!("#{file}: issues are written in a private repository alone") unless (call.dig("permissions", "issues") == "write") == events.key?("issue_comment")
+  fail!("#{file}: the job that releases writes no issue") if call["permissions"].key?("issues")
   fail!("#{file}: a release may not be cut off halfway") unless caller_.dig("concurrency", "cancel-in-progress") == false
 end
 

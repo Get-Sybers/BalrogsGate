@@ -1,15 +1,14 @@
 ---
-# Release the version the changelog names. The newest "## [X.Y.Z] - date"
-# section of the changelog is the version. When its tag is not there yet, the
+# Release the version the changelog names. When its tag is not there yet, the
 # tag and the GitHub release are made on the commit this run is for, with that
 # section as the notes, so adding the section in a pull request is what makes
 # a release. A Go module in a folder gets a tag of its own on the same commit,
 # and what was released is then fetched from Go's proxy as anybody would.
-# A caller runs this after `all_green`, on a push to its default branch.
+# A caller runs this once everything has passed, on its default branch.
 #
-# The job declares no permission of its own, so it holds what its caller
-# grants and no more: `contents: write` to release, or `contents: read` with
-# `publish` off, where the run reads, checks and says what it would release.
+# The caller grants `contents: write`, and one job alone holds it. That job runs
+# nothing of the repository's and has none of its files but the notes. To look
+# and release nothing, call reusable-version.yml, which may only read.
 name: Reusable | Release (version)
 
 on:
@@ -30,33 +29,43 @@ on:
           of the release. The module at the root needs no entry.
         type: string
         default: ""
-      publish:
-        description: Make the tag and the release; off, the run reads and checks and makes nothing
-        type: boolean
-        default: true
     outputs:
       version:
         description: The version that the changelog names, without the v
-        value: ${{ jobs.release.outputs.version }}
+        value: ${{ jobs.read.outputs.version }}
       made:
         description: Whether this run has made a tag, as true or false
         value: ${{ jobs.release.outputs.made }}
+
+permissions: {}
 
 defaults:
   run:
     shell: bash
 
 jobs:
+  read:
+    name: Read
+    uses: ./.github/workflows/reusable-version.yml
+    permissions:
+      contents: read
+    with:
+      changelog: ${{ inputs.changelog }}
+      names: ${{ inputs.names }}
+      go-modules: ${{ inputs.go-modules }}
+
   release:
     name: Release the version the changelog names
+    needs:
+      - read
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write # the tag and the release
     timeout-minutes: 10
     outputs:
-      version: ${{ steps.read.outputs.version }}
       made: ${{ steps.tag.outputs.made }}
     steps:
       - name: Only the default branch is released
-        if: inputs.publish
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
@@ -64,79 +73,17 @@ jobs:
             echo "::error::A release is made from the default branch, and this run is for another ref."
             exit 1
           fi
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Take the notes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          persist-credentials: false
-      - name: Read the version and its notes
-        id: read
-        env:
-          CHANGELOG: ${{ inputs.changelog }}
-          NAMES: ${{ inputs.names }}
-          GO_MODULES: ${{ inputs.go-modules }}
-        run: |
-          set -euo pipefail
-          if [[ ! -f "$CHANGELOG" ]]; then
-            echo "::error::The changelog named in the input is not in this repository."
-            exit 1
-          fi
-          # The first section that is not Unreleased is the newest version.
-          version=""
-          while IFS= read -r line; do
-            if [[ "$line" =~ ^##\ \[([0-9][^]]*)\]\ -\  ]]; then
-              version="${BASH_REMATCH[1]}"
-              break
-            fi
-          done < "$CHANGELOG"
-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::The changelog names no version: its newest section has to read '## [X.Y.Z] - date'."
-            exit 1
-          fi
-          status=0
-          while IFS= read -r file; do
-            [[ -n "$file" ]] || continue
-            if [[ ! -f "$file" ]] || ! grep -qE "(^|[^0-9.])${version//./\\.}([^0-9.]|\$)" -- "$file"; then
-              echo "::error::A file that has to carry version $version does not, or is not there. The changelog and that file name the version together."
-              printf 'It is this file: %s\n' "$file"
-              status=1
-            fi
-          done <<< "$NAMES"
-          # A released version stays as it is, so one that Go cannot find is stopped here.
-          major=$(( 10#${version%%.*} ))
-          findable() {
-            local module named=1
-            module="$(awk '$1 == "module" { gsub(/"/, "", $2); print $2; exit }' "$1")"
-            if [[ "$module" =~ /v([2-9]|[1-9][0-9]+)$ ]]; then named="${BASH_REMATCH[1]}"; fi
-            if (( (major < 2 ? 1 : major) != named )); then
-              echo "::error::Go would not find version $version of the module: its path in go.mod ends in the major version from /v2 on, and in none before."
-              printf 'go.mod names the module %s\n' "$module"
-              status=1
-            fi
-          }
-          if [[ -f go.mod ]]; then findable go.mod; fi
-          while IFS= read -r folder; do
-            [[ -n "$folder" ]] || continue
-            if [[ "$folder" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$ && -f "$folder/go.mod" ]]; then
-              findable "$folder/go.mod"
-            else
-              echo "::error::go-modules has to name folders that hold a go.mod, each written like tools/x on a line of its own."
-              printf 'It names this one: %s\n' "$folder"
-              status=1
-            fi
-          done <<< "$GO_MODULES"
-          (( status == 0 )) || exit 1
-          # The section's own text: everything up to the next section.
-          awk -v head="## [$version] - " '
-            index($0, "## [") == 1 { on = index($0, head) == 1; next }
-            on { print }' "$CHANGELOG" > "$RUNNER_TEMP/release-notes.md"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          name: release-notes
+          path: ${{ runner.temp }}/notes
       - name: Tag and release the version unless its tag is there
         id: tag
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.read.outputs.version }}
+          VERSION: ${{ needs.read.outputs.version }}
           GO_MODULES: ${{ inputs.go-modules }}
-          PUBLISH: ${{ inputs.publish }}
         run: |
           set -euo pipefail
           say() { echo "$1" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"; }
@@ -155,13 +102,10 @@ jobs:
           if there "$tag"; then
             say "$tag is already there: nothing to release."
             commit=""
-          elif [[ "$PUBLISH" != "true" ]]; then
-            say "$tag is not there yet: a run that publishes releases it, with these notes."
-            tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}" < "$RUNNER_TEMP/release-notes.md"
           else
             # GitHub's list of what was merged follows the section's text.
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$tag" \
-              --notes-file "$RUNNER_TEMP/release-notes.md" --generate-notes
+              --notes-file "$RUNNER_TEMP/notes/release-notes.md" --generate-notes
             say "Released $tag."
             made=true
           fi
@@ -169,8 +113,6 @@ jobs:
             [[ -n "$folder" ]] || continue
             if there "$folder/$tag"; then
               say "$folder/$tag is already there."
-            elif [[ "$PUBLISH" != "true" ]]; then
-              say "$folder/$tag is not there yet: a run that publishes makes it."
             else
               # An earlier run may have made the release and ended before this tag.
               if [[ -z "$commit" ]]; then commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$tag" --jq .sha)"; fi
@@ -188,6 +130,7 @@ jobs:
     # private repository.
     name: Go's proxy serves the release
     needs:
+      - read
       - release
     if: needs.release.outputs.made == 'true' && !github.event.repository.private
     runs-on: ubuntu-24.04
@@ -209,7 +152,7 @@ jobs:
           cache: false
       - name: Fetch and install the release as anybody would
         env:
-          VERSION: ${{ needs.release.outputs.version }}
+          VERSION: ${{ needs.read.outputs.version }}
           GO_MODULES: ${{ inputs.go-modules }}
           PAUSES: 0 30 60 120
         run: |
