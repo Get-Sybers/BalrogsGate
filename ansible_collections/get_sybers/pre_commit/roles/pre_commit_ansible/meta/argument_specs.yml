@@ -16,9 +16,6 @@ argument_specs:
       pre_commit_ansible_folder:
         type: str
         description: The folder of the collection.
-      pre_commit_ansible_core_version:
-        type: str
-        description: The version of ansible-core where the collection's toolchain pins none.
       pre_commit_ansible_python_version:
         type: str
         description: The version of Python that the toolchain runs on.

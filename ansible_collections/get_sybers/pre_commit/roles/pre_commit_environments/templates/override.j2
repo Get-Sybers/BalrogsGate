@@ -1,0 +1,8 @@
+{# tox splits the variable at every semicolon, so no command may hold one. Of the checkout only the tracked files count. #}
+{% set about = lookup('ansible.builtin.file', __pre_commit_environments_place ~ '/galaxy.yml') | ansible.builtin.from_yaml %}
+{% set place = '{env_site_packages_dir}/ansible_collections/' ~ about['namespace'] ~ '/' ~ about['name'] %}
+{% for name in pre_commit_environments_names %}
+testenv:{{ name }}.deps=-r {{ pre_commit_environments_target }}/lists/{{ name }}.txt;
+{%- set _ = none %}testenv:{{ name }}.commands_pre=bash -o pipefail -c 'mkdir -p {env_tmp_dir}/tracked && git ls-files -z | tar -c --null -T - | tar -x -C {env_tmp_dir}/tracked && ansible-galaxy collection install --offline --no-deps --force --collections-path {env_site_packages_dir} {env_tmp_dir}/tracked && git -c init.defaultBranch=main init --quiet {{ place }}'
+{%- if not loop.last %};{% endif %}
+{%- endfor %}

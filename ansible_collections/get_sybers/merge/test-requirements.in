@@ -1,0 +1,14 @@
+--only-binary :all:
+# What the collection is linted and tested with. test-requirements.txt is compiled from this file with the command at its top,
+# and has every package that comes along, each with its checksums.
+ansible-core==2.21.7
+ansible-lint==26.11.1
+antsibull-changelog==0.38.0
+# From 51 on it deprecates DSA, which ansible-core imports.
+cryptography<51
+molecule==26.12.0
+pytest==9.2.0
+pytest-ansible==26.11.0
+pytest-xdist==3.9.0
+tox==4.71.1
+tox-ansible==26.11.1

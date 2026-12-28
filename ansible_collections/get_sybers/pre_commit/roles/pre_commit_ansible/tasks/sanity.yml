@@ -28,6 +28,20 @@
     fail_msg: "{{ __pre_commit_ansible_prefix }}tox-ansible.ini is here, and tox-ansible found no sanity environment."
     quiet: true
 
+- name: sanity | Take every package from a list with checksums
+  ansible.builtin.include_role:
+    name: get_sybers.pre_commit.pre_commit_environments
+    public: true
+  loop:
+    - "{{ __pre_commit_ansible_environments }}"
+  loop_control:
+    loop_var: pre_commit_environments_names
+    label: "{{ pre_commit_environments_names | join(', ') }}"
+
+- name: sanity | Tell tox so
+  ansible.builtin.set_fact:
+    __pre_commit_ansible_tox: "{{ pre_commit_ansible_environment | combine({'TOX_OVERRIDE': __pre_commit_environments_override}) }}"
+
 - name: sanity | Prepare the environments
   ansible.builtin.import_tasks: environments.yml
   tags:

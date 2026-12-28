@@ -1,0 +1,4 @@
+---
+pre_commit_environments_folder: "{{ lookup('ansible.builtin.env', 'TOX_FOLDER') | default(pre_commit_folder, true) }}"
+pre_commit_environments_names: "{{ lookup('ansible.builtin.env', 'TOX_NAMES') | ansible.builtin.split(',') | reject('equalto', '') | list }}"
+pre_commit_environments_output: "{{ lookup('ansible.builtin.env', 'GITHUB_ENV') }}"

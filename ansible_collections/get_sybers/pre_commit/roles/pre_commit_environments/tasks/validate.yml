@@ -1,0 +1,29 @@
+---
+- name: validate | Require the names that tox-ansible gives, and absolute paths
+  ansible.builtin.assert:
+    that:
+      - pre_commit_environments_names | length > 0
+      - pre_commit_environments_names | reject('match', pre_commit_environments_pattern) | length == 0
+      - pre_commit_environments_source is match('^/')
+      - pre_commit_environments_target is match('^/')
+    fail_msg: >-
+      pre_commit_environments_names has to hold names such as unit-py3.13-2.21, and holds {{ pre_commit_environments_names }}.
+      pre_commit_environments_source and pre_commit_environments_target are absolute paths.
+    quiet: true
+
+- name: validate | Require a list for each ansible-core
+  ansible.builtin.assert:
+    that: __pre_commit_environments_cores | difference(__pre_commit_environments_known) | length == 0
+    fail_msg: >-
+      tox-ansible.ini asks for ansible-core {{ __pre_commit_environments_cores | difference(__pre_commit_environments_known) | join(', ') }}.
+      BalrogsGate has the packages of {{ __pre_commit_environments_known | join(', ') }}. Skip every other one in tox-ansible.ini.
+    quiet: true
+
+- name: validate | Require one version and a checksum of each package that the collection names
+  ansible.builtin.assert:
+    that: __pre_commit_environments_loose | length == 0
+    fail_msg: >-
+      The lists of {{ pre_commit_environments_folder }} name packages without an exact version or without a checksum:
+      {{ __pre_commit_environments_loose | map('ansible.builtin.regex_replace', ' .*$', '') | join(', ') }}.
+      `uv pip compile --universal --generate-hashes` writes such a list.
+    quiet: true

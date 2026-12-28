@@ -1,0 +1,7 @@
+---
+namespace: example
+name: greeting
+version: 1.0.0
+readme: README.md
+authors:
+  - Get-Sybers

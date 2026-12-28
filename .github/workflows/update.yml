@@ -26,10 +26,18 @@ jobs:
     with:
       command: |
         set -e
+        python3 -m pip install --user --quiet --require-hashes -r .github/scripts/requirements.txt
+        ruby .github/scripts/environments.rb
         cd tests/gomodule
         go get go@latest toolchain@none
         go mod tidy
       files: |
+        ansible_collections/get_sybers/pre_commit/roles/pre_commit_environments/files/2.19.txt
+        ansible_collections/get_sybers/pre_commit/roles/pre_commit_environments/files/2.19-sanity.txt
+        ansible_collections/get_sybers/pre_commit/roles/pre_commit_environments/files/2.20.txt
+        ansible_collections/get_sybers/pre_commit/roles/pre_commit_environments/files/2.20-sanity.txt
+        ansible_collections/get_sybers/pre_commit/roles/pre_commit_environments/files/2.21.txt
+        ansible_collections/get_sybers/pre_commit/roles/pre_commit_environments/files/2.21-sanity.txt
         tests/gomodule/go.mod
         tests/gomodule/go.sum
     secrets:

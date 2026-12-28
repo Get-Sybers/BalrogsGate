@@ -26,6 +26,8 @@ The versions up to v0.9.0 are described in their [releases](https://github.com/G
 - The templates `rules.yml`, `update.yml` and `scorecard.yml` start on their schedule and by hand, and no longer on a pull request or a push.
 - An image or a template is built and scanned by a job that may only read, and published by one that runs nothing of the repository's and starts no container. **In a public repository GitHub asks the owner once it is scanned, and no longer before it is built.** No `ci-candidate-*` tag gets into the registry any more.
 - What pip installs for a controller comes with its checksums, and nothing is taken without one. **A manifest in `.github/ci-deployment/` takes `requirements.txt` from the template.** What bakes an LXC template is held in the same way.
+- So do the lists of a caller. **A list that a gate or `reusable-conform.yml` installs has to have every package, those that come along included, at one version and with its checksums:** `docs/caller-implementation.md` says how to compile one. For a collection it also pins `ansible-core` and `ansible-lint`.
+- The environments of tox-ansible are made from lists with checksums that BalrogsGate has for `ansible-core` 2.19, 2.20 and 2.21. They came from a branch and from whatever was newest. **A `tox-ansible.ini` skips every other version.**
 - What writes is a job of its own, which runs nothing of the repository's. **Four callers change something:**
   - `reusable-release-version.yml` and `reusable-release-go.yml` always publish and have no `publish`. To look and publish nothing, call `reusable-version.yml` or `reusable-go-archives.yml`.
   - `reusable-go.yml` has no `fuzz-seconds`. A job beside it calls `reusable-fuzz.yml`.
@@ -40,4 +42,5 @@ The versions up to v0.9.0 are described in their [releases](https://github.com/G
 
 ### Removed
 
+- The input `ansible-core`. The list of a collection's toolchain says which one it is.
 - The collection `get_sybers.ci_deployment`. **A repository with a manifest in `.github/ci-deployment/` changes one line of its `requirements.yml`:** the entry of BalrogsGate is now `git+https://github.com/Get-Sybers/BalrogsGate.git#/ansible_collections/get_sybers/`. Until then the run fails and says so.

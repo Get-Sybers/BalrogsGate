@@ -19,13 +19,15 @@ updates:
         patterns:
           - "*"
 
-  - package-ecosystem: pip
+  # uv, because a test-requirements.txt is compiled from the test-requirements.in beside it.
+  - package-ecosystem: uv
     directories:
       - /ansible_collections/get_sybers/pre_commit
       - /ansible_collections/get_sybers/pull_request
       - /ansible_collections/get_sybers/merge
       - /ansible_collections/get_sybers/release
       - /templates/ci-deployment
+      - /tests/collections/ansible_collections/get_sybers/standin
     schedule:
       interval: weekly
     cooldown:
@@ -60,3 +62,11 @@ updates:
       - dependency-name: cryptography
         versions:
           - ">=51"
+
+  # uv itself, which the weekly update writes the lists of the environments with.
+  - package-ecosystem: pip
+    directory: /.github/scripts
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7

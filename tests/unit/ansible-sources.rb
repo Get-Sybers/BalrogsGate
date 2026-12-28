@@ -121,7 +121,7 @@ older.merge(staged).each do |name, job|
   fail!("#{name}: Galaxy has to be out of reach before anything is installed") unless closed < first && names.index("Checkout") < closed
   given = names.index { |item| item.match?(GIVE) } or next
   fail!("#{name}: the environments have to have the pinned collections before they run") unless
-    names[given - 1].match?(/\AInstall (?:the )?pinned collections\z/) && names[given + 1].match?(/\ARun (?:tox-ansible \w+ environment|the \w+ tests in each environment)\z/)
+    names[0...given].any? { |item| item.match?(/\AInstall (?:the )?pinned collections\z/) } && names[0...given].include?("Take every package from a list with checksums") && names[given + 1].match?(/\ARun (?:tox-ansible \w+ environment|the \w+ tests in each environment)\z/)
 end
 { "sanity" => older["sanity"], "unit" => staged["the stage unit"], "integration" => staged["the stage integration"] }.each do |name, job|
   give = job["steps"].find { |item| item["name"].match?(GIVE) }

@@ -420,7 +420,7 @@ works as it is. What a repository wants otherwise it tells the stage with `with`
 | `go-tags` | Lint, Build, Unit | Sets of build tags, separated by spaces. A comma joins the tags of one set |
 | `go-cross` | Build | Other platforms, such as `windows/amd64`, that every module also has to build for with cgo off |
 | `go-vet-flags`, `go-get-accessors` | Lint | Extra flags for `go vet`, and Get names for a module that mirrors a foreign API |
-| `ansible-core`, `ansible-python` | Lint, Build, Unit, Integration | The versions for a collection whose requirements file pins no ansible-core |
+| `ansible-python` | Lint, Build, Unit, Integration | The version of Python that a collection's toolchain runs on |
 | `version-arg` | Lint, Build | [Images with a version of their own](#images-with-a-version-of-their-own) |
 | `bake-target` | Build, Vuln, Integration | Another group or target of `docker-bake.hcl` than `default` |
 | `test-script` | Integration | The script that tests an image, with `{image}` for its name, as in `{image}/test/contract_test.sh`. Without it Integration warns that nothing tests whether the image works |
@@ -495,7 +495,6 @@ those they depend on included: see [Ansible comes from GitHub](ci-workflow-stand
     with:
       collection: ansible/collections/my_namespace.my_collection
       requirements: requirements.txt
-      ansible-core: ""
       pins: false
       changelog: false
       tox: false
@@ -503,9 +502,31 @@ those they depend on included: see [Ansible comes from GitHub](ci-workflow-stand
 
 | Input | Meaning |
 | --- | --- |
-| `requirements` | The pip file of the toolchain, from the repository's root |
-| `ansible-core` | Empty where that file pins ansible-core itself |
+| `requirements` | The pip file of the toolchain, from the repository's root: `ansible-core`, `ansible-lint` and the rest, [with checksums](#lists-of-python-packages) |
 | `pins`, `changelog`, `tox` | Parts of the standard layout: `scripts/check_pins.py`, `changelogs/`, `tox-ansible.ini`. Switch off what the collection does not have; the gate fails for a part that is there and switched off |
+
+### Lists of Python packages
+
+Every list that a gate installs has each package at one version and with its checksums,
+those that come along included. Write what is needed into a short file, and compile the
+list from it:
+
+```text
+# test-requirements.in
+--only-binary :all:
+ansible-core==2.21.7
+ansible-lint==26.11.1
+cryptography<51
+```
+
+```sh
+uv pip compile --universal --generate-hashes --emit-build-options --python-version 3.12 \
+  test-requirements.in -o test-requirements.txt
+```
+
+Dependabot raises both files with `package-ecosystem: uv`. For a collection the list holds
+`ansible-core` and `ansible-lint`, `tox` and `tox-ansible` where there is a `tox-ansible.ini`,
+`antsibull-changelog` where there are fragments, and `molecule` where there are scenarios.
 
 ### Rules that are one repository's alone
 

@@ -1,0 +1,20 @@
+---
+# What Unit and Integration run before tox, and Lint does for its sanity tests by itself.
+- name: Settle what the environments of tox-ansible are installed from
+  hosts: localhost
+  gather_facts: true
+  gather_subset:
+    - "!all"
+    - "!min"
+    - user
+  tags:
+    - always
+  tasks:
+    - name: Make what they are made of
+      ansible.builtin.import_role:
+        name: get_sybers.pre_commit.pre_commit_environments
+
+    - name: Hand the settings to the workflow
+      ansible.builtin.import_role:
+        name: get_sybers.pre_commit.pre_commit_environments
+        tasks_from: workflow

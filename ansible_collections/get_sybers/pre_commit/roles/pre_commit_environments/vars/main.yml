@@ -1,0 +1,32 @@
+---
+pre_commit_environments_pattern: '^(sanity|unit|integration)-py3\.[0-9]+-[0-9]+\.[0-9]+\Z'
+# The files that tox-ansible takes a collection's own packages from.
+pre_commit_environments_own_lists:
+  - test-requirements.txt
+  - requirements-test.txt
+  - requirements.txt
+  - tests/unit/requirements.txt
+  - tests/integration/requirements.txt
+# A package at one version and with its checksum, once its lines are joined. An option says how pip installs, and no more.
+pre_commit_environments_entry: '^[A-Za-z0-9][A-Za-z0-9._-]*(\[[^\]]*\])?==[^ ;]+( *;.*?)?( +--hash=sha256:[0-9a-f]{64})+ *(#.*)?$'
+pre_commit_environments_newline: "\n"
+pre_commit_environments_option: '^--(only-binary|no-binary|require-hashes|prefer-binary)\b'
+
+__pre_commit_environments_cores: "{{ pre_commit_environments_names | map('ansible.builtin.regex_replace', '^.*-', '') | unique | sort }}"
+__pre_commit_environments_known: >-
+  {{ query('ansible.builtin.fileglob', role_path ~ '/files/*-sanity.txt') | map('basename')
+     | map('ansible.builtin.regex_replace', '-sanity\.txt$', '') | sort }}
+__pre_commit_environments_sanity: "{{ pre_commit_environments_names | select('match', 'sanity-') | list }}"
+__pre_commit_environments_place: >-
+  {{ (pre_commit_environments_source ~ '/' ~ pre_commit_environments_folder) | ansible.builtin.regex_replace('/\.$', '') }}
+# The installer of pip that each ansible-test starts from: its version and its checksum, as the list of its packages says.
+__pre_commit_environments_installers: >-
+  {{ query('ansible.builtin.file', *(__pre_commit_environments_sanity | map('ansible.builtin.regex_replace', '^.*-(.*)$', role_path ~ '/files/\1-sanity.txt') | unique))
+     | map('ansible.builtin.regex_search', 'get-pip.py (\S+) (sha256:[0-9a-f]{64})', '\1', '\2') | unique | list }}
+# Every entry of the collection's own lists, each on one line.
+__pre_commit_environments_given: >-
+  {{ query('ansible.builtin.file', *(pre_commit_environments_own_lists
+                                     | map('ansible.builtin.regex_replace', '^', __pre_commit_environments_place ~ '/') | select('file')))
+     | map('ansible.builtin.regex_replace', ' *\\\n\s*', ' ') | map('ansible.builtin.split', pre_commit_environments_newline) | flatten
+     | map('trim') | reject('match', '#|$') | reject('match', pre_commit_environments_option) | unique }}
+__pre_commit_environments_loose: "{{ __pre_commit_environments_given | reject('match', pre_commit_environments_entry) | list }}"

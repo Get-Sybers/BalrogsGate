@@ -1,13 +1,12 @@
 ---
-- name: validate | Require the versions of ansible-lint, ansible-core and Python
+- name: validate | Require the versions of ansible-lint and Python
   ansible.builtin.assert:
     that:
       - __pre_commit_ansible_version is match(pre_commit_ansible_linter_version)
-      - pre_commit_ansible_core_version is match('^[0-9]+\.[0-9]+\.[0-9]+\Z')
       - pre_commit_ansible_python_version is match('^3(\.[0-9]+)?\Z')
     fail_msg: >-
       Ansible is here. The hooks' file has to pin {{ pre_commit_ansible_linter }} to a semantic version, and has
-      '{{ __pre_commit_ansible_version }}'. pre_commit_ansible_core_version is one too, and pre_commit_ansible_python_version is like 3.13.
+      '{{ __pre_commit_ansible_version }}'. pre_commit_ansible_python_version is like 3.13.
     quiet: true
 
 - name: validate | Require the files that Ansible is managed with
@@ -18,3 +17,14 @@
   loop: "{{ pre_commit_ansible_needs }}"
   loop_control:
     label: "{{ item['file'] }}"
+
+- name: validate | Require a toolchain that is complete and has checksums
+  ansible.builtin.assert:
+    that:
+      - __pre_commit_ansible_lacking | length == 0
+      - "'--hash=sha256:' in __pre_commit_ansible_pinned"
+    fail_msg: >-
+      {{ __pre_commit_ansible_toolchain }} has to pin {{ __pre_commit_ansible_tools | join(', ') }} and every package that comes along,
+      each with its checksums. {{ ('It lacks ' ~ __pre_commit_ansible_lacking | join(', ') ~ '.') if __pre_commit_ansible_lacking else '' }}
+      `uv pip compile --universal --generate-hashes` writes such a list.
+    quiet: true

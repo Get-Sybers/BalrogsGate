@@ -1,0 +1,15 @@
+---
+# After the role has run: the steps behind this one hand the settings to tox.
+- name: workflow | Require a file to write to
+  ansible.builtin.assert:
+    that: pre_commit_environments_output is match('^/')
+    fail_msg: pre_commit_environments_output has to be the absolute path of the file that a step gives its environment in.
+    quiet: true
+
+- name: workflow | Tell the steps behind this one what tox is told
+  ansible.builtin.template:
+    src: workflow.env.j2
+    dest: "{{ pre_commit_environments_output }}"
+    owner: "{{ pre_commit_environments_owner }}"
+    group: "{{ pre_commit_environments_group }}"
+    mode: "0600"

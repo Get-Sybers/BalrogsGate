@@ -31,10 +31,6 @@ on:
         description: GOOS/GOARCH pairs, separated by spaces, that every module also has to build for with cgo off
         type: string
         default: ""
-      ansible-core:
-        description: ansible-core version for a collection whose requirements file pins none
-        type: string
-        default: "2.21.5"
       ansible-python:
         description: Python version for a collection's toolchain
         type: string
@@ -65,11 +61,6 @@ on:
 
 permissions:
   contents: none
-
-env:
-  # ansible-core imports DSA, which cryptography deprecates from this version on. No ansible-core leaves it out yet:
-  # ansible/ansible issue 88014. tests/unit/deprecations.rb says when this can go.
-  CRYPTOGRAPHY_BELOW: "51"
 
 defaults:
   run:
@@ -457,18 +448,11 @@ jobs:
           cache-dependency-path: ${{ matrix.requirements }}
       - name: Install the toolchain of the collection
         if: matrix.technology == 'Ansible'
+        # Nothing without a checksum, and nothing that is built here: a build fetches more, and nobody checks that.
         env:
-          CORE: ${{ inputs.ansible-core }}
           REQUIREMENTS: ${{ matrix.requirements }}
         run: |
-          # What the repository pins itself stands. pip reads the variable in the environments of tox as well.
-          if ! grep -qiE '^cryptography([^A-Za-z0-9._-]|$)' "$REQUIREMENTS"; then
-            echo "cryptography<$CRYPTOGRAPHY_BELOW" > "$RUNNER_TEMP/constraints.txt"
-            export PIP_CONSTRAINT="$RUNNER_TEMP/constraints.txt"
-            echo "PIP_CONSTRAINT=$PIP_CONSTRAINT" >> "$GITHUB_ENV"
-          fi
-          if grep -qiE '^ansible-core *==' "$REQUIREMENTS"; then CORE=""; fi
-          python3 -m pip install -r "$REQUIREMENTS" ${CORE:+"ansible-core==$CORE"}
+          python3 -m pip install --require-hashes --only-binary :all: -r "$REQUIREMENTS"
       - name: Build the collection
         if: matrix.technology == 'Ansible'
         working-directory: ${{ matrix.folder }}

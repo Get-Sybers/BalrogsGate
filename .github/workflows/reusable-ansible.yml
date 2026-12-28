@@ -24,10 +24,6 @@ on:
         description: pip requirements file of the toolchain, from the repository's root
         type: string
         default: test-requirements.txt
-      ansible-core:
-        description: ansible-core version shared by every job; empty, the requirements file pins it
-        type: string
-        default: "2.21.5"
       python:
         description: Python version for workflow tooling and tox-ansible matrix generation
         type: string
@@ -55,11 +51,6 @@ on:
 
 permissions:
   contents: none
-
-env:
-  # ansible-core imports DSA, which cryptography deprecates from this version on. No ansible-core leaves it out yet:
-  # ansible/ansible issue 88014. tests/unit/deprecations.rb says when this can go.
-  CRYPTOGRAPHY_BELOW: "51"
 
 defaults:
   run:
@@ -122,24 +113,12 @@ jobs:
           cache: pip
           cache-dependency-path: ${{ inputs.requirements }}
       - name: Install toolchain
+        # Nothing without a checksum, and nothing that is built here: a build fetches more, and nobody checks that.
         env:
-          CORE: ${{ inputs.ansible-core }}
           REQUIREMENTS: ${{ inputs.requirements }}
         run: |
-          config=.pre-commit-config.yaml
-          [[ -f .github/.pre-commit-config.yaml ]] && config=.github/.pre-commit-config.yaml
-          rev="$(yq -r '.repos[] | select(.repo == "https://github.com/ansible/ansible-lint") | .rev' "$config")"
-          if [[ ! "$rev" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::.pre-commit-config.yaml must pin ansible-lint to a semantic version (got '$rev')"
-            exit 1
-          fi
-          # What the caller pins itself stands. pip reads the variable in the environments of tox as well.
-          if ! grep -qiE '^cryptography([^A-Za-z0-9._-]|$)' "$REQUIREMENTS"; then
-            echo "cryptography<$CRYPTOGRAPHY_BELOW" > "$RUNNER_TEMP/constraints.txt"
-            export PIP_CONSTRAINT="$RUNNER_TEMP/constraints.txt"
-            echo "PIP_CONSTRAINT=$PIP_CONSTRAINT" >> "$GITHUB_ENV"
-          fi
-          python3 -m pip install -r "$REQUIREMENTS" ${CORE:+"ansible-core==$CORE"} "ansible-lint==${rev#v}"
+          python3 -m pip install --require-hashes --only-binary :all: -r "$REQUIREMENTS"
+          command -v ansible-lint > /dev/null || { echo "::error::$REQUIREMENTS pins no ansible-lint"; exit 1; }
       - name: Cache pinned collections
         # Where ansible-galaxy puts them by default. A caller whose ansible.cfg
         # keeps them in the checkout installs them afresh: ansible-lint writes
@@ -225,7 +204,6 @@ jobs:
         # What a list forgets fails here by its name, instead of coming from Galaxy unseen.
         run: echo '127.0.0.1 galaxy.ansible.com' | sudo tee -a /etc/hosts
       - name: Set up Python
-        id: python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           # setup-python activates the last version; tox still finds the matrix interpreter.
@@ -236,21 +214,9 @@ jobs:
           cache-dependency-path: ${{ inputs.requirements }}
       - name: Install toolchain
         env:
-          CORE: ${{ inputs.ansible-core }}
           REQUIREMENTS: ${{ inputs.requirements }}
         run: |
-          # What the caller pins itself stands. pip reads the variable in the environments of tox as well.
-          if ! grep -qiE '^cryptography([^A-Za-z0-9._-]|$)' "$REQUIREMENTS"; then
-            echo "cryptography<$CRYPTOGRAPHY_BELOW" > "$RUNNER_TEMP/constraints.txt"
-            export PIP_CONSTRAINT="$RUNNER_TEMP/constraints.txt"
-            echo "PIP_CONSTRAINT=$PIP_CONSTRAINT" >> "$GITHUB_ENV"
-          fi
-          python3 -m pip install -r "$REQUIREMENTS" ${CORE:+"ansible-core==$CORE"}
-      - name: Cache tox-ansible environments
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ inputs.collection }}/.tox
-          key: sanity-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ matrix.env }}-${{ hashFiles(inputs.requirements, format('{0}/tox-ansible.ini', inputs.collection)) }}-${{ env.CRYPTOGRAPHY_BELOW }}
+          python3 -m pip install --require-hashes --only-binary :all: -r "$REQUIREMENTS"
       - name: Install pinned collections
         env:
           # Only what is there counts as installed, and not a collection beside this one in the repository.
@@ -265,8 +231,33 @@ jobs:
           done
           echo "::error::The collections could not be installed in three attempts."
           exit 1
+      - name: Checkout the play of this very workflow
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: build/gate
+          persist-credentials: false
+          sparse-checkout: |
+            ansible_collections/get_sybers/pre_commit
+            inventory
+      - name: Take every package from a list with checksums
+        working-directory: build/gate
+        env:
+          ANSIBLE_COLLECTIONS_SCAN_SYS_PATH: "false"
+          CI_SOURCE: ${{ github.workspace }}
+          CI_WORK: ${{ runner.temp }}/gate
+          TOX_FOLDER: ${{ inputs.collection }}
+          TOX_NAMES: ${{ matrix.env }}
+        run: ansible-playbook get_sybers.pre_commit.install_environments
+      - name: Let pip find those packages and nothing else
+        # ansible-test hands no setting of pip on, so both are where they look by themselves.
+        run: |
+          mkdir -p ~/.config/pip ~/.ansible/test/cache
+          ln -s "$RUNNER_TEMP/gate/environments/localhost/pip.conf" ~/.config/pip/pip.conf
+          ln -s "$RUNNER_TEMP"/gate/environments/localhost/get_pip_*.py ~/.ansible/test/cache/
       - name: Give them to the environment
-        # tox-ansible installs what galaxy.yml names, and asks Galaxy for what is not there yet.
+        # The tests look for what the collection needs in there.
         env:
           TOX_ENV: ${{ matrix.env }}
         working-directory: ${{ inputs.collection }}
@@ -296,7 +287,6 @@ jobs:
       technology: Ansible
       ansible-collection: ${{ inputs.collection }}
       ansible-requirements: ${{ inputs.requirements }}
-      ansible-core: ${{ inputs.ansible-core }}
       ansible-python: ${{ inputs.python }}
 
   unit:
@@ -311,7 +301,6 @@ jobs:
       technology: Ansible
       ansible-collection: ${{ inputs.collection }}
       ansible-requirements: ${{ inputs.requirements }}
-      ansible-core: ${{ inputs.ansible-core }}
       ansible-python: ${{ inputs.python }}
 
   integration:
@@ -326,7 +315,6 @@ jobs:
       technology: Ansible
       ansible-collection: ${{ inputs.collection }}
       ansible-requirements: ${{ inputs.requirements }}
-      ansible-core: ${{ inputs.ansible-core }}
       ansible-python: ${{ inputs.python }}
       ansible-molecule: ${{ inputs.molecule }}
       ansible-tox: ${{ inputs.integration }}

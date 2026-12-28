@@ -1,0 +1,9 @@
+---
+galaxy_info:
+  role_name: pre_commit_environments
+  namespace: get_sybers
+  author: Get-Sybers
+  description: Make the environments of tox-ansible from lists with checksums.
+  license: MIT
+  min_ansible_version: "2.19.0"
+dependencies: []

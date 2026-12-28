@@ -1,0 +1,22 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Require a clean error that names the fault
+      ansible.builtin.assert:
+        that: item['says'] in lookup('ansible.builtin.file', pre_commit_work ~ '/' ~ item['case'] ~ '.json')
+        fail_msg: "It has to say '{{ item['says'] }}', and said {{ lookup('ansible.builtin.file', pre_commit_work ~ '/' ~ item['case'] ~ '.json') }}"
+        quiet: true
+      loop:
+        - case: loose-unit-py3.13-2.21
+          says: "without an exact version or without a checksum: idna>=3.0, six==1.17.0."
+        - case: strict-unit-py3.13-2.18
+          says: Skip every other one in tox-ansible.ini
+        - case: strict-galaxy
+          says: has to hold names such as unit-py3.13-2.21
+        # The stand-in gives another installer of pip than the one that the checksum is of.
+        - case: strict-sanity-py3.13-2.21
+          says: did not match
+      loop_control:
+        label: "{{ item['case'] }}"

@@ -1,0 +1,18 @@
+---
+- name: Validate the inputs and the lists of the collection
+  ansible.builtin.import_tasks: validate.yml
+
+- name: Write what each environment is made of
+  ansible.builtin.import_tasks: lists.yml
+
+- name: Fetch what ansible-test would install by itself
+  ansible.builtin.include_tasks: packages.yml
+  when: __pre_commit_environments_sanity | length > 0
+  tags:
+    - install
+
+# By itself tox-ansible takes ansible-core from a branch and the rest at its newest, with a helper that also installs what the
+# lists of a collection name, another ansible-core included. Here the list is all there is.
+- name: Settle what tox has to find in the variable TOX_OVERRIDE
+  ansible.builtin.set_fact:
+    __pre_commit_environments_override: "{{ lookup('ansible.builtin.template', 'override.j2') | trim }}"

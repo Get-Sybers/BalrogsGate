@@ -73,10 +73,6 @@ on:
         description: Accept exported Get names, for a module that mirrors a foreign API
         type: boolean
         default: false
-      ansible-core:
-        description: ansible-core version for a collection whose requirements file pins none
-        type: string
-        default: "2.21.5"
       ansible-python:
         description: Python version for a collection's toolchain
         type: string
@@ -225,7 +221,6 @@ jobs:
           LINT_GO_VET_FLAGS: ${{ inputs.go-vet-flags }}
           LINT_GO_TAGS: ${{ inputs.go-tags }}
           LINT_GO_GET_ACCESSORS: ${{ inputs.go-get-accessors }}
-          LINT_ANSIBLE_CORE: ${{ inputs.ansible-core }}
           LINT_ANSIBLE_PYTHON: ${{ inputs.ansible-python }}
         # A linter may quote the change, so nothing in the play's own log is a command to the runner. The next step shows
         # what each check said, and there it may be one.

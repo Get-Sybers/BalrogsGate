@@ -26,7 +26,7 @@ on:
         type: string
         default: ""
       python-requirements:
-        description: pip requirements files to install, separated by spaces; needs python
+        description: pip requirements files to install, separated by spaces, with the checksums of every package; needs python
         type: string
         default: ""
       ansible-requirements:
@@ -70,6 +70,7 @@ jobs:
         with:
           python-version: ${{ inputs.python }}
       - name: Install the Python requirements
+        # Nothing without a checksum, and nothing that is built here: a build fetches more, and nobody checks that.
         if: inputs.python-requirements != ''
         env:
           PYTHON: ${{ inputs.python }}
@@ -82,7 +83,7 @@ jobs:
           read -r -a files <<< "$REQUIREMENTS"
           arguments=()
           for file in "${files[@]}"; do arguments+=(-r "$file"); done
-          python3 -m pip install "${arguments[@]}"
+          python3 -m pip install --require-hashes --only-binary :all: "${arguments[@]}"
       - name: Install the Ansible collections
         # Each from its GitHub repository. GitHub drops a connection now and then: three attempts.
         if: inputs.ansible-requirements != ''

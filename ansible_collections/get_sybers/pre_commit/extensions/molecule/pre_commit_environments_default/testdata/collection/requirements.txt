@@ -1,0 +1,6 @@
+# One package that no list of BalrogsGate has, and one that each of them has in a version of its own.
+MarkupSafe==1.0.0 --hash=sha256:0000000000000000000000000000000000000000000000000000000000000000
+six==1.17.0 \
+    --hash=sha256:4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274 \
+    --hash=sha256:ff70335d468e7eb6ec65b95b99d3a2836546063f63acc5171de367e834932a81
+    # via the tests

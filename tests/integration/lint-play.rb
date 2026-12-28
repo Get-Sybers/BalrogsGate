@@ -26,7 +26,7 @@ OWN = load(".github/.pre-commit-config.yaml")["repos"].flat_map { |repo| repo["h
 # Runs the play, with a stand-in in place of every linter and without what installs them: the scenarios of the roles do that.
 # They also run as the accounts of the machine; here nothing changes its account, and no account is made.
 # Returns [passed, { unit => { check => how it ended, its arguments, folder and environment } }, the files that are missing, output].
-KEPT = %w[SKIP PATH HOME GITHUB_WORKSPACE].freeze
+KEPT = %w[SKIP PATH HOME GITHUB_WORKSPACE TOX_OVERRIDE].freeze
 NOTE = <<~'SH'.sub("KEPT", KEPT.join(" ")).freeze
   #!/usr/bin/env bash
   # Notes what it was run with on its second output: the first one is what a linter says.
@@ -83,7 +83,9 @@ PINS = { "https://github.com/golangci/golangci-lint" => "v2.16.0", "https://gith
 hooks_file = ->(pins = PINS) { YAML.dump("repos" => [{ "repo" => "local", "hooks" => OWN.map { |id| { "id" => id } } }] + pins.map { |repo, rev| { "repo" => repo, "rev" => rev, "hooks" => [] } }) }
 BARE = { "README.md" => "x\n", ".github/.pre-commit-config.yaml" => hooks_file.call }.freeze
 GO = { "main.go" => "package main\n", "go.mod" => "module github.com/Owner/Repo\n\nrequire example.com/x v1.0.0\n", "go.sum" => "x\n", ".golangci.yml" => "x\n" }.freeze
-ANSIBLE = %w[ansible.cfg galaxy.yml requirements.yml test-requirements.txt tox-ansible.ini changelogs/config.yaml scripts/check_pins.py].to_h { |file| [file, "x\n"] }.freeze
+pins = ->(*names) { names.map { |name| "#{name}==1.0 --hash=sha256:#{'0' * 64}\n" }.join }
+ANSIBLE = %w[ansible.cfg requirements.yml tox-ansible.ini changelogs/config.yaml scripts/check_pins.py].to_h { |file| [file, "x\n"] }
+  .merge("galaxy.yml" => "namespace: example\nname: x\n", "test-requirements.txt" => pins.call("ansible-core", "ansible-lint", "antsibull-changelog", "tox", "tox-ansible")).freeze
 under = ->(folder, files) { files.to_h { |path, text| ["#{folder}/#{path}", text] } }
 elsewhere = %w[testdata vendor third_party a/node_modules].map { |folder| under.call("#{folder}/x", GO.merge(ANSIBLE, "Dockerfile" => "FROM scratch\n").transform_values { |text| text == "x\n" ? text : "#{text}// #{folder}\n" }) }.reduce(:merge)
 
@@ -93,7 +95,7 @@ COLLECTION_CHECKS = %w[ansible-lint].freeze
 WHOLE = (COLLECTION_CHECKS + %w[pins changelog sanity]).freeze
 units = ->(ran) { ran.transform_values { |checks| checks.keys.sort } }
 MIXED = BARE.merge(elsewhere, GO, under.call("tools/x", GO.except(".golangci.yml", "go.sum").merge("go.mod" => "module github.com/Owner/Repo/tools/x\n", "main.go" => "package main // x\n")), under.call("a", ANSIBLE.except("ansible.cfg")),
-                   under.call("b", { "galaxy.yml" => "x\n", "requirements.yml" => "x\n", "requirements.txt" => "ansible-core==2.21.7\n" }), "ansible.cfg" => "x\n",
+                   under.call("b", { "galaxy.yml" => "x\n", "requirements.yml" => "x\n", "requirements.txt" => pins.call("ansible-core", "ansible-lint") }), "ansible.cfg" => "x\n",
                    "Dockerfile" => "ARG V=v1.0.0\nFROM scratch\n", "c/x.Dockerfile" => "x\n", "c/Dockerfile.j2" => "x\n", "Dockerfile.dockerignore" => "x\n").freeze
 
 # Each case is a run of the play, and they are run side by side.
@@ -110,6 +112,9 @@ CASES = {
   dry_half: [BARE.merge("x/go.mod" => "module x\n\nrequire (\n\ty v1\n)\n"), {}, "--check"],
   no_versions: [{ "README.md" => "x\n", ".pre-commit-config.yaml" => hooks_file.call({}) }.merge(GO, ANSIBLE)],
   no_sanity: [BARE.merge(ANSIBLE), { "ENVIRONMENTS" => "[]" }],
+  old_core: [BARE.merge(ANSIBLE), { "ENVIRONMENTS" => '[{"name": "sanity-py3.13-2.18"}]' }],
+  no_checksum: [BARE.merge(ANSIBLE, "test-requirements.txt" => "ansible-core==1.0\nansible-lint==1.0\nantsibull-changelog==1.0\ntox==1.0\ntox-ansible==1.0\n")],
+  no_linter: [BARE.merge(ANSIBLE, "test-requirements.txt" => pins.call("ansible-core", "tox", "tox-ansible"))],
   odd_folder: [BARE.merge("a\n::add-mask::x/go.mod" => "module m\n")],
   one_alone: [MIXED, { "LINT_ONLY" => "pre_commit_go/tools/x" }],
   common_alone: [MIXED, { "LINT_ONLY" => "pre_commit_common/." }],
@@ -152,6 +157,8 @@ read = %w[ansible/a ansible/b].to_h { |unit| [unit, ran[unit]["ansible-lint"].va
 fail!("ansible-lint reads every file once: the first collection with all that is in none, and each other one by its folder: #{read}") unless read ==
   { "ansible/a" => ["checkout", %w[ansible-lint --profile production --exclude b]], "ansible/b" => ["checkout", %w[ansible-lint --profile production b]] }
 fail!("sanity is run in the collection") unless ran["ansible/a"]["sanity"].then { |note| note["at"] == "checkout/a" && note["argv"].last == "sanity-py3.12-2.19,sanity-py3.13-2.21" }
+told = ran["ansible/a"]["sanity"]["env"]["TOX_OVERRIDE"].split(";")
+fail!("tox takes its packages from elsewhere: #{told}") unless told.size == 4 && told.grep(%r{\Atestenv:sanity-py3\.\d+-2\.\d+\.deps=-r WORK/environments/pre_commit_ansible__a/lists/sanity-py3\.\d+-2\.\d+\.txt\z}).size == 2
 fail!("the Dockerfiles: #{ran['container/.']['hadolint']['argv']}") unless ran["container/."]["hadolint"]["argv"].drop(1).sort == %w[Dockerfile c/x.Dockerfile]
 fail!("every unit has a clone of its own") unless ran.values.map { |checks| checks.values.filter_map { |note| note["env"]["GITHUB_WORKSPACE"] }.uniq }.flatten.uniq.size == 6
 
@@ -175,6 +182,11 @@ check.call(:dry_half, false, {}, ["x/.golangci.yml", "x/go.sum"])
 check.call(:no_versions, false, everywhere)
 fail!("both versions are asked for") unless PINS.keys.all? { |repo| results[:no_versions].last.gsub(/\s+/, " ").include?("has to pin #{repo}") }
 check.call(:no_sanity, false, everywhere.merge("ansible/." => WHOLE - %w[sanity]))
+{ old_core: [WHOLE - %w[sanity], "tox-ansible.ini asks for ansible-core 2.18. BalrogsGate has the packages of 2.19, 2.20, 2.21."], no_checksum: [[], "every package that comes along, each with its checksums."],
+  no_linter: [[], "It lacks ansible-lint, antsibull-changelog."] }.each do |name, (checks, message)|
+  check.call(name, false, everywhere.merge(checks.empty? ? {} : { "ansible/." => checks }))
+  fail!("#{name}: it has to say why: #{results[name].last}") unless results[name].last.gsub(/\s+/, " ").include?(message)
+end
 check.call(:odd_folder, false, {})
 fail!("a hostile name passed for a command") if results[:odd_folder].last.lines.any? { |line| line.strip.start_with?("::") }
 

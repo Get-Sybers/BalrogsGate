@@ -132,7 +132,7 @@ second pin to raise.
 | --- | --- | --- | --- |
 | `pre_commit_common` | Every repository | Nothing | The hooks that Screen has not run, those for workflows and Markdown among them, links, spelling, [documents that keep up](#documents-that-keep-up), [the changelog](#the-changelog), the comment budget |
 | `pre_commit_go` | `go.mod` | `go.sum`, unless the module requires nothing; `.golangci.yml` in the module's folder, in one above it or under `.github/`; golangci-lint's version among the hooks | Structure, gofmt, `go vet`, `go mod tidy`, golangci-lint |
-| `pre_commit_ansible` | `galaxy.yml` | `ansible.cfg` and a `test-requirements.txt` or `requirements.txt`, beside it or at the root; `requirements.yml` beside it; ansible-lint's version among the hooks | ansible-lint, and where their files are there the pins, the changelog and sanity. Every file of the repository is linted once, however many collections are in it |
+| `pre_commit_ansible` | `galaxy.yml` | `ansible.cfg` and a `test-requirements.txt` or `requirements.txt`, beside it or at the root, [with checksums](#python-packages-come-with-a-checksum); `requirements.yml` beside it; ansible-lint's version among the hooks | ansible-lint, and where their files are there the pins, the changelog and sanity. Every file of the repository is linted once, however many collections are in it |
 | `pre_commit_container` | `Dockerfile` and `Containerfile`, also with a name before or behind | Nothing | hadolint, the version of a changed image |
 
 - **The roles follow the Ansible standards**, in every collection. `tests/lint/ansible-standards.rb`
@@ -317,8 +317,24 @@ missing and fails with its name.
 
 BalrogsGate's own workflows install the same way. The jobs of `reusable-ansible.yml`
 also keep `galaxy.ansible.com` out of reach, so that a tool that would ask it by
-itself fails there. tox-ansible is one: it installs what `galaxy.yml` names, and
-the gate gives its environments the pinned collections first.
+itself fails there.
+
+### Python packages come with a checksum
+
+pip installs nothing without one, in whatever list it stands: `--require-hashes` holds
+for the lists of BalrogsGate and for those of a caller. It builds nothing either, because
+a build fetches more packages, and nobody checks those: a package that has no wheel is
+named in the list with `--no-binary`.
+
+The environments of tox-ansible are made the same way. By itself it takes `ansible-core`
+from a branch that moves and its tools at their newest, and `ansible-test` installs more
+by version alone. The role `pre_commit_environments` has a list for each supported
+`ansible-core` instead, and gives it to tox. Sanity tests run without an index: every
+package is fetched once and checked, and pip then finds nothing else. The weekly update
+writes these lists. A `tox-ansible.ini` that asks for another `ansible-core` is told so.
+
+What the plugins of a collection need is its own to list, in `requirements.txt` or
+`test-requirements.txt`, and what a collection needs of others in `requirements.yml`.
 
 ## The latest release
 
@@ -529,10 +545,11 @@ code, moving design notes into `docs/`, or splitting the file.
   leaves the old way out yet, the package that warns is held below the version that does,
   with its reason, and the test fails once the reason is gone. One hold is in force:
   `cryptography` below 51, because `ansible-core` still imports DSA keys. When DSA is removed,
-  Ansible's own SSH agent would switch itself off without a word. A caller that pins
-  `cryptography` itself keeps its version.
+  Ansible's own SSH agent would switch itself off without a word. A caller holds it there
+  in its own lists.
 - Linter versions come from the repository's `.pre-commit-config.yaml`; BalrogsGate
-  pins only the runner-side tools. Callers keep that file and every other tool
+  pins only the runner-side tools. ansible-lint comes from the list of the collection's
+  toolchain, where it has a checksum. Callers keep that file and every other tool
   configuration in `.github/` or at the root (`.github/` wins); see
   [Files in the calling repository](caller-implementation.md#files-in-the-calling-repository). The docs tier runs the caller's
   `markdownlint-cli2` hook, so the lint tier skips it by default

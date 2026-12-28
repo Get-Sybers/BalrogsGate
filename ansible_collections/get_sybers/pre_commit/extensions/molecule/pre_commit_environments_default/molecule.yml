@@ -1,0 +1,36 @@
+---
+# Sanity and unit tests on two versions of ansible-core, on a machine whose own settings for pip say something else.
+prerun: false
+driver:
+  name: default
+platforms:
+  - name: collection
+provisioner:
+  name: ansible
+  playbooks:
+    destroy: ../shared/destroy.yml
+    prepare: ../shared/prepare.yml
+  env:
+    ANSIBLE_COLLECTIONS_PATH: ${MOLECULE_PROJECT_DIRECTORY}/../../..
+    ANSIBLE_INJECT_FACTS_AS_VARS: "false"
+  inventory:
+    group_vars:
+      all:
+        ansible_connection: local
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+        pre_commit_source: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/run/source"
+        pre_commit_work: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/run/work"
+        pre_commit_folder: collection
+        pre_commit_environments_target: "{{ pre_commit_work }}/environments"
+        pre_commit_environments_names:
+          - sanity-py3.13-2.21
+          - unit-py3.13-2.19
+# Without idempotence: this role deploys nothing, so no second run has anything to prove.
+scenario:
+  test_sequence:
+    - destroy
+    - syntax
+    - prepare
+    - converge
+    - verify
+    - destroy

@@ -1,0 +1,35 @@
+---
+- name: Converge
+  hosts: all
+  gather_facts: true
+  gather_subset:
+    - "!all"
+    - "!min"
+    - user
+  roles:
+    - role: get_sybers.pre_commit.pre_commit_environments
+  tasks:
+    # As the lint role does it for its account.
+    - name: Make a home for pip's settings
+      ansible.builtin.file:
+        path: "{{ pre_commit_work }}/home/pip"
+        state: directory
+        owner: "{{ ansible_facts['user_id'] }}"
+        group: "{{ ansible_facts['user_gid'] }}"
+        mode: "0755"
+
+    - name: Put them into it
+      ansible.builtin.file:
+        src: "{{ pre_commit_environments_target }}/pip.conf"
+        dest: "{{ pre_commit_work }}/home/pip/pip.conf"
+        state: link
+        owner: "{{ ansible_facts['user_id'] }}"
+        group: "{{ ansible_facts['user_gid'] }}"
+
+    - name: Keep what tox is told
+      ansible.builtin.copy:
+        content: "{{ __pre_commit_environments_override }}"
+        dest: "{{ pre_commit_work }}/override"
+        owner: "{{ ansible_facts['user_id'] }}"
+        group: "{{ ansible_facts['user_gid'] }}"
+        mode: "0644"

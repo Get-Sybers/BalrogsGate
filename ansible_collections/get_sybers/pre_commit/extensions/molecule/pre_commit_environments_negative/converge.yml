@@ -1,0 +1,31 @@
+---
+- name: Converge
+  hosts: all
+  gather_facts: true
+  gather_subset:
+    - "!all"
+    - "!min"
+    - user
+  tasks:
+    - name: Make a folder for what it says
+      ansible.builtin.file:
+        path: "{{ pre_commit_work }}"
+        state: directory
+        owner: "{{ ansible_facts['user_id'] }}"
+        group: "{{ ansible_facts['user_gid'] }}"
+        mode: "0755"
+
+    - name: Expect each to be refused
+      ansible.builtin.include_tasks: tasks/refuse.yml
+      loop:
+        - folder: loose
+          name: unit-py3.13-2.21
+        - folder: strict
+          name: unit-py3.13-2.18
+        - folder: strict
+          name: galaxy
+        - folder: strict
+          name: sanity-py3.13-2.21
+      loop_control:
+        loop_var: __pre_commit_environments_case
+        label: "{{ __pre_commit_environments_case['folder'] }}, {{ __pre_commit_environments_case['name'] }}"

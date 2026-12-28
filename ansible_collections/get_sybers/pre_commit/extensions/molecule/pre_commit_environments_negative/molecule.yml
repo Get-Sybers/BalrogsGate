@@ -1,0 +1,42 @@
+---
+# The negative scenario: what the role has to refuse, and that it does so with a clean error.
+prerun: false
+driver:
+  name: default
+platforms:
+  - name: collection
+provisioner:
+  name: ansible
+  playbooks:
+    destroy: ../shared/destroy.yml
+    prepare: ../shared/serve.yml
+  env:
+    ANSIBLE_COLLECTIONS_PATH: ${MOLECULE_PROJECT_DIRECTORY}/../../..
+    ANSIBLE_INJECT_FACTS_AS_VARS: "false"
+    # The stand-in for GitHub is on this machine.
+    no_proxy: 127.0.0.1
+  inventory:
+    group_vars:
+      all:
+        ansible_connection: local
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+        pre_commit_source: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/run/source"
+        pre_commit_work: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/run/work"
+        pre_commit_environments_source: "{{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/testdata"
+        pre_commit_environments_target: "{{ pre_commit_work }}/environments"
+        pre_commit_environments_installer: http://127.0.0.1:{{ __pre_commit_tools_port }}
+        pre_commit_environments_delay: 0
+        __pre_commit_tools_port: 18493
+        # What converge.yml has at hand.
+        pre_commit_folder: "{{ __pre_commit_environments_case['folder'] }}"
+        pre_commit_environments_names:
+          - "{{ __pre_commit_environments_case['name'] }}"
+# Without idempotence: this role deploys nothing, so no second run has anything to prove.
+scenario:
+  test_sequence:
+    - destroy
+    - syntax
+    - prepare
+    - converge
+    - verify
+    - destroy
