@@ -101,8 +101,8 @@ jobs:
           echo '[]' > "$RUNNER_TEMP/images.json"
           [[ -n "$files" ]] || exit 0
           # The name that Build gives it.
-          list=images
-          [[ -z "$BAKE_FILE" ]] || list="images-$(tr -c 'A-Za-z0-9._\n-' _ <<< "$BAKE_FILE $BAKE_TARGET")"
+          list=images.json
+          [[ -z "$BAKE_FILE" ]] || list="images-$(tr -c 'A-Za-z0-9._\n-' _ <<< "$BAKE_FILE $BAKE_TARGET").json"
           echo "list=$list" >> "$GITHUB_OUTPUT"
       - name: Take the list of what Build has made
         # Without it there is nothing to take up: Build has to stand in front of this gate.
@@ -114,6 +114,7 @@ jobs:
       - name: What there is to try
         id: jobs
         env:
+          LIST: ${{ steps.list.outputs.list || 'images.json' }}
           TECHNOLOGY: ${{ inputs.technology }}
           COLLECTION: ${{ inputs.ansible-collection }}
           REQUIREMENTS: ${{ inputs.ansible-requirements }}
@@ -171,7 +172,7 @@ jobs:
           fi
           jobs="$(jq -c --argjson ansible "$ansible" '
             [$ansible[] | {technology: "Ansible", task: "\(.name) with \(.with)", folder, requirements, how}]
-            + [.[] | {technology: "Container", task, image: .name, artifact}]' "$RUNNER_TEMP/images.json")"
+            + [.[] | {technology: "Container", task, image: .name, artifact}]' "$RUNNER_TEMP/$LIST")"
           # One technology that was asked for has to be here. Of all of them none may be, and then the stage says so by name.
           if [[ -n "$TECHNOLOGY" && "$jobs" == '[]' ]]; then
             echo "::error::technology is $TECHNOLOGY, and nothing of it is here to try."
@@ -320,7 +321,9 @@ jobs:
           path: ${{ runner.temp }}
       - name: Load it
         if: matrix.technology == 'Container'
-        run: docker load --input "$RUNNER_TEMP/image.tar"
+        env:
+          ARTIFACT: ${{ matrix.artifact }}
+        run: docker load --input "$RUNNER_TEMP/$ARTIFACT"
       # Whether the image works. That it can be built, and that Vuln finds no
       # hole in it, says nothing about that.
       - name: Test the image

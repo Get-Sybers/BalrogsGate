@@ -1,0 +1,13 @@
+---
+- name: Converge
+  hosts: all
+  gather_facts: true
+  gather_subset:
+    - "!all"
+    - "!min"
+    - platform
+    - user
+  tasks:
+    - name: Run the role
+      ansible.builtin.import_role:
+        name: get_sybers.pre_commit.pre_commit_tools

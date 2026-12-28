@@ -1,0 +1,32 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Ask each tool as a check would
+      ansible.builtin.command:
+        argv:
+          - "{{ item['name'] }}"
+          - --version
+      environment:
+        PATH: "{{ pre_commit_tools_folder }}/bin:{{ lookup('ansible.builtin.env', 'PATH') }}"
+      register: __pre_commit_tools_asked
+      changed_when: false
+      failed_when: __pre_commit_tools_asked['stdout'] != item['says']
+      loop:
+        - name: jq
+          says: jq-1.7
+        - name: yq
+          says: yq (https://github.com/mikefarah/yq/) version v9.9.9
+      loop_control:
+        label: "{{ item['name'] }}"
+
+    - name: Look for a jq that nobody needed
+      ansible.builtin.stat:
+        path: "{{ pre_commit_tools_folder }}/bin/jq"
+      register: __pre_commit_tools_jq
+
+    - name: Require that the machine's own was left as it is
+      ansible.builtin.assert:
+        that: not __pre_commit_tools_jq['stat']['exists']
+        fail_msg: The machine has the jq of the runner, and another one was installed beside it.

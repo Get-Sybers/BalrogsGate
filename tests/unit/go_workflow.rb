@@ -322,7 +322,8 @@ run_fuzz = lambda do |files|
   Dir.mktmpdir("fuzz-") do |temp|
     result = run_go_step(fuzz["run"], MODULE.merge(files), env: { "TMPDIR" => temp, "RUNNER_TEMP" => temp, "GITHUB_OUTPUT" => File.join(temp, "output"), "JOB" => "0", "SECONDS_EACH" => "1", "GOWORK" => "off", "GOFLAGS" => "", "GOMAXPROCS" => "4" })
     fail!("fuzz: a file without the number of its job would be overwritten by another module's") if Dir[File.join(temp, "fuzz-findings/*")].any? { |file| !File.basename(file).start_with?("0-") }
-    FOUND.replace(Dir[File.join(temp, "fuzz-findings/*.json")].sort.map { |file| JSON.parse(File.read(file)) })
+    # One file goes on to the job that logs it, with all of it.
+    FOUND.replace(File.exist?(File.join(temp, "fuzz-findings-0.json")) ? JSON.parse(File.read(File.join(temp, "fuzz-findings-0.json"))) : [])
     said = File.exist?(File.join(temp, "output")) && File.read(File.join(temp, "output")).include?("findings=true")
     fail!("fuzz: the output has to say whether there is something to log: #{result.last}") unless said == FOUND.any?
     result
@@ -363,13 +364,14 @@ fail!("reusable-fuzz.yml: the job that logs writes issues, has no checkout, and 
   issues["permissions"] != { "issues" => "write" } || issues["steps"].any? { |item| item["uses"].to_s.include?("checkout") } || issues["if"] != "${{ !cancelled() && needs.fuzz.outputs.findings == 'true' }}"
 logs = issues["steps"].last
 # Two modules write into one folder, so each file carries the number of its job, and where the folder is does not hang on how many there are.
-fail!("reusable-go.yml: what several jobs found has to end up in one folder") unless issues["steps"].first["with"] == { "pattern" => "fuzz-findings-*", "path" => "findings", "merge-multiple" => true } && logs["run"].include?("for file in findings/*.json; do")
+fail!("reusable-go.yml: what several jobs found has to end up in one folder") unless issues["steps"].first["with"] == { "pattern" => "fuzz-findings-*", "path" => "findings", "merge-multiple" => true } && logs["run"].include?("jq -c '.[]' findings/*.json")
 # `known` maps the number of an open issue to its title and its text; `can` says what the token may do.
 log_issues = lambda do |findings, known: {}, can: true, pull: "7"|
   Dir.mktmpdir("fuzz-issues-") do |dir|
     bin = File.join(dir, "bin")
     FileUtils.mkdir_p([bin, File.join(dir, "findings")])
-    findings.each_with_index { |finding, index| File.write(File.join(dir, "findings", "0-#{index}.json"), JSON.generate(finding)) }
+    # Each from another module, and one module that has found two.
+    findings.each_slice(2).with_index { |some, index| File.write(File.join(dir, "findings", "fuzz-findings-#{index}.json"), JSON.pretty_generate(some)) }
     File.write(File.join(dir, "open.json"), JSON.generate(known.map { |number, (title, _)| { "number" => number, "title" => title } }))
     known.each { |number, (_, text_)| File.write(File.join(dir, "issue-#{number}"), text_) }
     File.write(File.join(bin, "gh"), <<~SH, perm: 0o755)
@@ -490,10 +492,10 @@ fail!("reusable-release-go.yml: take, check, attest, upload, and nothing else: #
   publish_steps.map { |item| [item["name"], item["uses"]&.split("@")&.first] } == [["Take the archives", "actions/download-artifact"], ["Hold them to their checksums once more", nil],
     ["Attest build provenance", "actions/attest-build-provenance"], ["Upload what was attested", nil]] && publish_steps.none? { |item| item.key?("if") }
 fail!("reusable-release-go.yml: what is taken, checked, attested and uploaded has to be the same") unless
-  build_steps[keep]["with"].slice("name", "path") == { "name" => "${{ steps.verify.outputs.artifact }}", "path" => "${{ runner.temp }}/archives" } && build_steps[verify]["id"] == "verify" &&
+  build_steps[keep]["with"].slice("name", "path") == { "name" => "${{ steps.verify.outputs.artifact }}", "path" => "${{ runner.temp }}/${{ steps.verify.outputs.artifact }}" } && build_steps[verify]["id"] == "verify" &&
   archives.dig("jobs", "archives", "outputs") == { "artifact" => "${{ steps.verify.outputs.artifact }}" } && (archives["on"] || archives[true]).dig("workflow_call", "outputs", "artifact", "value") == "${{ jobs.archives.outputs.artifact }}" &&
-  publish_steps[0]["with"] == { "name" => "${{ needs.archives.outputs.artifact }}", "path" => "archives" } &&
-  publish_steps.values_at(1, 3).all? { |item| item["working-directory"] == "archives" } && publish_steps[2]["with"] == { "subject-checksums" => "archives/checksums.txt" }
+  publish_steps[0]["with"] == { "name" => "${{ needs.archives.outputs.artifact }}", "path" => "${{ runner.temp }}" } && publish_steps[1]["env"] == { "ARTIFACT" => "${{ needs.archives.outputs.artifact }}" } &&
+  publish_steps[3]["working-directory"] == "archives" && publish_steps[2]["with"] == { "subject-checksums" => "archives/checksums.txt" }
 fail!("reusable-release-go.yml: only the upload may hold the token") unless publish_steps.select { |item| item.to_s.include?("github.token") }.map { |item| item["name"] } == ["Upload what was attested"]
 # What goreleaser and gh are told, by stand-ins that say it: no build publishes, and what checksums.txt names is uploaded, no more.
 told = lambda do |body, tool, files, env|
@@ -511,28 +513,49 @@ end
 built = { "greet_1.2.0_linux_amd64.tar.gz" => "an archive\n", "greet 1.2.0 windows.zip" => "another\n" }
 sums_of = ->(files) { files.map { |name, body| "#{Digest::SHA256.hexdigest(body)}  #{name}\n" }.join }
 KEPT = []
+HANDED = File.join(Dir.mktmpdir("handed-"), "go-archives.tar").freeze
+at_exit { FileUtils.rm_rf(File.dirname(HANDED)) }
 hand_on = lambda do |files, directory = "."|
   Dir.mktmpdir("archives-") do |temp|
     said = File.join(temp, "said")
     ok, out = run_go_step(build_steps[verify]["run"], files.transform_keys { |name| "dist/#{name}" }, env: { "RUNNER_TEMP" => temp, "GITHUB_OUTPUT" => said, "DIRECTORY" => directory }, commit: false)
     KEPT << (File.exist?(said) ? File.read(said) : nil)
-    [ok, out, Dir.children(temp).include?("archives") ? Dir.children(File.join(temp, "archives")).sort : []]
+    tar = Dir[File.join(temp, "*.tar")].first
+    FileUtils.cp(tar, HANDED) if tar
+    [ok, out, tar ? Open3.capture2("tar", "-tf", tar).first.lines(chomp: true).sort : []]
   end
 end
 ok, out, taken = hand_on.call(built.merge("checksums.txt" => sums_of.call(built), "metadata.json" => "{}"))
 fail!("release go: what is handed on: #{taken}: #{out}") unless ok && taken == [*built.keys, "checksums.txt"].sort
 # Two modules that are released in one run may not take each other's archives.
 %w[tools/x tools-x .].each { |directory| hand_on.call(built.merge("checksums.txt" => sums_of.call(built)), directory) }
-fail!("release go: the archives of each module need a name of their own: #{KEPT}") unless KEPT.all?(/\Aartifact=go-archives-\h{12}\n\z/) && KEPT.first == KEPT.last && KEPT.uniq.size == 3
+fail!("release go: the archives of each module need a name of their own: #{KEPT}") unless KEPT.all?(/\Aartifact=go-archives-\h{12}\.tar\n\z/) && KEPT.first == KEPT.last && KEPT.uniq.size == 3
 { "another file than was written down" => built.merge("greet 1.2.0 windows.zip" => "changed\n", "checksums.txt" => sums_of.call(built)), "no manifest" => built,
   "a file that is gone" => built.first(1).to_h.merge("checksums.txt" => sums_of.call(built)) }.each do |what, files|
   ok, out, taken = hand_on.call(files)
   fail!("release go: #{what} was handed on: #{taken}: #{out}") if ok || !taken.empty?
 end
-ok, = run_go_step(publish_steps[1]["run"], built.merge("checksums.txt" => sums_of.call(built)), commit: false)
-fail!("release go: the archives as they were built are refused") unless ok
-ok, = run_go_step(publish_steps[1]["run"], built.merge("checksums.txt" => sums_of.call(built), built.keys.last => "changed\n"), commit: false)
+# The job that publishes unpacks them, and takes nothing that is no file or not as it was built.
+hand_on.call(built.merge("checksums.txt" => sums_of.call(built)))
+take_up = lambda do |change = nil|
+  Dir.mktmpdir("taken-") do |temp|
+    FileUtils.cp(HANDED, temp)
+    if change
+      Dir.mktmpdir("changed-") do |other|
+        system("tar", "-xf", HANDED, chdir: other, exception: true)
+        change.call(other)
+        system("tar", "-cf", File.join(temp, "go-archives.tar"), *Dir.children(other), chdir: other, exception: true)
+      end
+    end
+    run_go_step(publish_steps[1]["run"], {}, env: { "RUNNER_TEMP" => temp, "ARTIFACT" => "go-archives.tar" }, commit: false)
+  end
+end
+ok, out = take_up.call
+fail!("release go: the archives as they were built are refused: #{out}") unless ok
+ok, = take_up.call(->(folder) { File.write(File.join(folder, built.keys.last), "changed\n") })
 fail!("release go: an archive that was changed on the way would be attested") if ok
+ok, out = take_up.call(->(folder) { File.symlink("/etc/hostname", File.join(folder, "link")) })
+fail!("release go: a link would be taken for a file: #{out}") if ok || !out.include?("nothing else")
 sums = "#{'a' * 64}  greet_1.2.0_linux_amd64.tar.gz\n#{'b' * 64} *greet 1.2.0 windows.zip\n"
 ok, out = told.call(publish_steps[3]["run"], "gh", { "checksums.txt" => sums, "metadata.json" => "{}" }, { "GITHUB_REF_NAME" => "v1.2.0" })
 fail!("release go: the upload has to take what checksums.txt names, and the file itself: #{out}") unless

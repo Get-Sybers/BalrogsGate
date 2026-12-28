@@ -1,0 +1,18 @@
+---
+- name: image | Read the list
+  block:
+    - name: image | Ask GitHub what is in the image
+      ansible.builtin.uri:
+        url: "{{ __pre_commit_tools_list }}"
+        return_content: true
+      register: __pre_commit_tools_image
+      until: __pre_commit_tools_image is succeeded
+      retries: 3
+      delay: "{{ pre_commit_tools_delay }}"
+      check_mode: false
+  rescue:
+    - name: image | Report that it could not be read
+      ansible.builtin.fail:
+        msg: >-
+          GitHub's list of what {{ pre_commit_tools_runner }} has could not be read from {{ __pre_commit_tools_list }}, so nobody
+          knows which versions the checks have to run with.

@@ -1,0 +1,2 @@
+#!/bin/sh
+echo 'yq (https://github.com/mikefarah/yq/) version v8.8.8'

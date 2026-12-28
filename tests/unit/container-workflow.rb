@@ -41,11 +41,11 @@ fail!("Vuln must judge what Build has made") unless script("vuln", "Search the i
 # The image goes from stage to stage as a file, by one name, and a run that is started again puts its own in the place of the last.
 image = ->(job, name) { JOBS.fetch(job)["steps"].find { |step| step["name"] == name } || fail!("#{job}: no step #{name}") }
 kept = image.call("build", "Keep it for the stages behind this one")["with"]
-fail!("Build keeps the image: #{kept}") unless kept.slice("name", "path", "overwrite", "if-no-files-found") == { "name" => "${{ matrix.artifact }}", "path" => "${{ runner.temp }}/image.tar", "overwrite" => true, "if-no-files-found" => "error" } &&
-  script("build", "Write the image to a file") == 'docker save --output "$RUNNER_TEMP/image.tar" "ci-scan:$GITHUB_SHA"'
+fail!("Build keeps the image: #{kept}") unless kept.slice("name", "path", "overwrite", "if-no-files-found") == { "name" => "${{ matrix.artifact }}", "path" => "${{ runner.temp }}/${{ matrix.artifact }}", "overwrite" => true, "if-no-files-found" => "error" } &&
+  script("build", "Write the image to a file") == 'docker save "ci-scan:$GITHUB_SHA" | gzip -1 > "$RUNNER_TEMP/$ARTIFACT"'
 %w[vuln integration].each do |stage|
   taken = image.call(stage, "Take the image that Build has made")["with"]
-  fail!("#{stage} takes the image: #{taken}") unless taken == { "name" => kept["name"], "path" => "${{ runner.temp }}" } && script(stage, "Load it") == 'docker load --input "$RUNNER_TEMP/image.tar"'
+  fail!("#{stage} takes the image: #{taken}") unless taken == { "name" => kept["name"], "path" => "${{ runner.temp }}" } && script(stage, "Load it") == 'docker load --input "$RUNNER_TEMP/$ARTIFACT"'
 end
 
 # What Bake prints (buildx 0.39) for a file with the groups `default` and `more` and the targets `one` and `two`,

@@ -227,13 +227,17 @@ jobs:
           for text in "$findings"/*.md; do
             [[ ! -f "$text" ]] || { echo; cat "$text"; } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
           done
+          # One file for the job that logs it, with all that this one has found.
+          if compgen -G "$findings/*.json" > /dev/null; then jq -s . "$findings"/*.json > "$RUNNER_TEMP/fuzz-findings-$JOB.json"; fi
           exit "$status"
       - name: Keep what is to be logged
         if: steps.fuzz.outputs.findings == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: fuzz-findings-${{ strategy.job-index }}
-          path: ${{ runner.temp }}/fuzz-findings/*.json
+          name: fuzz-findings-${{ strategy.job-index }}.json
+          path: ${{ runner.temp }}/fuzz-findings-${{ strategy.job-index }}.json
+          archive: false
+          if-no-files-found: error
           retention-days: 7
       - name: Keep the inputs that broke something
         if: steps.fuzz.outputs.findings == 'true'
@@ -283,11 +287,12 @@ jobs:
           [[ -z "$PULL" ]] || source="pull request #$PULL"
           open="$(gh issue list --state open --limit 1000 --json number,title || echo '[]')"
           gh label create "$LABEL" --force --color D93F0B --description "An input that breaks a fuzz test" > /dev/null 2>&1 || true
-          for file in findings/*.json; do
-            title="$(jq -r .title "$file")"
-            place="$(jq -r '.place | gsub("[^A-Za-z0-9_./*()\\[\\]:-]"; "")' "$file")"
+          mapfile -t found < <(jq -c '.[]' findings/*.json)
+          for finding in "${found[@]}"; do
+            title="$(jq -r .title <<< "$finding")"
+            place="$(jq -r '.place | gsub("[^A-Za-z0-9_./*()\\[\\]:-]"; "")' <<< "$finding")"
             mark="<!-- fuzzing found: ${place:-no place} -->"
-            { jq -r .body "$file"; printf '\nFound by [this run](%s) for %s.\n\n%s\n' "$RUN" "$source" "$mark"; } > body.md
+            { jq -r .body <<< "$finding"; printf '\nFound by [this run](%s) for %s.\n\n%s\n' "$RUN" "$source" "$mark"; } > body.md
             number="$(jq -r --arg title "$title" '[.[] | select(.title == $title)][0].number // empty' <<< "$open")"
             if [[ -z "$number" ]]; then
               if address="$(gh issue create --title "$title" --label "$LABEL" --body-file body.md || gh issue create --title "$title" --body-file body.md)"; then

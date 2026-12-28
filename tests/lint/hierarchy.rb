@@ -140,7 +140,4 @@ files.each do |file|
     fail!("#{file}:#{index + 1}: unpinned or unexpected uses: #{ref}") unless ok
   end
 end
-
-upload = release.dig("build", "steps").find { |step| step["uses"].to_s.start_with?("actions/upload-artifact@") }
-fail!("reusable-release.yml: upload must include hidden files") unless upload.dig("with", "include-hidden-files") == true
 puts "hierarchy: ok"

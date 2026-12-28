@@ -367,7 +367,7 @@ fail!("template: nothing is told where there is nothing") if checked.call(180, [
 # What one job hands to the other: one file, named after its image, for as long as the owner may take to answer.
 kept, taken = step("build", "Keep it for the job that publishes")["with"], step("publish", "Take the scanned image")["with"]
 fail!("the file must be handed on as it is: #{kept}") unless kept["archive"] == false && kept["if-no-files-found"] == "error" && kept["name"] == "${{ format('release-{0}.tar', needs.ready.outputs.name) }}" &&
-  kept["path"] == "${{ format('{0}/release-{1}.tar', runner.temp, needs.ready.outputs.name) }}" && taken == { "name" => kept["name"], "path" => "${{ runner.temp }}" }
+  kept["path"] == "${{ runner.temp }}/${{ format('release-{0}.tar', needs.ready.outputs.name) }}" && taken == { "name" => kept["name"], "path" => "${{ runner.temp }}" }
 [["build", "Put it into one file, and say what it is"], ["publish", "It is the one that was scanned"]].each { |job, name| fail!("#{name}: another file") unless step(job, name).dig("env", "FILE") == kept["name"] }
 fail!("a private repository has its answer already and pays for what is kept: #{kept['retention-days']}") unless kept["retention-days"] == "${{ github.event.repository.private && 1 || 7 }}"
 

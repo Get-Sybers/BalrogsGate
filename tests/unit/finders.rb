@@ -30,20 +30,19 @@ def find(stage, files, given = {}, kept: nil, repository: "Owner/Repo")
       # What Build has left is taken up by its name.
       if step["uses"].to_s.start_with?("actions/download-artifact@") && !outputs.dig("list", "list").to_s.empty?
         list = kept&.fetch(outputs.dig("list", "list"), nil) or return [nil, "Artifact not found for name: #{outputs.dig('list', 'list')}", nil]
-        File.write(File.join(temp, "images.json"), list)
+        File.write(File.join(temp, outputs.dig("list", "list")), list)
       end
       next unless step["run"]
       output = File.join(dir, "output")
       File.write(output, "")
-      env = (step["env"] || {}).transform_values { |value| value.gsub(/\$\{\{ inputs\.([\w-]+) \}\}/) { inputs.fetch($1) }.gsub(/\$\{\{ steps\.([\w-]+)\.outputs\.([\w-]+) \}\}/) { outputs.dig($1, $2).to_s } }
+      env = (step["env"] || {}).transform_values { |value| value.gsub(/\$\{\{ inputs\.([\w-]+) \}\}/) { inputs.fetch($1) }.gsub(/\$\{\{ steps\.([\w-]+)\.outputs\.([\w-]+)(?: \|\| '([^']*)')? \}\}/) { outputs.dig($1, $2).to_s.then { |said_| said_.empty? ? $3.to_s : said_ } } }
       env = { "PATH" => "#{bin}:#{ENV.fetch('PATH')}", "GITHUB_OUTPUT" => output, "RUNNER_TEMP" => temp, "GITHUB_REPOSITORY" => repository, "GITHUB_STEP_SUMMARY" => File::NULL }.merge(env)
       out, status = Open3.capture2e(env, "bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"], chdir: repo)
       said << out
       return [nil, said, nil] unless status.success?
       outputs[step["id"]] = File.read(output).lines.to_h { |line| line.chomp.split("=", 2) } if step["id"]
     end
-    file = File.join(temp, "images.json")
-    left = outputs.dig("images", "images").to_s == "[]" || !outputs["images"] ? nil : { outputs.dig("images", "list") => File.read(file) }
+    left = outputs.dig("images", "images").to_s == "[]" || !outputs["images"] ? nil : { outputs.dig("images", "list") => File.read(File.join(temp, outputs.dig("images", "list"))) }
     [JSON.parse(outputs.dig("jobs", "jobs")), said, left]
   end
 end
@@ -117,11 +116,11 @@ end
 images = { "docker-bake.hcl" => printed.call("app", "tool"), "app/Dockerfile" => "FROM scratch\n", "tool/Dockerfile" => "FROM scratch\n", "deep/er/docker-bake.hcl" => printed.call("app"), "vendor/x/docker-bake.hcl" => "nonsense\n" }
 jobs, out, kept = find("build", images)
 fail!("Build: the images: #{jobs}: #{out}") unless jobs.map { |job| job.values_at("task", "image", "file", "artifact") } ==
-  [["app of deep/er/docker-bake.hcl", "app", "deep/er/docker-bake.hcl", "image-deep_er-app"], ["app of docker-bake.hcl", "app", "docker-bake.hcl", "image-app"], %w[tool tool docker-bake.hcl image-tool]] && kept.keys == ["images"]
+  [["app of deep/er/docker-bake.hcl", "app", "deep/er/docker-bake.hcl", "image-deep_er-app.tar.gz"], ["app of docker-bake.hcl", "app", "docker-bake.hcl", "image-app.tar.gz"], %w[tool tool docker-bake.hcl image-tool.tar.gz]] && kept.keys == ["images.json"]
 { "vuln" => {}, "integration" => {} }.each_key do |stage|
   jobs, = find(stage, images, kept: kept)
   fail!("#{stage}: the images that Build has made: #{jobs}") unless jobs.map { |job| job.values_at("technology", "task", "artifact") } ==
-    [["Container", "app of deep/er/docker-bake.hcl", "image-deep_er-app"], ["Container", "app of docker-bake.hcl", "image-app"], %w[Container tool image-tool]]
+    [["Container", "app of deep/er/docker-bake.hcl", "image-deep_er-app.tar.gz"], ["Container", "app of docker-bake.hcl", "image-app.tar.gz"], %w[Container tool image-tool.tar.gz]]
   refused!("#{stage} without Build in front of it", "Artifact not found for name: images", stage, images)
   jobs, = find(stage, images.merge(mod.call("."), parts), { "technology" => stage == "vuln" ? "Go" : "Ansible" })
   fail!("#{stage}: images were not asked for: #{shown.call(jobs)}") if jobs.nil? || jobs.any? { |job| job["technology"] == "Container" }
@@ -135,6 +134,6 @@ lists = [["docker-bake.hcl", "default"], ["deep/er/docker-bake.hcl", "default"]]
   fail!("Vuln: the list that Build has kept for this file: #{same}") unless same && same.size == jobs.size
   kept.keys.first
 end
-fail!("the lists have the names #{lists}") unless lists.uniq.size == 2 && lists.all? { |name| name.match?(/\Aimages-[A-Za-z0-9._-]+\z/) }
+fail!("the lists have the names #{lists}") unless lists.uniq.size == 2 && lists.all? { |name| name.match?(/\Aimages-[A-Za-z0-9._-]+\.json\z/) }
 
 puts "finders: ok"

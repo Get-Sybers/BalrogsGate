@@ -1,0 +1,45 @@
+---
+# Where the releases of each tool are, and which line of its checksums belongs to a program. {version}, {system}, {machine} and
+# {program} stand for those of the tool.
+pre_commit_tools_releases:
+  jq:
+    folder: jqlang/jq/releases/download/jq-{version}
+    program: jq-{system}-{machine}
+    systems:
+      Darwin: macos
+      Linux: linux
+    checksums: sha256sum.txt
+    line: '(?m)^([0-9a-f]{64}) +{program}$'
+  yq:
+    folder: mikefarah/yq/releases/download/v{version}
+    program: yq_{system}_{machine}
+    systems:
+      Darwin: darwin
+      Linux: linux
+    checksums: checksums-bsd
+    line: '(?m)^SHA256 \({program}\) = ([0-9a-f]{64})$'
+pre_commit_tools_machines:
+  aarch64: arm64
+  arm64: arm64
+  x86_64: amd64
+
+# ---- what tasks/image.yml has read: ubuntu-24.04 is Ubuntu2404-Readme.md there.
+__pre_commit_tools_list: "{{ pre_commit_tools_lists }}/{{ pre_commit_tools_runner | replace('.', '') | replace('-', '') | capitalize }}-Readme.md"
+
+# ---- for the tool that tasks/tool.yml has at hand, __pre_commit_tools_name.
+__pre_commit_tools_version: >-
+  {{ (__pre_commit_tools_image['content'] | ansible.builtin.regex_findall('(?m)^- ' ~ (__pre_commit_tools_name | ansible.builtin.regex_escape)
+      ~ ' ([0-9]+(?:[.][0-9]+)+)\s*$') or ['']) | first }}
+# The version as a whole: 1.7 is not 1.7.1, and 4.5 is not 14.5.
+__pre_commit_tools_stated: "(?:^|[^0-9.]){{ __pre_commit_tools_version | ansible.builtin.regex_escape }}(?:$|[^0-9.])"
+__pre_commit_tools_release: "{{ pre_commit_tools_releases[__pre_commit_tools_name] }}"
+__pre_commit_tools_path: "{{ pre_commit_tools_folder }}/programs/{{ __pre_commit_tools_name }}-{{ __pre_commit_tools_version }}"
+__pre_commit_tools_address: >-
+  {{ pre_commit_tools_github }}/{{ __pre_commit_tools_release['folder'] | replace('{version}', __pre_commit_tools_version) }}
+__pre_commit_tools_program: >-
+  {{ __pre_commit_tools_release['program'] | replace('{system}', __pre_commit_tools_release['systems'][ansible_facts['system']])
+     | replace('{machine}', pre_commit_tools_machines[ansible_facts['architecture']]) }}
+__pre_commit_tools_checksum: >-
+  {{ (__pre_commit_tools_sums['content']
+      | ansible.builtin.regex_findall(__pre_commit_tools_release['line'] | replace('{program}', __pre_commit_tools_program | ansible.builtin.regex_escape))
+      or ['']) | first }}

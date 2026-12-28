@@ -14,6 +14,7 @@ The versions up to v0.9.0 are described in their [releases](https://github.com/G
 - `reusable-fuzz.yml`, the fuzzing of Go modules. It stands outside the stages, because it blocks nothing.
 - `reusable-version.yml`, which reads the version that the changelog names and says what a release would make, and `reusable-go-archives.yml`, which builds the archives of a Go module and checks them. Both may only read.
 - The collections `pre_commit`, `pull_request`, `merge` and `release` in `ansible_collections/get_sybers/`.
+- `get_sybers.pre_commit.install_tools`, a play that gives any machine the `jq` and the `yq` of GitHub's runner, in the versions that the runner has at the moment.
 - A check that the documents keep up with the files, in `reusable-docs.yml`, `reusable-checks.yml` and the lint gate. Every reusable workflow, role, Go command and page of `docs/` has to be named in a document, and nothing that a pull request takes away. **It can turn a repository red that was green:** name what it lists, or set `current: false`.
 - A check of `CHANGELOG.md` in the lint gate, so that a release can read it: `## [Unreleased]` first, with its entries under Added, Changed, Deprecated, Removed, Fixed or Security, and below it `## [X.Y.Z] - YYYY-MM-DD`, the newest first. `changelog: false` switches it off.
 - The outputs `version` and `made` of `reusable-release-version.yml`, and the input `task` of `reusable-conform.yml`.
@@ -33,6 +34,7 @@ The versions up to v0.9.0 are described in their [releases](https://github.com/G
 ### Fixed
 
 - The search for secrets reads the history of the commit that it runs on, and no longer that of every branch.
+- A job that takes over what an earlier one has made no longer prints a deprecation warning of Node.js.
 - Ansible is installed with `cryptography` below 51, because it warns with a newer one. **A manifest in `.github/ci-deployment/` takes `cryptography==50.0.2` from the template.**
 
 ### Removed

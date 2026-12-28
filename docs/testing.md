@@ -150,12 +150,18 @@ anything, start the action **Release** without `publish`, from any branch.
 
 No scenario runs its role twice. A second run proves a deployment, and nothing here deploys.
 
+**The steps run with the tools of GitHub's runner, wherever they run.** Another `yq` or `jq` may answer otherwise, and then
+a test proves nothing. On the runner its own tools count. Anywhere else `make unit` and `make integration` first run the
+play `get_sybers.pre_commit.install_tools`. It reads from
+[GitHub's list](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md) which versions the
+runner has at the moment, and puts what the machine has not into `.cache/tools`. The log says with which versions the tests ran.
+
 On your own machine:
 
 | Command | Needs |
 | --- | --- |
 | `make lint` | Ruby and Git |
-| `make unit` | Ruby, Go, Git, Bash, `jq`, `yq` and the pinned Ansible |
+| `make unit` | Ruby, Go, Git, Bash and the pinned Ansible |
 | `make integration` | The same, and Docker. Without Docker the one test that needs a registry says that it did not run |
 | `make molecule` | Linux, the pinned Ansible and Molecule, Go, `sudo`, `gh` and a token in `CI_GITHUB_TOKEN`. It makes the account `balrogsgate-lint` on the machine. On a Mac, leave it to CI |
 | `make conform` | All of that, for all four |

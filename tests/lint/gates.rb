@@ -186,8 +186,10 @@ into = lints.find { |task| task["name"] == "environments | Install the pinned co
 fail!("a collection beside this one counts as installed in an environment that has none") unless into["environment"].include?("{'ANSIBLE_COLLECTIONS_PATH': item['path']}")
 fail!("a task starts a shell") if tasks.any? { |task| task["ansible.builtin.shell"] || task["ansible.builtin.script"] || task.dig("ansible.builtin.command", "argv").to_s.match?(/\b(?:ba|z|da)?sh\b/) }
 runs = runner.select { |task| task.keys.intersect?(%w[command shell script raw pip git].map { |name| "ansible.builtin.#{name}" }) }.map { |task| task["name"] }
-fail!("as the user of the run: #{runs}") unless runs.sort == ["install | Ask who built the release", "install | Install prek, held to its checksums", "list | Read the commit from git",
-                                                               "list | Read the tracked files from git", "place | Copy the repository of the checkout"]
+# The two of pre_commit_tools are no part of the gate. They ask a program for its version, on a machine that is no runner.
+ASKED = ["install | Ask the download for its version of {{ __pre_commit_tools_name }}", "tool | Ask this machine for its {{ __pre_commit_tools_name }}"].freeze
+fail!("as the user of the run: #{runs}") unless (runs - ASKED).sort == ["install | Ask who built the release", "install | Install prek, held to its checksums", "list | Read the commit from git",
+                                                                         "list | Read the tracked files from git", "place | Copy the repository of the checkout"] && (ASKED - runs).empty?
 settings = File.read(File.join(ROOT, PROJECT, "ansible.cfg"))
 fail!("what is installed goes into the first path, and there it would be linted as ours") unless settings.match?(%r{^collections_path = \.ansible/collections:\.:})
 fail!("nothing changes its account by default") unless settings.match?(/^become = false$/) && settings.match?(/^become_ask_pass = false$/) && settings.match?(/^pipelining = true$/)
@@ -200,7 +202,7 @@ fail!("jobs that run side by side each have a cache of their own") unless key.va
 
 # A new language is a role and a row: every role of a language has its row. tests/lint/ansible-standards.rb holds what each role ships.
 rows = load("#{COLLECTION}/roles/pre_commit_find/vars/main.yml")["pre_commit_find_languages"].map { |row| row["role"] }
-there = Dir[File.join(ROOT, COLLECTION, "roles/pre_commit_*")].map { |dir| File.basename(dir) } - %w[pre_commit_find pre_commit_unit]
+there = Dir[File.join(ROOT, COLLECTION, "roles/pre_commit_*")].map { |dir| File.basename(dir) } - %w[pre_commit_find pre_commit_tools pre_commit_unit]
 fail!("roles without a row, or rows without a role: #{rows}, #{there}") unless rows.sort == there.sort
 Dir[File.join(ROLES, "pre_commit_*")].each do |role|
   name = File.basename(role)

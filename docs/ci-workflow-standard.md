@@ -515,6 +515,10 @@ code, moving design notes into `docs/`, or splitting the file.
   workflow that only checks is one of its own, and its caller grants `contents: read`
   alone. `tests/lint/rights.rb` holds every workflow and template to both rules, and
   names the four jobs that cannot follow the second one, each with its reason.
+- **What one job hands to another is a single file, as it is.** It is uploaded with
+  `archive: false` and has the name of the artifact. Several files go into a tar first. A
+  zip would be unpacked by code of `actions/download-artifact` that Node.js has deprecated,
+  and every job that takes one would say so in its log.
 - The tools that a runner installs are pinned in BalrogsGate's workflows by
   version and checksum. `.github/tool-pins.yml` lists where their releases are,
   and `tools.yml` fails every week that one is behind. The role

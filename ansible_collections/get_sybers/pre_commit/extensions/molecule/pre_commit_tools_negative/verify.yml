@@ -1,0 +1,36 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Require a clean error that names the fault
+      ansible.builtin.assert:
+        that: item['says'] in lookup('ansible.builtin.file', pre_commit_work ~ '/' ~ item['case'] ~ '.json')
+        fail_msg: "It has to say '{{ item['says'] }}', and said {{ lookup('ansible.builtin.file', pre_commit_work ~ '/' ~ item['case'] ~ '.json') }}"
+        quiet: true
+      loop:
+        - case: changed-yq
+          says: did not match
+        - case: dishonest-yq
+          says: calls itself yq (https://github.com/mikefarah/yq/) version v1.0.0, and ubuntu-24.04 has 7.7.7
+        - case: unpublished-yq
+          says: has no checksum of yq_linux_
+        - case: unlisted-yq
+          says: names no version of yq
+        - case: missing-yq
+          says: could not be read from
+        - case: unlisted-hammer
+          says: may name jq, yq
+      loop_control:
+        label: "{{ item['case'] }}"
+
+    - name: Look for what was refused
+      ansible.builtin.find:
+        paths: "{{ pre_commit_tools_folder }}/bin"
+        file_type: any
+      register: __pre_commit_tools_found
+
+    - name: Require that nothing of it is on the path
+      ansible.builtin.assert:
+        that: __pre_commit_tools_found['matched'] == 0
+        fail_msg: "{{ __pre_commit_tools_found['files'] | map(attribute='path') | join(', ') }} was refused, and is on the path."

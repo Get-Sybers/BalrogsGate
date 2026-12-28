@@ -1,0 +1,11 @@
+---
+- name: folders | Make the folders of the tools
+  ansible.builtin.file:
+    path: "{{ pre_commit_tools_folder }}/{{ item }}"
+    state: directory
+    owner: "{{ pre_commit_tools_owner }}"
+    group: "{{ pre_commit_tools_group }}"
+    mode: "0755"
+  loop:
+    - bin
+    - programs

@@ -1,0 +1,29 @@
+---
+# For the scenarios of the role that downloads: what lies in testdata/github/ is served in GitHub's place.
+- name: Answer in GitHub's place
+  hosts: all
+  gather_facts: false
+  tasks:
+    # No module serves files. It runs beside the scenario, and ends by itself.
+    - name: Start the stand-in
+      ansible.builtin.command:
+        argv:
+          - timeout
+          - "120"
+          - "{{ ansible_playbook_python }}"
+          - -m
+          - http.server
+          - --bind
+          - 127.0.0.1
+          - --directory
+          - "{{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/testdata/github"
+          - "{{ __pre_commit_tools_port | string }}"
+      async: 130
+      poll: 0
+      changed_when: true
+
+    - name: Wait until it answers
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: "{{ __pre_commit_tools_port }}"
+        timeout: 20
