@@ -87,7 +87,7 @@ ORDER = {
   "reusable-container.yml" => { "hadolint" => "images", "build" => "hadolint", "vuln" => "build", "integration" => "vuln" },
   "reusable-links.yml" => { "report" => "links" },
   "reusable-release-go.yml" => { "publish" => "archives" },
-  "reusable-release-image.yml" => { "candidate" => "ready", "publish" => %w[ready candidate] },
+  "reusable-release-image.yml" => { "build" => "ready", "publish" => %w[ready build] },
   "reusable-release-version.yml" => { "release" => "read", "served" => %w[read release] },
   "reusable-release.yml" => { "test" => "lint", "build" => "test", "deploy-staging" => "build", "deploy-production" => "deploy-staging" }
 }.freeze

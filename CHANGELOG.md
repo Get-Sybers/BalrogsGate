@@ -23,6 +23,7 @@ The versions up to v0.9.0 are described in their [releases](https://github.com/G
 - `reusable-go.yml`, `reusable-ansible.yml` and `reusable-container.yml` lint and then call the stages behind Lint for their technology alone, one after the other. **Their checks have other names: a ruleset has to require `all_green` and no single check.** An image is kept as an artifact of the run for a day.
 - The check of a pull request's title reads the title as it is now, so it can be started again once the title is put right. The templates no longer start on an edit.
 - The templates `rules.yml`, `update.yml` and `scorecard.yml` start on their schedule and by hand, and no longer on a pull request or a push.
+- An image or a template is built and scanned by a job that may only read, and published by one that runs nothing of the repository's and starts no container. **In a public repository GitHub asks the owner once it is scanned, and no longer before it is built.** No `ci-candidate-*` tag gets into the registry any more.
 - What writes is a job of its own, which runs nothing of the repository's. **Four callers change something:**
   - `reusable-release-version.yml` and `reusable-release-go.yml` always publish and have no `publish`. To look and publish nothing, call `reusable-version.yml` or `reusable-go-archives.yml`.
   - `reusable-go.yml` has no `fuzz-seconds`. A job beside it calls `reusable-fuzz.yml`.

@@ -1,5 +1,6 @@
 # reusable-release-image.yml releases a container image or an LXC template: only after the owner of the repository
 # said yes to that very run, only from the default branch, once for each version, and exactly the digest it scanned.
+# What builds may only read, and what publishes runs nothing of the repository's.
 # The steps run here against stand-ins; tests/integration/release-image-registry.rb runs them against a registry.
 require "digest"
 require "fileutils"
@@ -25,32 +26,32 @@ def index(job, name) = steps(job).index { |item| item["name"] == name } || fail!
 # Shape. Each job says what it may do, and nothing is granted beside that: a caller sees in the file what it hands out, and a
 # public one hands out no right to write issues.
 [WORKFLOW, ASKING].each { |flow| fail!("a workflow takes every permission away at the top") unless flow["permissions"] == {} }
-{ "ready" => { "actions" => "read", "contents" => "read", "packages" => "read" }, "candidate" => { "actions" => "read", "contents" => "read", "packages" => "write" },
-  "publish" => { "contents" => "write", "packages" => "write", "id-token" => "write", "attestations" => "write" },
+{ "ready" => { "actions" => "read", "contents" => "read", "packages" => "read" }, "build" => { "contents" => "read", "packages" => "read" },
+  "publish" => { "actions" => "read", "contents" => "write", "packages" => "write", "id-token" => "write", "attestations" => "write" },
   "ask" => { "contents" => "read", "issues" => "write" }, "answer" => { "issues" => "write" } }.each do |job, permissions|
   fail!("#{job}: permissions must be #{permissions.inspect}") unless ALL.fetch(job)["permissions"] == permissions
 end
 fail!("a job that writes issues may run nothing of the caller's") if %w[ask answer].any? { |job| steps(job).any? { |item| item["uses"] } }
-fail!("there are jobs this test does not know") unless JOBS.keys == %w[ready candidate publish] && ASKING["jobs"].keys == %w[ask answer]
+fail!("there are jobs this test does not know") unless JOBS.keys == %w[ready build publish] && ASKING["jobs"].keys == %w[ask answer]
 ALL.each { |id, job| job.fetch("steps").each { |item| fail!("#{id}: #{item['name']}: an expression must reach a script through env") if item["run"].to_s.include?("${{") } }
 fail!("publish must not check the caller's files out or build") if steps("publish").any? { |item| item["uses"].to_s.match?(/checkout|build-push/) || item["run"].to_s.match?(/bake|ansible/) }
 { "image" => "", "template" => "", "version-arg" => "", "latest" => false }.each { |name, default| fail!("#{name} must be off by default") unless INPUTS.dig(name, "default") == default }
 
-# Nobody can call this without the question: the environment is fixed, stands on the first job that writes, and the only
+# Nobody can call this without the question: the environment is fixed, stands on the one job that writes, and the only
 # way round it is a private repository, where the run ends with a question of its own.
 fail!("the environment may be no input") if INPUTS.keys.grep(/environment|approv|ask/).any? || WORKFLOW.dig("env", "ENVIRONMENT") != "release"
 fail!("GitHub must ask before the first write, and once") unless
-  JOBS.dig("candidate", "environment") == "${{ !github.event.repository.private && 'release' || '' }}" && JOBS.none? { |id, job| id != "candidate" && job.key?("environment") }
-fail!("whoever writes before the question") if JOBS.dig("ready", "permissions").value?("write")
-fail!("the answer must be read before anything else of the job") unless index("candidate", "The owner said yes to this run").zero?
-fail!("the candidate must wait for the refusals and be built for a release alone") unless JOBS.dig("candidate", "needs") == ["ready"] && JOBS.dig("candidate", "if") == "needs.ready.outputs.next == 'release'"
-fail!("publishing must wait for the scan, and hang on nothing else") unless JOBS.dig("publish", "needs") == %w[ready candidate] && !JOBS["publish"].key?("if")
+  JOBS.dig("publish", "environment") == "${{ !github.event.repository.private && 'release' || '' }}" && JOBS.none? { |id, job| id != "publish" && job.key?("environment") }
+fail!("somebody writes before the question") if JOBS.except("publish").values.any? { |job| job["permissions"].value?("write") }
+fail!("the answer must be read before anything else of the job") unless index("publish", "The owner said yes to this run").zero?
+fail!("the build must wait for the refusals and be for a release alone") unless JOBS.dig("build", "needs") == ["ready"] && JOBS.dig("build", "if") == "needs.ready.outputs.next == 'release'"
+fail!("publishing must wait for the scan, and hang on nothing else") unless JOBS.dig("publish", "needs") == %w[ready build] && !JOBS["publish"].key?("if")
 GIVEN = "fromJSON(inputs.release)".freeze
 fail!("the owner is asked for a private repository alone, and only once everything that can be refused has been") unless ALL.dig("ask", "if") == "#{GIVEN}.result == 'success' && #{GIVEN}.outputs.next == 'ask'"
 # What the first workflow says is what the second takes, by the same names.
 given = (WORKFLOW["on"] || WORKFLOW[true]).dig("workflow_call", "outputs").transform_values { |output| output["value"] }
 fail!("the release has to say what the asking takes: #{given}") unless given == %w[next kind name latest image version].to_h { |item| [item, "${{ jobs.ready.outputs.#{item} }}"] }
-  .merge("digest" => "${{ jobs.candidate.outputs.digest }}", "published" => "${{ jobs.publish.outputs.published }}") && given.keys.first(6).all? { |item| JOBS.dig("ready", "outputs").key?(item) }
+  .merge("digest" => "${{ jobs.build.outputs.digest }}", "published" => "${{ jobs.publish.outputs.published }}") && given.keys.first(6).all? { |item| JOBS.dig("ready", "outputs").key?(item) }
 fail!("an issue would be told of a release that did not get to its end") unless JOBS.dig("publish", "outputs") == { "published" => "${{ steps.tagged.outcome }}" } && steps("publish").last["id"] == "tagged"
 asked_for = %w[ask answer].flat_map { |job| steps(job).flat_map { |item| item["env"].values.filter_map { |value| value.to_s[/#{Regexp.escape(GIVEN)}\.outputs\.(\w+)/, 1] } } }.uniq
 fail!("the asking takes what nobody gives: #{asked_for - given.keys}") unless (asked_for - given.keys).empty? && (ASKING["on"] || ASKING[true]).dig("workflow_call", "inputs").transform_values { |input| input["required"] } == { "release" => true }
@@ -79,7 +80,8 @@ def run_step(body, env, tools: {}, files: {}, chdir: ".")
              "GITHUB_SERVER_URL" => "https://github.com" }.merge(env)
     out, err, status = Open3.capture3(full, "bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", body, chdir: File.join(repo, chdir))
     left = Dir[File.join(dir, "{question.md,repo/**/*.json}")].to_h { |path| [File.basename(path), File.read(path)] }
-    { ok: status.success?, written: File.read(output).lines.to_h { |line| line.chomp.split("=", 2) }, calls: File.read(calls).lines.map(&:chomp), out: out + err, left: left }
+    left.merge!(Dir[File.join(dir, "{release,platforms}/**/*")].select { |path| File.file?(path) }.to_h { |path| [path.delete_prefix("#{dir}/"), File.binread(path)] })
+    { ok: status.success?, written: File.read(output).lines.to_h { |line| line.chomp.split("=", 2) }, calls: File.read(calls).lines.map { |line| line.chomp.gsub(dir, "TEMP") }, out: (out + err).gsub(dir, "TEMP"), left: left }
   end
 end
 def refused!(what, result, message) = (fail!("#{what} was let through, or for another reason refused: #{result}") if result[:ok] || !result[:written].empty? || !result[:out].include?(message))
@@ -219,11 +221,11 @@ user = ->(login, type = "User") { { "type" => type, "reviewer" => type == "User"
   "a tag of that name" => [RIGHT, { "branch_policies" => [{ "name" => "main", "type" => "tag" }] }, "allowed are: tag main"] }.each { |case_, (environment, policies, message)| refused!("gate: #{case_}", gate.call(environment, policies), message) }
 
 # The owner's yes to this very run.
-YES = script("candidate", "The owner said yes to this run")
+YES = script("publish", "The owner said yes to this run")
 yes = ->(approvals, env = {}) { run_step(YES, { "EVENT" => "workflow_dispatch", "PRIVATE" => "false", "ANSWERED_BY" => "" }.merge(env), tools: { "gh" => "cat <<'JSON'\n#{JSON.generate(approvals)}\nJSON" }) }
 review = ->(state, login, environment = "release") { { "state" => state, "user" => { "login" => login }, "environments" => [{ "name" => environment }] } }
 result = yes.call([review.call("approved", "Owner")])
-fail!("yes: #{result}") unless result[:ok] && result[:written] == { "attempt" => "1" } && result[:calls] == ["api repos/Owner/Repo/actions/runs/7/approvals"]
+fail!("yes: #{result}") unless result[:ok] && result[:calls] == ["api repos/Owner/Repo/actions/runs/7/approvals"]
 fail!("yes: an owner who first said no and then yes") unless yes.call([review.call("rejected", "Owner"), review.call("approved", "Owner")], { "GITHUB_RUN_ATTEMPT" => "2" })[:ok]
 { "nobody" => [], "somebody else" => [review.call("approved", "Else")], "the owner and somebody else" => [review.call("approved", "Owner"), review.call("approved", "Else")], "a no" => [review.call("rejected", "Owner")],
   "a yes to another environment" => [review.call("approved", "Owner", "staging")] }.each { |case_, approvals| refused!("yes: #{case_}", yes.call(approvals), "has not approved this run") }
@@ -234,7 +236,7 @@ fail!("yes: the owner's comment: #{result}") unless result[:ok] && result[:calls
 
 # Published already, not published, and no clear answer; and the same for the Git tag.
 asked = script("ready", "Refuse a version that is published already")
-fail!("the two questions whether a version is published must be the same") unless script("publish", "Give the scanned digest its version").include?(asked.rstrip)
+fail!("the two questions whether a version is published must be the same") unless script("publish", "Publish the scanned digest under its version").include?(asked.rstrip)
 IMAGE = { "IMAGE" => "ghcr.io/owner/repo/one", "VERSION" => "v1.2.3" }.freeze
 MISSING = 'echo "ERROR: ghcr.io/owner/repo/one:v1.2.3: not found" >&2; exit 1'
 refuse = ->(reply) { run_step(asked, IMAGE, tools: { "docker" => reply }) }
@@ -283,19 +285,21 @@ back = ->(env) { run_step(script("answer", "Answer in the issue"), { "ISSUE" => 
 fail!("the owner hears back whatever happened, and nothing after a comment that was no answer: #{ALL.dig('answer', 'if')}") unless ALL.dig("answer", "if").split.join(" ") ==
   "github.event_name == 'issue_comment' && (#{GIVEN}.result == 'failure' || contains(fromJSON('[\"release\", \"rejected\"]'), #{GIVEN}.outputs.next))"
 
-# The build of an image: pushed once, for the platforms asked for, with provenance and an SBOM.
-build = script("candidate", "Build the candidate from the caller's Bake target")
-fail!("the candidate must be pushed once, for the platforms asked for, with provenance and an SBOM") unless
-  ["$BAKE_TARGET.platform=$platform", "$BAKE_TARGET.output=type=registry", "--push", "--provenance=mode=max", "--sbom=true"].all? { |part| build.include?(part) }
-steps("candidate").each_with_index do |item, place|
-  next if place < index("candidate", "Set up QEMU")
-  kind = place < index("candidate", "Set up Python") ? "image" : "template"
-  fail!("candidate: #{item['name']} belongs to #{kind} and must say so") unless item["if"].to_s.start_with?("needs.ready.outputs.kind == '#{kind}'")
+# The build of an image: into a folder and no registry, for the platforms asked for, with provenance and an SBOM.
+build = script("build", "Build the image from the caller's Bake target")
+fail!("the image must be built into the one folder Bake may write to, for the platforms asked for, with provenance and an SBOM") unless
+  ["$BAKE_TARGET.platform=$platform", "$BAKE_TARGET.output=type=oci,tar=false,dest=$release/layout", '--allow "fs.write=$release"', "--provenance=mode=max", "--sbom=true"].all? { |part| build.include?(part) }
+steps("build").each { |item| fail!("build: #{item['name']} puts something into a registry") if item["run"].to_s.match?(/--push|type=registry|imagetools create|oras |docker push/) }
+shared = steps("build").map { |item| item["name"] }.last(2)
+fail!("build: what is handed on belongs to both kinds: #{shared}") unless shared == ["Put it into one file, and say what it is", "Keep it for the job that publishes"]
+steps("build").each_with_index do |item, place|
+  next if place < index("build", "Set up QEMU") || shared.include?(item["name"])
+  kind = place < index("build", "Set up Python") ? "image" : "template"
+  fail!("build: #{item['name']} belongs to #{kind} and must say so") unless item["if"].to_s.start_with?("needs.ready.outputs.kind == '#{kind}'")
 end
 
-# The candidate's manifest: every platform asked for is scanned by its digest, and none beyond them is there.
-SCAN = script("candidate", "Vulnerability gate for each platform digest")
-fail!("the scan must inspect and scan platform digests") unless SCAN.include?("imagetools inspect --raw") && SCAN.include?("trivy image")
+# What was built: every platform asked for is scanned by its digest, and none beyond them is there.
+SCAN = script("build", "Vulnerability gate for each platform digest")
 manifest = {
   "manifests" => [
     { "digest" => "sha256:amd64", "platform" => { "os" => "linux", "architecture" => "amd64" } },
@@ -303,62 +307,106 @@ manifest = {
     { "digest" => "sha256:attestation", "platform" => { "os" => "unknown", "architecture" => "unknown" } }
   ]
 }
-scan = ->(printed) { run_step(SCAN, { "PLATFORMS" => "linux/amd64,linux/arm64", "IMAGE" => "ghcr.io/test/image", "DIGEST" => "sha256:index" }, tools: { "docker" => "cat <<'JSON'\n#{JSON.generate(printed)}\nJSON", "trivy" => "" }) }
+LAYOUT = "../release/layout".freeze
+scan = lambda do |built|
+  run_step(SCAN, { "PLATFORMS" => "linux/amd64,linux/arm64", "DIGEST" => "sha256:index" }, tools: { "trivy" => "" },
+           files: { "#{LAYOUT}/blobs/sha256/index" => JSON.generate(built), "#{LAYOUT}/oci-layout" => "{}", "#{LAYOUT}/index.json" => "{}" })
+end
 result = scan.call(manifest)
 scanned = result[:calls].grep(/\Aimage /).map { |call| call.split.last }
-fail!("each platform must be scanned by its digest: #{result}") unless result[:ok] && scanned == ["ghcr.io/test/image@sha256:amd64", "ghcr.io/test/image@sha256:arm64"]
+fail!("each platform must be scanned by its digest: #{result}") unless result[:ok] && scanned == ["TEMP/platforms@sha256:amd64", "TEMP/platforms@sha256:arm64"]
+fail!("the scanner must find the platforms at the top of its list: #{result[:left].keys}") unless JSON.parse(result[:left].fetch("platforms/index.json"))["manifests"] == manifest["manifests"]
 result = scan.call({ "manifests" => manifest["manifests"] + [{ "digest" => "sha256:armv7", "platform" => { "os" => "linux", "architecture" => "arm", "variant" => "v7" } }] })
 fail!("a runnable platform nobody asked to scan passed: #{result}") if result[:ok] || !result[:out].include?("beyond the requested set") || result[:calls].any? { |call| call.start_with?("image ") }
 
 # A template: one sealed file of the version that was asked about becomes the one layer of an image.
 SEALED = "not really a root filesystem".freeze
 FILE = "debian-13-op-connect_0.1.3_amd64.tar.zst".freeze
-push = lambda do |files = {}, env = {}|
+make = lambda do |files = {}, env = {}|
   sealed = { "build/op-connect/#{FILE}" => SEALED, "build/op-connect/#{FILE}.sha256" => "#{Digest::SHA256.hexdigest(SEALED)}  #{FILE}\n", "galaxy.yml" => BAKERY["galaxy.yml"] }
-  run_step(script("candidate", "Push the sealed template as the candidate"), { "NAME" => "op-connect", "IMAGE" => "ghcr.io/owner/repo/op-connect", "VERSION" => "v0.1.3" }.merge(env), files: sealed.merge(files).compact,
-           tools: { "zstd" => 'cat "${@: -1}"', "oras" => 'case "$*" in "manifest fetch --descriptor"*) echo \'{"digest":"sha256:pushed"}\' ;; esac' })
+  run_step(script("build", "Make an image of the sealed template"), { "NAME" => "op-connect", "VERSION" => "v0.1.3" }.merge(env), files: sealed.merge(files).compact, tools: { "zstd" => 'cat "${@: -1}"' })
 end
-result = push.call
-TAG = "ci-candidate-abc1234567-7-1".freeze
-fail!("template: #{result}") unless result[:ok] && result[:written] == { "digest" => "sha256:pushed" } &&
-  result[:calls].grep(/\A(blob|manifest)/) == ["blob push ghcr.io/owner/repo/op-connect #{FILE}", "blob push ghcr.io/owner/repo/op-connect config.json", "manifest push ghcr.io/owner/repo/op-connect:#{TAG} manifest.json", "manifest fetch --descriptor ghcr.io/owner/repo/op-connect:#{TAG}"]
+result = make.call
+fail!("template: #{result}") unless result[:ok]
 config, made = %w[config.json manifest.json].map { |file| JSON.parse(result[:left].fetch(file)) }
 sha = "sha256:#{Digest::SHA256.hexdigest(SEALED)}"
+# In the folder each file stands under its own digest, and the list names the one image.
+parts = [SEALED, result[:left].fetch("config.json"), result[:left].fetch("manifest.json")].to_h { |part| ["release/layout/blobs/sha256/#{Digest::SHA256.hexdigest(part)}", part] }
+fail!("template: the folder: #{result[:left].keys}") unless result[:left].select { |path, _| path.include?("/blobs/") } == parts && result[:left].fetch("release/layout/oci-layout") == %({"imageLayoutVersion":"1.0.0"}\n)
+digest = "sha256:#{Digest::SHA256.hexdigest(result[:left].fetch('manifest.json'))}"
+fail!("template: the list: #{result}") unless result[:written] == { "digest" => digest } && JSON.parse(result[:left].fetch("release/layout/index.json"))["manifests"] ==
+  [{ "mediaType" => "application/vnd.oci.image.manifest.v1+json", "digest" => digest, "size" => result[:left].fetch("manifest.json").bytesize }]
 fail!("template: the manifest: #{made}") unless made["layers"] == [{ "mediaType" => "application/vnd.oci.image.layer.v1.tar+zstd", "digest" => sha, "size" => SEALED.bytesize }] &&
   made.dig("config", "digest") == "sha256:#{Digest::SHA256.hexdigest(result[:left].fetch('config.json'))}" && made.dig("config", "size") == result[:left].fetch("config.json").bytesize
 labels = config.dig("config", "Labels")
 fail!("template: the config: #{config}") unless config["architecture"] == "amd64" && config.dig("rootfs", "diff_ids") == [sha] && config.dig("config", "StopSignal") == "SIGRTMIN+3" &&
   labels["org.opencontainers.image.version"] == "0.1.3" && labels["org.opencontainers.image.licenses"] == "AGPL-3.0-only" && labels["org.opencontainers.image.revision"] == "abc1234567" &&
   labels["org.opencontainers.image.description"] == "get_sybers.lxc hardened LXC template: op-connect" && labels["org.opencontainers.image.source"] == "https://github.com/Owner/Repo"
-refused!("template: another version than the one asked about", push.call({}, { "VERSION" => "v0.1.4" }), "The bake has to leave one file")
-refused!("template: two sealed files", push.call({ "build/op-connect/other_0.1.3_amd64.tar.zst" => "x" }), "The bake has to leave one file")
-result = push.call({ "build/op-connect/#{FILE}" => "changed since it was sealed" })
-fail!("template: a file that is not the sealed one was pushed") if result[:ok] || result[:calls].any? { |call| call.start_with?("blob") }
-bake = script("candidate", "Install what bakes a template")
-fail!("template: nothing is carried over from an earlier bake") if steps("candidate").any? { |item| item["uses"].to_s.include?("actions/cache") } || !bake.include?("ansible-galaxy collection install --offline -r")
+refused!("template: another version than the one asked about", make.call({}, { "VERSION" => "v0.1.4" }), "The bake has to leave one file")
+refused!("template: two sealed files", make.call({ "build/op-connect/other_0.1.3_amd64.tar.zst" => "x" }), "The bake has to leave one file")
+result = make.call({ "build/op-connect/#{FILE}" => "changed since it was sealed" })
+fail!("template: a file that is not the sealed one was taken") if result[:ok] || !result[:written].empty? || result[:left].keys.any? { |path| path.include?("/blobs/") }
+bake = script("build", "Install what bakes a template")
+fail!("template: nothing is carried over from an earlier bake") if steps("build").any? { |item| item["uses"].to_s.include?("actions/cache") } || !bake.include?("ansible-galaxy collection install --offline -r")
 fail!("template: cryptography is not held") unless bake.include?('"ansible-core==$ANSIBLE_CORE_VERSION" "cryptography<$CRYPTOGRAPHY_BELOW"')
 packages = ->(count) { (1..count).map { |number| { "Name" => "p#{number}" } } }
 hole = ->(severity, fixed) { { "VulnerabilityID" => "CVE-1", "PkgName" => "p1", "InstalledVersion" => "1", "Severity" => severity }.merge(fixed ? { "FixedVersion" => fixed } : {}) }
 checked = lambda do |count, holes, programs = []|
   scan = JSON.generate({ "Results" => [{ "Class" => "os-pkgs", "Target" => "debian", "Packages" => packages.call(count), "Vulnerabilities" => holes }, { "Class" => "lang-pkgs", "Target" => "usr/bin/tool", "Vulnerabilities" => programs }] })
   # The summary goes to the output, to be read here.
-  run_step(script("candidate", "Vulnerability gate for the template"), IMAGE.merge("DIGEST" => "sha256:x", "GITHUB_STEP_SUMMARY" => "/dev/stdout"), tools: { "oras" => "", "trivy" => "case \"$1\" in image) cat > scan.json <<'JSON'\n#{scan}\nJSON\n;; esac" })
+  run_step(script("build", "Vulnerability gate for the template"), { "DIGEST" => "sha256:x", "GITHUB_STEP_SUMMARY" => "/dev/stdout" }, tools: { "trivy" => "case \"$1\" in image) cat > scan.json <<'JSON'\n#{scan}\nJSON\n;; esac" })
 end
 result = checked.call(180, [hole.call("CRITICAL", nil), hole.call("HIGH", ""), hole.call("MEDIUM", "2")])
-fail!("template: holes nobody has fixed must not stop it: #{result}") unless result[:ok] && result[:calls].any? { |call| call == "attach --artifact-type application/spdx+json ghcr.io/owner/repo/one@sha256:x contents.spdx.json:application/spdx+json" }
+fail!("template: holes nobody has fixed must not stop it: #{result}") unless result[:ok] && result[:calls].first.end_with?(" --input TEMP/release/layout@sha256:x") && result[:calls].last == "convert --format spdx-json --output release/contents.spdx.json scan.json"
 %w[CRITICAL HIGH].each { |severity| refused!("template: a #{severity} hole with a fix", checked.call(180, [hole.call(severity, "2")]), "#{severity} CVE-1: p1 1, fixed in 2 (debian)") }
 refused!("template: a scan that found next to nothing", checked.call(3, []), "did not find the packages")
 result = checked.call(180, [], [hole.call("HIGH", "2"), hole.call("LOW", "2")])
 fail!("template: a hole in a pinned program is told and stops nothing: #{result}") unless result[:ok] && result[:out].include?("- HIGH CVE-1: p1 1, fixed in 2 (usr/bin/tool)") && !result[:out].include?("LOW")
 fail!("template: nothing is told where there is nothing") if checked.call(180, [])[:out].include?("Known holes")
 
-# Publishing: the digest of the approved run, under its version, and under latest only where that was asked for.
-SAME = script("publish", "The digest is of this approved run")
-same = ->(env) { run_step(SAME, { "ATTEMPT" => "1", "DIGEST" => "sha256:#{'a' * 64}" }.merge(env)) }
-fail!("publish: #{same.call({})}") unless same.call({})[:ok]
-refused!("publish: a repeated job", same.call({ "GITHUB_RUN_ATTEMPT" => "2" }), "the owner was not asked again")
-refused!("publish: no digest", same.call({ "DIGEST" => "" }), "no scanned digest")
-fail!("the approved run must be looked at first") unless index("publish", "The digest is of this approved run").zero? && JOBS.dig("candidate", "outputs") == { "digest" => "${{ steps.image.outputs.digest || steps.template.outputs.digest }}", "attempt" => "${{ steps.approved.outputs.attempt }}" }
+# What one job hands to the other: one file, named after its image, for as long as the owner may take to answer.
+kept, taken = step("build", "Keep it for the job that publishes")["with"], step("publish", "Take the scanned image")["with"]
+fail!("the file must be handed on as it is: #{kept}") unless kept["archive"] == false && kept["if-no-files-found"] == "error" && kept["name"] == "${{ format('release-{0}.tar', needs.ready.outputs.name) }}" &&
+  kept["path"] == "${{ format('{0}/release-{1}.tar', runner.temp, needs.ready.outputs.name) }}" && taken == { "name" => kept["name"], "path" => "${{ runner.temp }}" }
+[["build", "Put it into one file, and say what it is"], ["publish", "It is the one that was scanned"]].each { |job, name| fail!("#{name}: another file") unless step(job, name).dig("env", "FILE") == kept["name"] }
+fail!("a private repository has its answer already and pays for what is kept: #{kept['retention-days']}") unless kept["retention-days"] == "${{ github.event.repository.private && 1 || 7 }}"
+
+# Publishing takes nothing on trust that the repository's own code has made: it is the scanned image, and nothing in it leads elsewhere.
+BUILT = '{"manifests":[]}'.freeze
+SCANNED = "sha256:#{Digest::SHA256.hexdigest(BUILT)}".freeze
+sealed = lambda do |spoil = nil, digest: SCANNED|
+  Dir.mktmpdir("release-tar-") do |dir|
+    blobs = File.join(dir, "layout/blobs/sha256")
+    FileUtils.mkdir_p(blobs)
+    File.write(File.join(blobs, Digest::SHA256.hexdigest(BUILT)), BUILT)
+    spoil&.call(dir, File.join(blobs, Digest::SHA256.hexdigest(BUILT)))
+    whole = Dir.mktmpdir("release-whole-") do |to|
+      system("tar", "-C", dir, "-cf", File.join(to, "one.tar"), ".", exception: true)
+      File.binread(File.join(to, "one.tar"))
+    end
+    run_step(script("publish", "It is the one that was scanned"), { "DIGEST" => digest, "FILE" => "release-one.tar" }, files: { "../release-one.tar" => whole })
+  end
+end
+result = sealed.call
+fail!("publish: the scanned image was refused: #{result}") unless result[:ok] && result[:left].keys == ["release/layout/blobs/sha256/#{Digest::SHA256.hexdigest(BUILT)}"]
+["", "latest", "sha256:abc", "#{SCANNED}\nsha256:x"].each { |digest| refused!("publish: the digest #{digest.inspect}", sealed.call(digest: digest), "no scanned digest") }
+refused!("publish: another image than the scanned one", sealed.call(->(_, blob) { File.write(blob, "another") }), "not the image that was scanned")
+refused!("publish: an image that is not there", sealed.call(->(_, blob) { File.delete(blob) }), "not the image that was scanned")
+{ "a link to a file" => ->(dir, _) { File.symlink("/etc/passwd", File.join(dir, "contents.spdx.json")) }, "a link in place of a folder" => ->(dir, _) { File.symlink("/tmp", File.join(dir, "layout/ingest")) },
+  "a second name for a file" => ->(dir, blob) { File.link(blob, File.join(dir, "again")) }, "a pipe" => ->(dir, _) { File.mkfifo(File.join(dir, "pipe")) } }.each do |what_, spoil|
+  result = sealed.call(spoil)
+  refused!("publish: #{what_}", result, "may hold files and folders, and nothing else")
+  fail!("publish: #{what_}: it was unpacked before it was looked at") unless result[:left].empty?
+end
+# Whatever can fail without having written anything comes before the first write.
+writes = index("publish", "Publish the scanned digest under its version")
+fail!("publish: something is fetched or looked at after the first write") unless steps("publish")[writes..].none? { |item| item["run"].to_s.include?("curl ") || item["uses"].to_s.match?(/installer|download-artifact/) } &&
+  steps("publish").first(writes).none? { |item| item["run"].to_s.match?(/imagetools create|oras attach|cosign sign|--method POST/) }
+listed = step("publish", "Put the list of what is in the template beside it")
+fail!("publish: the list of what is in a template: #{listed}") unless listed["if"] == "needs.ready.outputs.kind == 'template'" && listed["working-directory"] == "${{ runner.temp }}/release" &&
+  listed["run"] == 'oras attach --artifact-type application/spdx+json "$IMAGE@$DIGEST" contents.spdx.json:application/spdx+json'
+
+# The digest under its version, and under latest only where that was asked for.
 promote = lambda do |env = {}, digest: "sha256:scanned", there: false|
   docker = <<~BASH
     case "$*" in
@@ -366,11 +414,11 @@ promote = lambda do |env = {}, digest: "sha256:scanned", there: false|
       *--format*) echo "#{digest}" ;;
     esac
   BASH
-  run_step(script("publish", "Give the scanned digest its version"), IMAGE.merge("DIGEST" => "sha256:scanned", "LATEST" => "false").merge(env), tools: { "docker" => docker })
+  run_step(script("publish", "Publish the scanned digest under its version"), IMAGE.merge("DIGEST" => "sha256:scanned", "LATEST" => "false").merge(env), tools: { "docker" => docker })
 end
 created = ->(reply) { reply[:calls].grep(/imagetools create/).map { |call| call[/--tag (\S+)/, 1] } }
 result = promote.call
-fail!("promote: #{result}") unless result[:ok] && created.call(result) == ["ghcr.io/owner/repo/one:v1.2.3"] && result[:calls].grep(/create/).all? { |call| call.include?(" --prefer-index=false ") && call.end_with?(" ghcr.io/owner/repo/one@sha256:scanned") }
+fail!("promote: #{result}") unless result[:ok] && created.call(result) == ["ghcr.io/owner/repo/one:v1.2.3"] && result[:calls].grep(/create/).all? { |call| call.include?(" --prefer-index=false ") && call.end_with?(" oci-layout://TEMP/release/layout@sha256:scanned") }
 result = promote.call({ "LATEST" => "true" })
 fail!("promote: latest: #{result}") unless result[:ok] && created.call(result) == ["ghcr.io/owner/repo/one:v1.2.3", "ghcr.io/owner/repo/one:latest"]
 result = promote.call(there: true)

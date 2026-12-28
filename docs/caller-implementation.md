@@ -778,7 +778,8 @@ stands in the repository.
 answer.** No input turns that off. `run-name` in the caller names each run after
 what it releases, so that the owner can tell several requests apart.
 
-- *In a public repository* GitHub asks, in the environment `release`. Create it
+- *In a public repository* GitHub asks, in the environment `release`, once the image is
+  built and scanned. What was built waits a week for the answer. Create the environment
   before the first release, exactly so, or the workflow stops:
 
   | Setting | Value |

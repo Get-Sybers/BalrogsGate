@@ -41,7 +41,7 @@ the callers that have not moved yet.
 | Release | `reusable-release.yml` | lint -> test -> build once -> `staging` -> `production` | `release.yml` |
 | Release | `reusable-go-archives.yml` | For a release the tag ancestry check -> goreleaser builds -> checksums verified. It may only read | `release-go.yml`, through the next one |
 | Release | `reusable-release-go.yml` | Take the archives of the one above -> checksums verified again -> build-provenance attestation -> upload of what was attested | `release-go.yml` |
-| Release | `reusable-release-image.yml` | a container image or an LXC template: refuse what may not be released -> ask the owner, whom nobody can stand in for -> build and push a candidate -> scan its digest -> give that digest its version, a signature, a provenance attestation and a Git tag | `release-image.yml`, `release-template.yml` |
+| Release | `reusable-release-image.yml` | a container image or an LXC template: refuse what may not be released -> build and scan, with no right to write -> ask the owner, whom nobody can stand in for -> publish the scanned digest with its version, a signature, a provenance attestation and a Git tag | `release-image.yml`, `release-template.yml` |
 | Release | `reusable-release-ask.yml` | For a private repository: ask its owner in an issue, and say there what became of the release | `release-template.yml` |
 | Release | `reusable-version.yml` | Read the newest version section of the changelog -> hold the named files to it -> say what a release would make. It may only read | `release-version.yml` |
 | Release | `reusable-release-version.yml` | Read the version with the one above -> tag and release it on the default branch unless its tag is there | `release-version.yml`, or a [`release` job](caller-implementation.md#releasing-the-version-the-changelog-names) in a `ci-*.yml` |
@@ -543,25 +543,25 @@ code, moving design notes into `docs/`, or splitting the file.
 - Images and LXC templates are released by one workflow, started by hand, one
   to a run. A template is published as an image too, so only the building
   differs. The first job refuses what may not be released before anything is
-  written and before anybody is asked: a pull request, another branch than the
+  built and before anybody is asked: a pull request, another branch than the
   default one, a version that is published already, and a Git tag that is on
-  another commit. Then **the owner of the repository is asked, every time, and
-  nobody else can answer**. In a public repository GitHub asks, in the
-  environment `release`, and the first job stops unless the owner is its one
-  reviewer and administrators cannot skip the question. A private repository
-  on a personal plan has no required reviewers: there the run opens an issue
-  that asks the owner and ends, and the owner's comment starts the run that
+  another commit. **The owner of the repository is asked, every time, and
+  nobody else can answer**, before anything is published. In a public
+  repository GitHub asks, in the environment `release`, once the image is built
+  and scanned, and the first job stops unless the owner is its one reviewer and
+  administrators cannot skip the question. A private repository on a personal
+  plan has no required reviewers: there the run opens an issue that asks the
+  owner and ends, and the owner's comment starts the run that builds and
   releases. A repeated run asks again.
-- After the yes the workflow builds and pushes a uniquely tagged candidate
-  once and scans its digest: for an image, each platform that was asked for
-  and none beyond them; for a template, Debian's packages, after making sure
-  that the scan found them. Only then does the last job, which checks nothing
-  out and builds nothing, give that very digest its version and a Git tag
-  `<name>/vX.Y.Z`, and in a public repository a signature and a provenance
-  attestation. Because digests are scanned after the push, the `ci-candidate-*`
-  tag is visible to package readers before it passes and remains until package
-  retention or cleanup removes it. Consumers must not use candidate tags;
-  restrict package access and configure cleanup accordingly.
+- **What builds an image cannot publish one.** The second job runs the repository's own
+  code and may only read. It leaves the image in a file of the run, in no registry, and
+  scans it there: for an image, each platform that was asked for and none beyond them; for a
+  template, Debian's packages, after making sure that the scan found them. The last job
+  holds every right, and it checks nothing out, builds nothing, runs nothing of the
+  repository's and starts no container. It holds the file to the digest that was scanned and
+  publishes that very digest under its version, with a Git tag `<name>/vX.Y.Z`, and in a
+  public repository with a signature and a provenance attestation. The file is kept for a
+  week, and so long the question waits.
 - An image's version stands in its Dockerfile and a template's in its
   manifest. It is raised in the pull request that changes the image, published
   once and never overwritten. `latest` moves only where the caller asks for it.

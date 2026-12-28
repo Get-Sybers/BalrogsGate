@@ -1,9 +1,14 @@
 ---
 # Release one image to GHCR: a container image from the caller's Bake file, or
 # an LXC template from its manifest, which is published as an image as well.
-# Both go the same way: refuse what may not be released, ask the owner, build,
-# push under a candidate tag, scan that digest, and give the very same digest
-# its version, a signature and a Git tag. Only the building differs.
+# Both go the same way: refuse what may not be released, build and scan, ask the
+# owner, and publish the very digest that was scanned, with its version, a
+# signature and a Git tag. Only the building differs.
+#
+# What builds may only read: it runs the repository's own code, and leaves the
+# image in a file. What publishes holds the rights, and runs nothing of the
+# repository's. So a build that somebody has tampered with cannot reach another
+# image, a signature or the repository.
 #
 # The version is never an input. It stands in the image's Dockerfile, as in
 # `ARG MY_RELEASE=v1.2.3`, or in the template's manifest, is raised in the pull
@@ -77,7 +82,7 @@ on:
         value: ${{ jobs.ready.outputs.version }}
       digest:
         description: The digest that was built and scanned
-        value: ${{ jobs.candidate.outputs.digest }}
+        value: ${{ jobs.build.outputs.digest }}
       published:
         description: The word success once the version is published and its commit has the Git tag, and nothing or another word otherwise
         value: ${{ jobs.publish.outputs.published }}
@@ -352,45 +357,19 @@ jobs:
             exit 1
           fi
 
-  candidate:
-    name: Build and scan the candidate
+  build:
+    name: Build and scan
     needs:
       - ready
     if: needs.ready.outputs.next == 'release'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    # The first job that writes to the registry, so this is where GitHub asks. A private repository has asked already.
-    environment: ${{ !github.event.repository.private && 'release' || '' }}
     permissions:
-      actions: read
       contents: read
-      packages: write
+      packages: read # a base image of the owner's that is private
     outputs:
       digest: ${{ steps.image.outputs.digest || steps.template.outputs.digest }}
-      attempt: ${{ steps.approved.outputs.attempt }}
     steps:
-      - name: The owner said yes to this run
-        id: approved
-        env:
-          EVENT: ${{ github.event_name }}
-          PRIVATE: ${{ github.event.repository.private }}
-          ANSWERED_BY: ${{ github.event.comment.user.login }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          if [[ "$PRIVATE" == true ]]; then
-            [[ "$EVENT" == issue_comment && "$ANSWERED_BY" == "$GITHUB_REPOSITORY_OWNER" && "$GITHUB_RUN_ATTEMPT" == 1 ]] && said=yes || said=no
-          else
-            said="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" \
-              | jq -r --arg owner "$GITHUB_REPOSITORY_OWNER" --arg environment "$ENVIRONMENT" \
-                '[.[] | select(any(.environments[]?; .name == $environment))]
-                  | if any(.state == "approved") and all(.user.login == $owner) then "yes" else "no" end')"
-          fi
-          if [[ "$said" != yes ]]; then
-            echo "::error::$GITHUB_REPOSITORY_OWNER has not approved this run, and nobody else can."
-            exit 1
-          fi
-          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -401,7 +380,7 @@ jobs:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Install trivy and oras (checksums pinned)
+      - name: Install trivy (checksum pinned)
         working-directory: ${{ runner.temp }}
         run: |
           tarball="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
@@ -409,11 +388,6 @@ jobs:
           echo "$TRIVY_SHA256  $tarball" | sha256sum -c -
           tar xzf "$tarball" trivy
           sudo install trivy /usr/local/bin/trivy
-          tarball="oras_${ORAS_VERSION}_linux_amd64.tar.gz"
-          curl -fsSLO --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/oras-project/oras/releases/download/v$ORAS_VERSION/$tarball"
-          echo "$ORAS_SHA256  $tarball" | sha256sum -c -
-          tar xzf "$tarball" oras
-          sudo install oras /usr/local/bin/oras
 
       # A container image: the caller's Bake target, for every platform.
       - name: Set up QEMU
@@ -422,19 +396,21 @@ jobs:
       - name: Set up Buildx
         if: needs.ready.outputs.kind == 'image'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Build the candidate from the caller's Bake target
+      - name: Build the image from the caller's Bake target
         id: image
         if: needs.ready.outputs.kind == 'image'
         env:
           BAKE_FILE: ${{ inputs.bake-file }}
           BAKE_TARGET: ${{ needs.ready.outputs.name }}
           IMAGE: ${{ needs.ready.outputs.image }}
+          VERSION: ${{ needs.ready.outputs.version }}
           PLATFORMS: ${{ inputs.platforms }}
         run: |
           set -euo pipefail
-          # This pre-scan tag is visible to package readers; the version is not assigned yet.
-          tag="ci-candidate-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          metadata_file="$RUNNER_TEMP/candidate-metadata.json"
+          # The image goes into a folder of this runner and to no registry. Bake may write there and nowhere else.
+          release="$RUNNER_TEMP/release"
+          mkdir -p "$release"
+          metadata_file="$RUNNER_TEMP/release-metadata.json"
           IFS=',' read -r -a platforms <<< "$PLATFORMS"
           platform_overrides=()
           for platform in "${platforms[@]}"; do
@@ -444,11 +420,11 @@ jobs:
             docker buildx bake \
               --file "$BAKE_FILE" \
               "${platform_overrides[@]}" \
-              --set "$BAKE_TARGET.tags=$IMAGE:$tag" \
-              --set "$BAKE_TARGET.output=type=registry" \
+              --set "$BAKE_TARGET.tags=$IMAGE:$VERSION" \
+              --set "$BAKE_TARGET.output=type=oci,tar=false,dest=$release/layout" \
+              --allow "fs.write=$release" \
               --provenance=mode=max \
               --sbom=true \
-              --push \
               --metadata-file "$metadata_file" \
               "$BAKE_TARGET"
           }
@@ -464,11 +440,12 @@ jobs:
       - name: Vulnerability gate for each platform digest
         if: needs.ready.outputs.kind == 'image'
         env:
-          IMAGE: ${{ needs.ready.outputs.image }}
           DIGEST: ${{ steps.image.outputs.digest }}
           PLATFORMS: ${{ inputs.platforms }}
         run: |
-          manifest="$(docker buildx imagetools inspect --raw "$IMAGE@$DIGEST")"
+          set -euo pipefail
+          layout="$RUNNER_TEMP/release/layout"
+          manifest="$(cat "$layout/blobs/sha256/${DIGEST#sha256:}")"
           : "${PLATFORMS:?PLATFORMS must list the requested platforms}"
           IFS=',' read -r -a platforms <<< "$PLATFORMS"
           declare -a scanned_platforms=()
@@ -513,11 +490,17 @@ jobs:
           )"
           requested_platforms="$(printf '%s\n' "${scanned_platforms[@]}" | LC_ALL=C sort -u)"
           if [[ "$runnable_platforms" != "$requested_platforms" ]]; then
-            echo "::error::candidate contains runnable platform manifests beyond the requested set" >&2
+            echo "::error::the image contains runnable platform manifests beyond the requested set" >&2
             echo "requested: $requested_platforms" >&2
             echo "found: $runnable_platforms" >&2
             exit 1
           fi
+          # trivy finds what a folder lists at its top, and there the image stands as a whole. So it gets a list of the platforms.
+          list="$RUNNER_TEMP/platforms"
+          mkdir "$list"
+          ln -s "$layout/blobs" "$list/blobs"
+          cp "$layout/oci-layout" "$list/oci-layout"
+          jq '{schemaVersion: 2, manifests: .manifests}' <<< "$manifest" > "$list/index.json"
           declare -A seen_digests=()
           for index in "${!scanned_platforms[@]}"; do
             platform="${scanned_platforms[$index]}"
@@ -530,7 +513,7 @@ jobs:
                 --severity CRITICAL,HIGH \
                 --ignore-unfixed \
                 --no-progress \
-                "$IMAGE@$platform_digest"
+                --input "$list@$platform_digest"
             fi
           done
 
@@ -573,12 +556,11 @@ jobs:
             build/venv/bin/ansible-playbook playbooks/bake-template.yml \
             -e "lxc_template_dir=$PWD/templates/$NAME" -e "lxc_template_workdir=$PWD/build/$NAME"
           sudo chown -R "$(id -u):$(id -g)" "build/$NAME"
-      - name: Push the sealed template as the candidate
+      - name: Make an image of the sealed template
         id: template
         if: needs.ready.outputs.kind == 'template'
         env:
           NAME: ${{ needs.ready.outputs.name }}
-          IMAGE: ${{ needs.ready.outputs.image }}
           VERSION: ${{ needs.ready.outputs.version }}
         run: |
           set -euo pipefail
@@ -586,8 +568,6 @@ jobs:
             echo "::error::$1"
             exit 1
           }
-          # This pre-scan tag is visible to package readers; the version is not assigned yet.
-          tag="ci-candidate-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           collection="$(yq -er '.namespace + "." + .name' galaxy.yml)"
           licence="$(yq -er '.license | [.] | flatten | .[0]' galaxy.yml)"
           cd "build/$NAME"
@@ -628,27 +608,34 @@ jobs:
               layers: [{ mediaType: "application/vnd.oci.image.layer.v1.tar+zstd", digest: $layer, size: $layer_size }],
               annotations: { "org.opencontainers.image.created": $created, "org.opencontainers.image.source": $source }
             }' > manifest.json
-          oras blob push "$IMAGE" "$file"
-          oras blob push "$IMAGE" config.json
-          oras manifest push "$IMAGE:$tag" manifest.json
-          echo "digest=$(oras manifest fetch --descriptor "$IMAGE:$tag" | jq -er .digest)" >> "$GITHUB_OUTPUT"
+          # The three files under their digests, and a list with the one image: that is an image in a folder.
+          layout="$RUNNER_TEMP/release/layout"
+          mkdir -p "$layout/blobs/sha256"
+          for part in "$file" config.json manifest.json; do
+            cp "$part" "$layout/blobs/sha256/$(sha256sum "$part" | cut -d' ' -f1)"
+          done
+          digest="sha256:$(sha256sum manifest.json | cut -d' ' -f1)"
+          echo '{"imageLayoutVersion":"1.0.0"}' > "$layout/oci-layout"
+          jq -n --arg digest "$digest" --argjson size "$(stat -c%s manifest.json)" '{
+              schemaVersion: 2, mediaType: "application/vnd.oci.image.index.v1+json",
+              manifests: [{ mediaType: "application/vnd.oci.image.manifest.v1+json", digest: $digest, size: $size }]
+            }' > "$layout/index.json"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - name: Vulnerability gate for the template
         if: needs.ready.outputs.kind == 'template'
         env:
-          IMAGE: ${{ needs.ready.outputs.image }}
           DIGEST: ${{ steps.template.outputs.digest }}
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          trivy image --no-progress --scanners vuln --list-all-pkgs --format json --output scan.json "$IMAGE@$DIGEST"
+          trivy image --no-progress --scanners vuln --list-all-pkgs --format json --output scan.json --input "$RUNNER_TEMP/release/layout@$DIGEST"
           # A scan that read nothing looks like a clean one, and a template is a whole Debian.
           if ! jq -e '[.Results[]? | select(.Class == "os-pkgs") | .Packages[]?] | length > 100' scan.json > /dev/null; then
             echo "::error::The scan did not find the packages of the template."
             exit 1
           fi
-          # What is in the image, beside the image.
-          trivy convert --format spdx-json --output contents.spdx.json scan.json
-          oras attach --artifact-type application/spdx+json "$IMAGE@$DIGEST" contents.spdx.json:application/spdx+json
+          # What is in the image, for the job that publishes to put beside it.
+          trivy convert --format spdx-json --output release/contents.spdx.json scan.json
           holes() {
             jq -r --argjson debian "$1" '.Results[]? | select((.Class == "os-pkgs") == $debian) | .Target as $target | .Vulnerabilities[]?
               | select((.Severity == "CRITICAL" or .Severity == "HIGH") and (.FixedVersion // "") != "")
@@ -673,45 +660,109 @@ jobs:
             exit 1
           fi
 
+      - name: Put it into one file, and say what it is
+        env:
+          DIGEST: ${{ steps.image.outputs.digest || steps.template.outputs.digest }}
+          FILE: ${{ format('release-{0}.tar', needs.ready.outputs.name) }}
+          IMAGE: ${{ needs.ready.outputs.image }}
+          VERSION: ${{ needs.ready.outputs.version }}
+        run: |
+          tar -C "$RUNNER_TEMP/release" -cf "$RUNNER_TEMP/$FILE" .
+          echo "Built and scanned \`$IMAGE:$VERSION\`, which is \`$DIGEST\`. Nothing is published yet." | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+      # The answer may take days in a public repository. A private one has it already, and pays for what is kept.
+      - name: Keep it for the job that publishes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ format('release-{0}.tar', needs.ready.outputs.name) }}
+          path: ${{ format('{0}/release-{1}.tar', runner.temp, needs.ready.outputs.name) }}
+          archive: false
+          if-no-files-found: error
+          overwrite: true
+          retention-days: ${{ github.event.repository.private && 1 || 7 }}
+
   publish:
-    name: Publish the scanned digest
+    name: Publish the scanned image
     needs:
       - ready
-      - candidate
+      - build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # The only job that may write, so this is where GitHub asks. A private repository has asked already.
+    environment: ${{ !github.event.repository.private && 'release' || '' }}
     permissions:
-      contents: write
-      packages: write
-      id-token: write
+      actions: read # who said yes
+      contents: write # the Git tag
+      packages: write # the image
+      id-token: write # the identity it is signed with
       attestations: write
     outputs:
       published: ${{ steps.tagged.outcome }}
     steps:
-      - name: The digest is of this approved run
+      - name: The owner said yes to this run
         env:
-          ATTEMPT: ${{ needs.candidate.outputs.attempt }}
-          DIGEST: ${{ needs.candidate.outputs.digest }}
+          EVENT: ${{ github.event_name }}
+          PRIVATE: ${{ github.event.repository.private }}
+          ANSWERED_BY: ${{ github.event.comment.user.login }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ "$ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]]; then
-            echo "::error::This job alone was repeated, and the owner was not asked again. Start the release again."
+          set -euo pipefail
+          if [[ "$PRIVATE" == true ]]; then
+            [[ "$EVENT" == issue_comment && "$ANSWERED_BY" == "$GITHUB_REPOSITORY_OWNER" && "$GITHUB_RUN_ATTEMPT" == 1 ]] && said=yes || said=no
+          else
+            said="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" \
+              | jq -r --arg owner "$GITHUB_REPOSITORY_OWNER" --arg environment "$ENVIRONMENT" \
+                '[.[] | select(any(.environments[]?; .name == $environment))]
+                  | if any(.state == "approved") and all(.user.login == $owner) then "yes" else "no" end')"
+          fi
+          if [[ "$said" != yes ]]; then
+            echo "::error::$GITHUB_REPOSITORY_OWNER has not approved this run, and nobody else can."
             exit 1
           fi
-          if [[ ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            echo "::error::There is no scanned digest to publish."
+      - name: Take the scanned image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ format('release-{0}.tar', needs.ready.outputs.name) }}
+          path: ${{ runner.temp }}
+      - name: It is the one that was scanned
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+          FILE: ${{ format('release-{0}.tar', needs.ready.outputs.name) }}
+        run: |
+          set -euo pipefail
+          bad() {
+            echo "::error::$1"
             exit 1
-          fi
-      - name: Set up Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+          }
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || bad "There is no scanned digest to publish."
+          # The repository's own code made this file. A link in it could lead out of the folder.
+          links="$(tar -tvf "$RUNNER_TEMP/$FILE" | grep -v '^[-d]' || true)"
+          [[ -z "$links" ]] || bad "What was built may hold files and folders, and nothing else."
+          release="$RUNNER_TEMP/release"
+          mkdir "$release"
+          tar -xf "$RUNNER_TEMP/$FILE" -C "$release"
+          sha256sum --check --strict --status <<< "${DIGEST#sha256:}  $release/layout/blobs/sha256/${DIGEST#sha256:}" || bad "What was handed on is not the image that was scanned."
+      # What can fail without having written anything comes first.
+      - name: Install oras (checksum pinned)
+        if: needs.ready.outputs.kind == 'template'
+        working-directory: ${{ runner.temp }}
+        run: |
+          tarball="oras_${ORAS_VERSION}_linux_amd64.tar.gz"
+          curl -fsSLO --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/oras-project/oras/releases/download/v$ORAS_VERSION/$tarball"
+          echo "$ORAS_SHA256  $tarball" | sha256sum -c -
+          tar xzf "$tarball" oras
+          sudo install oras /usr/local/bin/oras
+      - name: Install cosign
+        if: ${{ !github.event.repository.private }}
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Log in to the registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Give the scanned digest its version
+      - name: Publish the scanned digest under its version
         env:
-          DIGEST: ${{ needs.candidate.outputs.digest }}
+          DIGEST: ${{ needs.build.outputs.digest }}
           IMAGE: ${{ needs.ready.outputs.image }}
           LATEST: ${{ needs.ready.outputs.latest }}
           VERSION: ${{ needs.ready.outputs.version }}
@@ -731,7 +782,7 @@ jobs:
           if [[ "$LATEST" == true ]]; then tags+=(latest); fi
           for tag in "${tags[@]}"; do
             # A copy as it is: a template is one manifest, and buildx would put an index around it.
-            docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$tag" "$IMAGE@$DIGEST"
+            docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$tag" "oci-layout://$RUNNER_TEMP/release/layout@$DIGEST"
             published="$(docker buildx imagetools inspect "$IMAGE:$tag" --format '{{.Manifest.Digest}}')"
             if [[ "$published" != "$DIGEST" ]]; then
               echo "::error::$IMAGE:$tag is $published and not the scanned $DIGEST"
@@ -739,14 +790,18 @@ jobs:
             fi
             echo "Published $IMAGE:$tag as $DIGEST" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
           done
+      - name: Put the list of what is in the template beside it
+        if: needs.ready.outputs.kind == 'template'
+        working-directory: ${{ runner.temp }}/release
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+          IMAGE: ${{ needs.ready.outputs.image }}
+        run: oras attach --artifact-type application/spdx+json "$IMAGE@$DIGEST" contents.spdx.json:application/spdx+json
       # Both write the repository's name into public logs, and GitHub has no attestations for a private repository on a personal plan.
-      - name: Install cosign
-        if: ${{ !github.event.repository.private }}
-        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Sign the image (keyless)
         if: ${{ !github.event.repository.private }}
         env:
-          DIGEST: ${{ needs.candidate.outputs.digest }}
+          DIGEST: ${{ needs.build.outputs.digest }}
           IMAGE: ${{ needs.ready.outputs.image }}
         run: cosign sign --yes "$IMAGE@$DIGEST"
       - name: Attest build provenance
@@ -754,7 +809,7 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ needs.ready.outputs.image }}
-          subject-digest: ${{ needs.candidate.outputs.digest }}
+          subject-digest: ${{ needs.build.outputs.digest }}
           push-to-registry: true
       - name: Tag the commit
         id: tagged
