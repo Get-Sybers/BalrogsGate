@@ -18,8 +18,8 @@ found = "outputs.exit_code == '2'"
 keep, take = step(LOOK, "Keep the report for the issue"), step(REPORT, "Take the report")
 fail!("an issue is written for broken links alone, and only if the caller wants one") unless
   REPORT["if"] == "inputs.report && needs.links.#{found}" && keep["if"] == "inputs.report && steps.lychee.#{found}" && LOOK["outputs"] == { "exit_code" => "${{ steps.lychee.outputs.exit_code }}" }
-fail!("the report that is kept has to be the one that is taken") unless keep["with"].slice("name", "path") == { "name" => "link-report", "path" => "lychee-report.md" } &&
-  take["with"] == { "name" => "link-report", "path" => "report" }
+fail!("the report that is kept has to be the one that is taken") unless keep["with"].slice("name", "path") == { "name" => "lychee-report.md", "path" => "lychee-report.md" } &&
+  take["with"] == { "name" => "lychee-report.md", "path" => "report" }
 fail!("the job that writes runs nothing of the repository's") unless REPORT["steps"].filter_map { |item| item["uses"]&.split("@")&.first } == ["actions/download-artifact"]
 
 def run_step(item, tools, files = {})

@@ -185,16 +185,14 @@ jobs:
           find payload -type f -print0 | sort -z | xargs -0 --no-run-if-empty sha256sum > SHA256SUMS
           test -s SHA256SUMS
           { echo '```'; cat SHA256SUMS; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          tar -cf payload.tar payload
+          tar -cf release-artifact.tar payload SHA256SUMS
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-artifact
-          path: |
-            ${{ runner.temp }}/release/payload.tar
-            ${{ runner.temp }}/release/SHA256SUMS
+          name: release-artifact.tar
+          path: ${{ runner.temp }}/release/release-artifact.tar
+          archive: false
           if-no-files-found: error
-          include-hidden-files: true # the manifest lists dotfiles too
           retention-days: 14
 
   deploy-staging:
@@ -215,12 +213,12 @@ jobs:
       - name: Download the built artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-artifact
+          name: release-artifact.tar
           path: ${{ runner.temp }}/release
       - name: Verify checksums
         working-directory: ${{ runner.temp }}/release
         run: |
-          tar -xf payload.tar
+          tar -xf release-artifact.tar
           sha256sum --check --strict SHA256SUMS
       - name: Deploy
         env:
@@ -246,12 +244,12 @@ jobs:
       - name: Download the built artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-artifact
+          name: release-artifact.tar
           path: ${{ runner.temp }}/release
       - name: Verify checksums
         working-directory: ${{ runner.temp }}/release
         run: |
-          tar -xf payload.tar
+          tar -xf release-artifact.tar
           sha256sum --check --strict SHA256SUMS
       - name: Promote
         env:

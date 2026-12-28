@@ -63,8 +63,8 @@ jobs:
           echo '[]' > "$RUNNER_TEMP/images.json"
           [[ -n "$files" ]] || exit 0
           # The name that Build gives it.
-          list=images
-          [[ -z "$BAKE_FILE" ]] || list="images-$(tr -c 'A-Za-z0-9._\n-' _ <<< "$BAKE_FILE $BAKE_TARGET")"
+          list=images.json
+          [[ -z "$BAKE_FILE" ]] || list="images-$(tr -c 'A-Za-z0-9._\n-' _ <<< "$BAKE_FILE $BAKE_TARGET").json"
           echo "list=$list" >> "$GITHUB_OUTPUT"
       - name: Take the list of what Build has made
         # Without it there is nothing to take up: Build has to stand in front of this gate.
@@ -76,6 +76,7 @@ jobs:
       - name: What there is to search
         id: jobs
         env:
+          LIST: ${{ steps.list.outputs.list || 'images.json' }}
           TECHNOLOGY: ${{ inputs.technology }}
         run: |
           set -euo pipefail
@@ -96,7 +97,7 @@ jobs:
           if wanted Go; then go="$(folders go.mod)"; fi
           jobs="$(jq -c --argjson go "$go" '
             [$go[] | {technology: "Go", task: .name, folder}]
-            + [.[] | {technology: "Container", task, artifact}]' "$RUNNER_TEMP/images.json")"
+            + [.[] | {technology: "Container", task, artifact}]' "$RUNNER_TEMP/$LIST")"
           # One technology that was asked for has to be here. Of all of them none may be, and then the stage says so by name.
           if [[ -n "$TECHNOLOGY" && "$jobs" == '[]' ]]; then
             echo "::error::technology is $TECHNOLOGY, and nothing of it is here to search."
@@ -180,7 +181,9 @@ jobs:
           path: ${{ runner.temp }}
       - name: Load it
         if: matrix.technology == 'Container'
-        run: docker load --input "$RUNNER_TEMP/image.tar"
+        env:
+          ARTIFACT: ${{ matrix.artifact }}
+        run: docker load --input "$RUNNER_TEMP/$ARTIFACT"
       - name: Install trivy (checksum pinned)
         if: matrix.technology == 'Container'
         working-directory: ${{ runner.temp }}

@@ -146,8 +146,8 @@ jobs:
               | if . == [] then error("the group holds no target") else . end
               | $others + map(. as $image | $targets[$image]
                   | {name: $image, file: $file,
-                     artifact: (["image", ($file | sub("(^|/)docker-bake\\.hcl\\z"; "") | gsub("[^A-Za-z0-9._-]"; "_")), $image]
-                       | map(select(. != "")) | join("-")),
+                     artifact: ((["image", ($file | sub("(^|/)docker-bake\\.hcl\\z"; "") | gsub("[^A-Za-z0-9._-]"; "_")), $image]
+                       | map(select(. != "")) | join("-")) + ".tar.gz"),
                      dockerfile: ((.dockerfile // "Dockerfile") as $dockerfile
                        | if $dockerfile | startswith("/") then $dockerfile
                          else ((.context // ".") | rtrimstr("/")) + "/" + $dockerfile | ltrimstr("./") end)})
@@ -187,18 +187,20 @@ jobs:
           (( status == 0 )) || exit 1
           # What its checks are called by: its name, and its Bake file where another one has an image of that name.
           images="$(jq -c 'group_by(.name) | map(if length > 1 then map(.task = "\(.name) of \(.file)") else map(.task = .name) end) | add // []' <<< "$images")"
-          echo "$images" > "$RUNNER_TEMP/images.json"
           echo "images=$images" >> "$GITHUB_OUTPUT"
           # Its name says what was asked for, so that two calls in one run keep two lists.
-          list=images
-          [[ -z "$BAKE_FILE" ]] || list="images-$(tr -c 'A-Za-z0-9._\n-' _ <<< "$BAKE_FILE $BAKE_TARGET")"
+          list=images.json
+          [[ -z "$BAKE_FILE" ]] || list="images-$(tr -c 'A-Za-z0-9._\n-' _ <<< "$BAKE_FILE $BAKE_TARGET").json"
+          echo "$images" > "$RUNNER_TEMP/$list"
           echo "list=$list" >> "$GITHUB_OUTPUT"
       - name: Keep the list for the stages behind this one
         if: steps.images.outputs.images != '[]'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.images.outputs.list }}
-          path: ${{ runner.temp }}/images.json
+          path: ${{ runner.temp }}/${{ steps.images.outputs.list }}
+          archive: false
+          if-no-files-found: error
           retention-days: 1
           overwrite: true
       - name: What there is to build
@@ -496,14 +498,16 @@ jobs:
           fi
       - name: Write the image to a file
         if: matrix.technology == 'Container'
-        run: docker save --output "$RUNNER_TEMP/image.tar" "ci-scan:$GITHUB_SHA"
+        env:
+          ARTIFACT: ${{ matrix.artifact }}
+        run: docker save "ci-scan:$GITHUB_SHA" | gzip -1 > "$RUNNER_TEMP/$ARTIFACT"
       - name: Keep it for the stages behind this one
         if: matrix.technology == 'Container'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}
-          path: ${{ runner.temp }}/image.tar
+          path: ${{ runner.temp }}/${{ matrix.artifact }}
+          archive: false
           if-no-files-found: error
-          compression-level: 1
           retention-days: 1
           overwrite: true

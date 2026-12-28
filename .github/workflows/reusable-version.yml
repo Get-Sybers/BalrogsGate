@@ -109,19 +109,21 @@ jobs:
             fi
           done <<< "$GO_MODULES"
           (( status == 0 )) || exit 1
+          # One run may read several changelogs at the same time, so the notes of each are kept under a name of their own.
+          notes="release-notes-$(sha256sum <<< "$CHANGELOG" | cut -c1-12).md"
           # The section's own text: everything up to the next section.
           awk -v head="## [$version] - " '
             index($0, "## [") == 1 { on = index($0, head) == 1; next }
-            on { print }' "$CHANGELOG" > "$RUNNER_TEMP/release-notes.md"
-          # One run may read several changelogs at the same time, so the notes of each are kept under a name of their own.
+            on { print }' "$CHANGELOG" > "$RUNNER_TEMP/$notes"
           {
             echo "version=$version"
-            echo "notes=release-notes-$(sha256sum <<< "$CHANGELOG" | cut -c1-12)"
+            echo "notes=$notes"
           } >> "$GITHUB_OUTPUT"
       - name: Say what a release would make
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.read.outputs.version }}
+          NOTES: ${{ steps.read.outputs.notes }}
           GO_MODULES: ${{ inputs.go-modules }}
         run: |
           set -euo pipefail
@@ -140,7 +142,7 @@ jobs:
             say "$tag is already there: nothing to release."
           else
             say "$tag is not there yet. A release makes it, with these notes."
-            tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}" < "$RUNNER_TEMP/release-notes.md"
+            tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}" < "$RUNNER_TEMP/$NOTES"
           fi
           while IFS= read -r folder; do
             [[ -n "$folder" ]] || continue
@@ -150,7 +152,8 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.read.outputs.notes }}
-          path: ${{ runner.temp }}/release-notes.md
+          path: ${{ runner.temp }}/${{ steps.read.outputs.notes }}
+          archive: false
           if-no-files-found: error
           overwrite: true
           retention-days: 1

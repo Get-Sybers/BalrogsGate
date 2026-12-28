@@ -50,10 +50,19 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.archives.outputs.artifact }}
-          path: archives
+          path: ${{ runner.temp }}
       - name: Hold them to their checksums once more
-        working-directory: archives
-        run: sha256sum --check --strict checksums.txt
+        env:
+          ARTIFACT: ${{ needs.archives.outputs.artifact }}
+        run: |
+          mkdir archives
+          tar -xf "$RUNNER_TEMP/$ARTIFACT" -C archives
+          cd archives
+          if [[ -n "$(find . -mindepth 1 ! -type f -print -quit)" ]]; then
+            echo "::error::What was built may hold files, and nothing else."
+            exit 1
+          fi
+          sha256sum --check --strict checksums.txt
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:

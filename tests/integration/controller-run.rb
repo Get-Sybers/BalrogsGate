@@ -107,8 +107,10 @@ class Machine
       fail!("a checkout keeps its credentials") unless with["persist-credentials"] == false && status.success?
     when "actions/setup-python" then fail!("the controller runs on Python 3.12") unless with["python-version"] == "3.12"
     when "actions/upload-artifact"
+      # A file that is not zipped is called what it is called, whatever `name` says.
+      fail!("one file, by its own name: #{with}") unless with["archive"] == false && File.basename(with["path"]) == with["name"]
       FileUtils.mkdir_p(kept)
-      with["path"].split("\n").map(&:strip).each { |file| FileUtils.cp(file, kept) }
+      FileUtils.cp(with["path"], kept)
       yield_artifact(kept)
     when "actions/download-artifact"
       FileUtils.mkdir_p(with["path"])
@@ -163,7 +165,11 @@ on_a_machine(manifest: OLD) do |machine|
   fail!("a release with the manifest of before: #{ended}\n#{machine.said}") unless ended == stopped && machine.said.include?(TOLD)
 end
 on_a_machine do |machine|
-  machine.tamper { |folder| File.write(File.join(folder, "SHA256SUMS"), File.read(File.join(folder, "SHA256SUMS")).tr("0-9", "1-90")) }
+  machine.tamper do |folder|
+    system("tar", "-xf", "release-artifact.tar", chdir: folder, exception: true)
+    File.write(File.join(folder, "SHA256SUMS"), File.read(File.join(folder, "SHA256SUMS")).tr("0-9", "1-90"))
+    system("tar", "-cf", "release-artifact.tar", "payload", "SHA256SUMS", chdir: folder, exception: true)
+  end
   ended = release.call(machine)
   fail!("an artifact that is not what was built is deployed: #{ended}") unless ended == stopped.merge("lint" => "success", "test" => "success", "build" => "success", "deploy-staging" => "failure") && !File.read(machine.calls).include?("deploy")
 end

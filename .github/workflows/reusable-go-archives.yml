@@ -104,17 +104,18 @@ jobs:
           fi
           cd dist
           sha256sum --check --strict checksums.txt
+          # One run may build several modules at the same time, so the archives of each are kept under a name of their own.
+          artifact="go-archives-$(sha256sum <<< "$DIRECTORY" | cut -c1-12).tar"
           # What the manifest names goes on, and nothing else that lies there.
           mapfile -t files < <(sed -E 's/^[0-9a-f]{64} [ *]//' checksums.txt)
-          mkdir "$RUNNER_TEMP/archives"
-          cp -- "${files[@]}" checksums.txt "$RUNNER_TEMP/archives/"
-          # One run may build several modules at the same time, so the archives of each are kept under a name of their own.
-          echo "artifact=go-archives-$(sha256sum <<< "$DIRECTORY" | cut -c1-12)" >> "$GITHUB_OUTPUT"
+          tar -cf "$RUNNER_TEMP/$artifact" -- "${files[@]}" checksums.txt
+          echo "artifact=$artifact" >> "$GITHUB_OUTPUT"
       - name: Keep the archives for the job that publishes
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.verify.outputs.artifact }}
-          path: ${{ runner.temp }}/archives
+          path: ${{ runner.temp }}/${{ steps.verify.outputs.artifact }}
+          archive: false
           if-no-files-found: error
           overwrite: true
           retention-days: 1

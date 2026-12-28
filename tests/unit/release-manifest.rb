@@ -27,10 +27,11 @@ Dir.mktmpdir("release-manifest-") do |dir|
     release = File.join(runner, "release")
     downloaded = File.join(runner, job)
     FileUtils.mkdir_p(downloaded)
-    %w[payload.tar SHA256SUMS].each { |name| FileUtils.cp(File.join(release, name), downloaded) }
+    FileUtils.cp(File.join(release, "release-artifact.tar"), downloaded)
     verify = WORKFLOW.dig("jobs", job, "steps").find { |step| step["name"] == "Verify checksums" }.fetch("run")
     _, _, status = Open3.capture3("bash", "-e", "-o", "pipefail", "-c", verify, chdir: downloaded)
     raise "#{job}: payload checksum failed" unless status.success?
+    raise "#{job}: a file whose name begins with a dot is lost" unless File.file?(File.join(downloaded, "payload/.hidden"))
     raise "#{job}: executable mode lost" unless File.executable?(File.join(downloaded, "payload/server"))
     File.write(File.join(downloaded, "payload/server"), "tampered")
     _, _, status = Open3.capture3("sha256sum", "--check", "--strict", "SHA256SUMS", chdir: downloaded)

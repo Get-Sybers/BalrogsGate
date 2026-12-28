@@ -40,8 +40,8 @@ checkout, keep = %w[checkout upload-artifact].map { |name| READING["steps"].find
 fail!("the checkout must not keep the token") unless checkout.dig("with", "persist-credentials") == false
 take = JOB["steps"].find { |step| step["uses"] }
 fail!("the notes that are read have to be the ones that are published") unless
-  keep["with"].slice("name", "path") == { "name" => "${{ steps.read.outputs.notes }}", "path" => "${{ runner.temp }}/release-notes.md" } && keep.dig("with", "overwrite") == true &&
-  take["with"] == { "name" => "${{ needs.read.outputs.notes }}", "path" => "${{ runner.temp }}/notes" }
+  keep["with"].slice("name", "path") == { "name" => "${{ steps.read.outputs.notes }}", "path" => "${{ runner.temp }}/${{ steps.read.outputs.notes }}" } && keep.dig("with", "overwrite") == true &&
+  take["with"] == { "name" => "${{ needs.read.outputs.notes }}", "path" => "${{ runner.temp }}" }
 guard = JOB["steps"].first
 fail!("the first step must refuse to publish from another ref") unless guard["name"] == "Only the default branch is released" && !guard.key?("if")
 fail!("the token must reach these two steps alone") unless STEPS.select { |step| step.dig("env", "GH_TOKEN") }.map { |step| step["name"] } ==
@@ -70,10 +70,10 @@ def run_step(name, env, files: {}, gh: nil)
     BASH
     File.chmod(0o755, File.join(bin, "gh"))
     full = { "PATH" => "#{bin}:#{ENV.fetch('PATH')}", "RUNNER_TEMP" => dir, "GITHUB_OUTPUT" => output, "GITHUB_STEP_SUMMARY" => File::NULL,
-             "GITHUB_REPOSITORY" => "Owner/Repo", "GITHUB_SHA" => "abc123", "GITHUB_REF" => "refs/heads/main" }.merge(env)
+             "GITHUB_REPOSITORY" => "Owner/Repo", "GITHUB_SHA" => "abc123", "GITHUB_REF" => "refs/heads/main", "NOTES" => "release-notes.md" }.merge(env)
     out, err, status = Open3.capture3(full, "bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script(name), chdir: repo)
-    notes = File.join(dir, "release-notes.md")
     said = File.read(output)
+    notes = File.join(dir, said[/^notes=(.*)$/, 1] || "release-notes.md")
     { ok: status.success?, out: out + err, calls: File.read(calls).lines.map(&:chomp), output: said.sub(/^notes=.*\n/, ""), kept: said[/^notes=(.*)$/, 1], notes: File.read(notes) }
   end
 end
@@ -117,7 +117,7 @@ result = read.call({ "docs/HISTORY.md" => CHANGELOG }, "", "docs/HISTORY.md")
 fail!("read: a changelog at another path: #{result[:out]}") unless result[:ok] && result[:output] == "version=1.4.0\n"
 # Two changelogs that are released in one run may not take each other's notes, and the same one is found again.
 kept = %w[CHANGELOG.md docs/HISTORY.md docs-HISTORY.md CHANGELOG.md].map { |path| read.call({ path => CHANGELOG }, "", path)[:kept] }
-fail!("read: the notes of each changelog need a name of their own: #{kept}") unless kept.all?(/\Arelease-notes-\h{12}\z/) && kept.first == kept.last && kept.uniq.size == 3
+fail!("read: the notes of each changelog need a name of their own: #{kept}") unless kept.all?(/\Arelease-notes-\h{12}\.md\z/) && kept.first == kept.last && kept.uniq.size == 3
 { "no changelog" => {}, "no version section" => { "CHANGELOG.md" => "# Changelog\n\n## [Unreleased]\n" },
   "a version that is not X.Y.Z" => { "CHANGELOG.md" => "## [Unreleased]\n\n## [1.4] - 2026-12-25\n\n## [1.3.9] - 2026-12-01\n" },
   "a version with a suffix" => { "CHANGELOG.md" => "## [1.4.0-rc1] - 2026-12-25\n" } }.each do |name, files|
@@ -166,7 +166,7 @@ fail!("release: #{result[:out]}") unless result[:ok]
 fail!("release: the tag must be looked up, then made on this commit with the notes: #{result[:calls]}") unless
   result[:calls][0] == "api repos/Owner/Repo/git/ref/tags/v1.4.0" && result[:calls].size == 2 &&
   result[:calls][1].start_with?("release create v1.4.0 --repo Owner/Repo --target abc123 --title v1.4.0 --notes-file ") &&
-  result[:calls][1].end_with?("/notes/release-notes.md --generate-notes")
+  result[:calls][1].end_with?("/release-notes.md --generate-notes")
 result = release.call({}, nil)
 fail!("release: a tag that is there must not be released again: #{result[:calls]}") unless result[:ok] && result[:calls].size == 1 && result[:out].include?("already there")
 result = release.call({}, 'echo "gh: Server Error (HTTP 502)" >&2; exit 1')
