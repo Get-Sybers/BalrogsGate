@@ -7,3 +7,5 @@
 
 - name: Prepare a place for this host
   ansible.builtin.import_tasks: place.yml
+  tags:
+    - place

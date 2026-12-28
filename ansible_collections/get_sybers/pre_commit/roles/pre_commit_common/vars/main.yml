@@ -94,6 +94,15 @@ __pre_commit_common_before: >-
      | reject('search', pre_commit_common_elsewhere) | list }}
 pre_commit_common_documents_finding: "{{ lookup('ansible.builtin.template', 'documents.yml.j2') | ansible.builtin.from_yaml }}"
 
+# The lists that pip installs, and the short ones that they are compiled from. A package is held by its checksums, or by the commit
+# that Git takes it from.
+__pre_commit_common_python_lists: >-
+  {{ pre_commit_common_tracked | select('search', '(^|/)[^/]*requirements[^/]*\.txt$') | reject('search', pre_commit_common_elsewhere) | list }}
+__pre_commit_common_python_sources: >-
+  {{ pre_commit_common_tracked | select('search', '(^|/)[^/]*requirements[^/]*\.in$') | reject('search', pre_commit_common_elsewhere) | list }}
+pre_commit_common_package_held: '--hash=sha(256|384|512):[0-9a-f]{64}|@ *git\+https:[^ ;#]+@([0-9a-f]{40}|[0-9a-f]{64})(#[^ ;]*)?\s*(;.*)?$'
+pre_commit_common_checksums_finding: "{{ lookup('ansible.builtin.template', 'checksums.yml.j2') | ansible.builtin.from_yaml }}"
+
 # The changelogs. One that antsibull-changelog writes from fragments has a form of its own, which pre_commit_ansible checks.
 __pre_commit_common_changelog_files: >-
   {{ pre_commit_common_tracked | select('search', '(^|/)CHANGELOG\.md$') | reject('search', pre_commit_common_elsewhere)

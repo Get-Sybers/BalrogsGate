@@ -8,6 +8,21 @@ pre_commit_container_checks:
     argv: "{{ ['hadolint'] + (['--config', pre_commit_container_settings | first] if pre_commit_container_settings else []) + pre_commit_container_files }}"
     environment: {}
 
+# What takes an image in a Dockerfile, and the stage that it begins.
+pre_commit_container_digest: '@sha256:[0-9a-f]{64}$'
+pre_commit_container_variable: '(\$\{?(\w+)(:-([^}]*))?\}?)'
+pre_commit_container_argument: '(\w+)=["'']?([^"''\s]*)'
+pre_commit_container_from: '(?i)^\s*FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?'
+pre_commit_container_copy: '(?i)^\s*COPY\s+(?:--\S+\s+)*--from=(\S+)'
+pre_commit_container_mount: '--mount=(?:\S*?,)?from=([^,\s]+)'
+pre_commit_container_syntax: '(?i)^#\s*syntax\s*=\s*(\S+)'
+# The images that a Bake file makes, and hands to another one by a name.
+__pre_commit_container_contexts: >-
+  {{ query('ansible.builtin.file', *(pre_commit_container_tracked | select('search', '(\.hcl|(^|/)docker-bake[^/]*\.json)$')
+                                     | map('ansible.builtin.regex_replace', '^', pre_commit_container_source ~ '/') | select('file')))
+     | map('ansible.builtin.regex_findall', '"?([\w.:/-]+)"?\s*[=:]\s*"target:') | flatten }}
+pre_commit_container_digests_finding: "{{ lookup('ansible.builtin.template', 'digests.yml.j2') | ansible.builtin.from_yaml }}"
+
 # The version that a Dockerfile holds as a build argument. __pre_commit_container_* is what tasks/version.yml has read.
 pre_commit_container_separator: "\0"
 # Each file of a commit with the id of its content, so that two commits tell what has changed between them.

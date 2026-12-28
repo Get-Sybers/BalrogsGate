@@ -147,16 +147,24 @@ jobs:
           key: go-${{ matrix.os }}-${{ matrix.folder }}-${{ steps.go.outputs.go-version }}-${{ hashFiles(format('{0}/go.mod', matrix.folder), format('{0}/go.sum', matrix.folder)) }}
           restore-keys: |
             go-${{ matrix.os }}-${{ matrix.folder }}-${{ steps.go.outputs.go-version }}-
-      - name: Install govulncheck
+      - name: Checkout what govulncheck is made of
         if: matrix.technology == 'Go'
-        # Deliberately @latest: a vulnerability checker's value is the freshness
-        # of its database (handbook build-and-test §8.6). `go install` verifies
-        # it against the Go checksum database.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: build/gate
+          persist-credentials: false
+          sparse-checkout: .github/third_party/govulncheck
+      - name: Install govulncheck
+        # It has no release to download. Its go.sum holds every module, and it asks for the list of known holes at each run.
+        if: matrix.technology == 'Go'
+        working-directory: build/gate/.github/third_party/govulncheck
         env:
           GOTOOLCHAIN: auto
         run: |
           for attempt in 1 2 3; do
-            if go install golang.org/x/vuln/cmd/govulncheck@latest; then exit 0; fi
+            if go install golang.org/x/vuln/cmd/govulncheck; then exit 0; fi
             echo "Attempt $attempt failed."
             if ((attempt < 3)); then sleep $((attempt * 15)); fi
           done

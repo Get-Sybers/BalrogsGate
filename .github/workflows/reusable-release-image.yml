@@ -100,6 +100,9 @@ jobs:
       image: ${{ steps.image.outputs.image }}
       version: ${{ steps.image.outputs.version }}
       tag: ${{ steps.image.outputs.tag }}
+      buildkit: ${{ steps.tools.outputs.buildkit }}
+      binfmt: ${{ steps.tools.outputs.binfmt }}
+      sbom: ${{ steps.tools.outputs.sbom }}
     steps:
       - name: What may start a release
         env:
@@ -262,6 +265,23 @@ jobs:
             echo "version=$version"
             echo "tag=$name/$version"
           } >> "$GITHUB_OUTPUT"
+      - name: Checkout the list of images that this workflow builds with
+        if: steps.what.outputs.kind == 'image'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: build/gate
+          persist-credentials: false
+          sparse-checkout: .github/release-images
+      - name: Read that list
+        # Here and not in the job that builds: a folder of ours beside the repository could get into the image.
+        id: tools
+        if: steps.what.outputs.kind == 'image'
+        run: |
+          while read -r _ image _ name; do
+            echo "$name=$image" >> "$GITHUB_OUTPUT"
+          done < <(grep '^FROM ' build/gate/.github/release-images/Dockerfile)
       - name: Nobody but the owner can approve
         # GitHub makes an environment that is not there, and it asks nobody. So its settings are read before the question.
         if: (steps.what.outputs.next == 'release' || steps.what.outputs.next == 'rehearsal') && !github.event.repository.private
@@ -363,9 +383,14 @@ jobs:
       - name: Set up QEMU
         if: needs.ready.outputs.kind == 'image' && inputs.platforms != 'linux/amd64'
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          image: ${{ needs.ready.outputs.binfmt }}
+          cache-image: false
       - name: Set up Buildx
         if: needs.ready.outputs.kind == 'image'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=${{ needs.ready.outputs.buildkit }}
       - name: Build the image from the caller's Bake target
         id: image
         if: needs.ready.outputs.kind == 'image'
@@ -375,6 +400,7 @@ jobs:
           IMAGE: ${{ needs.ready.outputs.image }}
           VERSION: ${{ needs.ready.outputs.version }}
           PLATFORMS: ${{ inputs.platforms }}
+          SBOM: ${{ needs.ready.outputs.sbom }}
         run: |
           set -euo pipefail
           # The image goes into a folder of this runner and to no registry. Bake may write there and nowhere else.
@@ -394,7 +420,7 @@ jobs:
               --set "$BAKE_TARGET.output=type=oci,tar=false,dest=$release/layout" \
               --allow "fs.write=$release" \
               --provenance=mode=max \
-              --sbom=true \
+              --sbom="generator=$SBOM" \
               --metadata-file "$metadata_file" \
               "$BAKE_TARGET"
           }

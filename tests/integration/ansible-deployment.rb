@@ -144,18 +144,24 @@ Dir.mktmpdir("ci-manifest-") do |dir|
   end
   good = caller_manifest
   raise "workflow rejected the caller template" unless check.call(good)
+  # One entry more in the list of collections.
+  beside = ->(entry) { good.sub("version: #{release_tag}\n", "version: #{release_tag}\n#{entry}") }
   role = "\n  - name: demo\n    src: git+https://github.com/example/demo.git\n    version: #{'b' * 40}\n"
   raise "workflow rejected a GitHub role" unless check.call(good.sub("roles: []\n", "roles:#{role}"))
   {
     "controller branch" => good.sub("version: #{release_tag}", "version: main"),
     "controller rolling tag" => good.sub("version: #{release_tag}", "version: v1"),
     "controller commit pin" => good.sub("version: #{release_tag}", "version: #{'a' * 64}"),
-    "third-party tag" => good.sub("# Roles", "  - name: git+https://github.com/example/demo.git\n    type: git\n    version: #{release_tag}\n# Roles"),
-    "Galaxy collection" => good.sub("# Roles", "  - name: community.general\n    version: 10.0.0\n# Roles"),
-    "non-GitHub collection" => good.sub("# Roles", "  - name: git+https://gitlab.com/a/b.git\n    type: git\n    version: #{'a' * 40}\n# Roles"),
+    "third-party tag" => beside.call("  - name: git+https://github.com/example/demo.git\n    type: git\n    version: #{release_tag}\n"),
+    "Galaxy collection" => beside.call("  - name: community.general\n    version: 10.0.0\n"),
+    "non-GitHub collection" => beside.call("  - name: git+https://gitlab.com/a/b.git\n    type: git\n    version: #{'a' * 40}\n"),
     "Galaxy role" => good.sub("roles: []\n", "roles:\n  - name: geerlingguy.docker\n    version: 7.0.0\n"),
     "missing BalrogsGate collection" => "---\ncollections: []\nroles: []\n",
-  }.each { |name, text| raise "workflow accepted #{name}" if check.call(text) }
+  }.each do |name, text|
+    raise "the test changes nothing about #{name}" if text == good
+    raise "workflow accepted #{name}" if check.call(text)
+  end
+  raise "workflow rejected a collection at its commit" unless check.call(beside.call("  - name: git+https://github.com/example/demo.git\n    type: git\n    version: #{'a' * 40}\n"))
 end
 
 workflow = load_yaml(".github/workflows/reusable-changes.yml").dig("jobs", "plan")

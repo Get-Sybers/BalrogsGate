@@ -34,12 +34,12 @@ def list(name, version, type: "git") = "collections:\n  - name: #{name}\n#{"    
 POSIX = "https://github.com/ansible-collections/ansible.posix.git"
 
 # What may stand in a list.
-{ "a release" => list(POSIX, '"2.2.2"'), "a release with a v" => list("https://github.com/1Password/ansible-onepasswordconnect-collection.git", "v2.4.0"),
-  "a commit" => list(POSIX, SHA), "a commit of a SHA-256 repository" => list(POSIX, "a" * 64),
+{ "a commit" => list(POSIX, SHA), "a commit with its release" => list(POSIX, "#{SHA} # 2.2.2"),
+  "a release of BalrogsGate" => list("git+https://github.com/Get-Sybers/BalrogsGate.git#/ansible_collections/get_sybers/", "v0.10.0"), "a commit of a SHA-256 repository" => list(POSIX, "a" * 64),
   "a collection in a directory" => list("git+https://github.com/Get-Sybers/GoDFIR-toolz.git#/ansible_collections/get_sybers/godfir_run/", SHA),
-  "a template's placeholder" => list(POSIX, "REPLACE_WITH_BALROGSGATE_VERSION"),
-  "a role" => "roles:\n  - name: docker\n    src: git+https://github.com/geerlingguy/ansible-role-docker.git\n    version: 7.4.1\n",
-  "the old form" => "- src: https://github.com/geerlingguy/ansible-role-docker\n  version: 7.4.1\n",
+  "a template's placeholder" => list("https://github.com/Get-Sybers/BalrogsGate.git", "REPLACE_WITH_BALROGSGATE_VERSION"),
+  "a role" => "roles:\n  - name: docker\n    src: git+https://github.com/geerlingguy/ansible-role-docker.git\n    version: #{SHA}\n",
+  "the old form" => "- src: https://github.com/geerlingguy/ansible-role-docker\n  version: #{SHA}\n",
   "an empty list" => "collections: []\nroles:\n", "a comment alone" => "# nothing yet\n",
   "a list that is not Ansible's" => "dependencies:\n  - name: redis\n    version: 1.x\n" }.each do |what, body|
   ok, found = judge("a/requirements.yml" => body)
@@ -53,7 +53,9 @@ end
   "a repository taken for a tarball" => [list(POSIX, '"2.2.2"', type: nil), 2, "type: git"],
   "another host" => [list("https://gitlab.com/a/b.git", SHA), 2, "does not come from GitHub"],
   "a host that only begins like GitHub" => [list("https://github.com.example.org/a/b.git", SHA), 2, "does not come from GitHub"],
-  "a branch" => [list(POSIX, "main"), 2, "is at main. Pin it"], "a range" => [list(POSIX, '">=2.2.0,<3.0.0"'), 2, "is at >=2.2.0,<3.0.0"],
+  "a release" => [list(POSIX, '"2.2.2"'), 2, "is at 2.2.2, which can be moved. Pin it to the full commit"], "a release with a v" => [list(POSIX, "v2.2.2"), 2, "is at v2.2.2"],
+  "a release of what is called like BalrogsGate" => [list("https://github.com/Get-Sybers/BalrogsGate2.git", "v0.10.0"), 2, "is at v0.10.0"], "a branch of BalrogsGate" => [list("https://github.com/Get-Sybers/BalrogsGate.git", "main"), 2, "is at main"],
+  "a branch" => [list(POSIX, "main"), 2, "is at main, which can be moved. Pin it"], "a range" => [list(POSIX, '">=2.2.0,<3.0.0"'), 2, "is at >=2.2.0,<3.0.0"],
   "a short commit" => [list(POSIX, "0d9e2e4"), 2, "is at 0d9e2e4"], "a branch with a version" => [list(POSIX, "stable-2.16"), 2, "is at stable-2.16"],
   "no version" => ["collections:\n  - name: #{POSIX}\n    type: git\n", 2, "is at no version"],
   "a Galaxy role" => ["collections: []\nroles:\n  - geerlingguy.docker\n", 3, "geerlingguy.docker does not come from GitHub. Name its repository: src: https://github.com/<owner>/<repository>, version"],

@@ -1,8 +1,9 @@
 """Hold the pins of this collection together.
 
-Every dependency of galaxy.yml has a bound and an exact pin inside it in requirements.yml, every role asks for the
-ansible-core of meta/runtime.yml, and no role dependency carries a version. With --resolve-git each repository is asked
-for its tag or commit.
+Every dependency of galaxy.yml has a bound, and its pin in requirements.yml is a full commit with the release that it is as
+a comment, inside that bound: a tag can be moved, and a commit cannot. Every role asks for the ansible-core of
+meta/runtime.yml, and no role dependency carries a version. With --resolve-git each repository is asked whether its release
+is that commit.
 """
 import argparse
 import pathlib
@@ -12,9 +13,9 @@ import sys
 
 import yaml
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
-from packaging.version import InvalidVersion, Version
+from packaging.version import Version
 
-COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+NOTED = re.compile(r"^\s+version:\s*[\"']?([0-9a-f]{40,64})[\"']?[ \t]+#[ \t]*(v?\d+\.\d+\.\d+)[ \t]*$", re.MULTILINE)
 
 
 def load(path):
@@ -22,10 +23,15 @@ def load(path):
     return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
 
 
+def releases(root):
+    """Return the release that each commit of requirements.yml is, as the comment behind it says."""
+    return dict(NOTED.findall((root / "requirements.yml").read_text(encoding="utf-8")))
+
+
 def pinned_at(root, entry):
-    """Return the name and the version that an entry pins. A folder of the repository pins what it holds."""
+    """Return the name of an entry and the release that it pins. A folder of the repository pins what it holds."""
     if entry.get("type") != "dir":
-        return entry["name"].rsplit("/", 1)[-1].removesuffix(".git"), str(entry.get("version", ""))
+        return entry["name"].rsplit("/", 1)[-1].removesuffix(".git"), releases(root).get(str(entry.get("version")), "")
     folder = next((above / entry["name"] for above in root.resolve().parents if (above / entry["name"] / "galaxy.yml").is_file()), None)
     if folder is None:
         return entry["name"], ""
@@ -54,14 +60,10 @@ def pins(root):
             yield wrong
         if name not in pinned:
             yield f"requirements.yml: {name} has no pin"
-        elif limits is not None and not COMMIT.fullmatch(pinned[name]):
-            try:
-                inside = Version(pinned[name]) in limits
-            except InvalidVersion:
-                yield f"requirements.yml: {name} is at {pinned[name]!r}, which is no version and no whole commit"
-                continue
-            if not inside:
-                yield f"requirements.yml: {name} is at {pinned[name]}, outside {asked}"
+        elif not pinned[name]:
+            yield f"requirements.yml: {name} has to be at a full commit, with its release as a comment: version: <commit> # 1.2.3"
+        elif limits is not None and Version(pinned[name]) not in limits:
+            yield f"requirements.yml: {name} is at {pinned[name]}, outside {asked}"
 
 
 def roles(root):
@@ -76,22 +78,30 @@ def roles(root):
             yield f"{name}: a role dependency carries a version, which belongs in requirements.yml"
 
 
+def commit_of(repository, release):
+    """Return the commit that a release of a repository is. An annotated tag is an object of its own, and names it."""
+    asked = ["git", "ls-remote", repository, f"refs/tags/{release}", f"refs/tags/{release}^{{}}"]
+    listed = subprocess.run(asked, check=False, capture_output=True, text=True).stdout.splitlines()
+    return listed[-1].split("\t")[0] if listed else None
+
+
 def unresolved(root):
-    """Return the pins that their repositories do not have."""
+    """Return the pins whose release is another commit in their repository."""
+    noted = releases(root)
     for entry in load(root / "requirements.yml").get("collections") or []:
-        if entry.get("type") == "dir":
+        pinned = str(entry.get("version"))
+        if entry.get("type") == "dir" or pinned not in noted:
             continue
-        wanted, version = entry["name"].removeprefix("git+").split("#", 1)[0], str(entry["version"])
-        command = ["git", "ls-remote", "--exit-code", wanted]
-        command += [] if COMMIT.fullmatch(version) else [f"refs/tags/{version}"]
-        if subprocess.run(command, check=False, stdout=subprocess.DEVNULL).returncode:
-            yield f"requirements.yml: {wanted} has no {version}"
+        repository = entry["name"].removeprefix("git+").split("#", 1)[0]
+        there = commit_of(repository, noted[pinned])
+        if there != pinned:
+            yield f"requirements.yml: {noted[pinned]} of {repository} is {there or 'not there'}, and not {pinned}"
 
 
 def main():
     """Print every fault, and end in an error when there is one."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--resolve-git", action="store_true", help="ask each repository for its tag or commit")
+    parser.add_argument("--resolve-git", action="store_true", help="ask each repository whether its release is that commit")
     parser.add_argument("--root", type=pathlib.Path, default=pathlib.Path(__file__).resolve().parent.parent, help="folder of the collection")
     given = parser.parse_args()
     faults = [*pins(given.root), *roles(given.root), *(unresolved(given.root) if given.resolve_git else [])]

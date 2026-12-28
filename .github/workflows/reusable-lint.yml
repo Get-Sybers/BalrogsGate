@@ -139,9 +139,12 @@ jobs:
                 [[ "$kind" == collections && "$type" != git ]]; then
                 entry='src: https://github.com/<owner>/<repository>'
                 [[ "$kind" == collections ]] && entry='name: https://github.com/<owner>/<repository>.git, type: git'
-                bad "$list" "$line" "$source does not come from GitHub. Name its repository: $entry, version: <tag of a release, or full commit>."
-              elif [[ ! "$version" =~ ^(v?[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?|[0-9a-f]{40}|[0-9a-f]{64}|REPLACE_WITH_[A-Z_]+)$ ]]; then
-                bad "$list" "$line" "$source is at $version. Pin it to the tag of a release (1.2.3 or v1.2.3) or to a full commit."
+                bad "$list" "$line" "$source does not come from GitHub. Name its repository: $entry, version: <full commit> # <its release>."
+              elif [[ "$source" =~ ^(git\+)?https://github\.com/Get-Sybers/BalrogsGate(\.git)?(#|$) && "$version" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+|REPLACE_WITH_[A-Z_]+)$ ]]; then
+                # The tags of BalrogsGate's releases cannot be moved, and the lines with `uses:` name the same one.
+                continue
+              elif [[ ! "$version" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
+                bad "$list" "$line" "$source is at $version, which can be moved. Pin it to the full commit: version: <full commit> # <its release>."
               fi
             done <<< "$rows"
           done < <(git ls-files -z -- '*requirements*.y*ml' '*collections.y*ml' '*execution-environment*.y*ml')

@@ -41,7 +41,7 @@ NOTE = <<~'SH'.sub("KEPT", KEPT.join(" ")).freeze
 SH
 ME = { "ansible_become" => false, "pre_commit_unit_account" => Etc.getpwuid.name, "pre_commit_unit_account_group" => Etc.getgrgid(Process.gid).name }.freeze
 # What a role finds out by itself is run by nothing that could note it.
-NATIVE = ["comment blocks", "comment budget", "documents", "structure", "image version"].freeze
+NATIVE = ["checksums", "comment blocks", "comment budget", "digests", "documents", "structure", "image version"].freeze
 def repository(source, files)
   FileUtils.mkdir_p(source)
   files.each do |path, text|
@@ -89,7 +89,7 @@ ANSIBLE = %w[ansible.cfg requirements.yml tox-ansible.ini changelogs/config.yaml
 under = ->(folder, files) { files.to_h { |path, text| ["#{folder}/#{path}", text] } }
 elsewhere = %w[testdata vendor third_party a/node_modules].map { |folder| under.call("#{folder}/x", GO.merge(ANSIBLE, "Dockerfile" => "FROM scratch\n").transform_values { |text| text == "x\n" ? text : "#{text}// #{folder}\n" }) }.reduce(:merge)
 
-COMMON = ["hooks", "links", "spelling", "documents", "changelog", "comment blocks", "comment lines", "comment budget"].freeze
+COMMON = ["hooks", "links", "spelling", "checksums", "documents", "changelog", "comment blocks", "comment lines", "comment budget"].freeze
 GO_CHECKS = ["structure", "gofmt", "go vet", "go mod tidy", "golangci-lint settings", "golangci-lint"].freeze
 COLLECTION_CHECKS = %w[ansible-lint].freeze
 WHOLE = (COLLECTION_CHECKS + %w[pins changelog sanity]).freeze
@@ -139,7 +139,7 @@ ran = check.call(:nothing, true, everywhere)
 skipped = ->(ran_) { ran_["common/."]["hooks"]["env"]["SKIP"].split(",").sort }
 fail!("a hook runs in one gate, and the screen has run its own: #{skipped.call(ran)}") unless skipped.call(ran) == (EARLY + %w[gitleaks no-commit-to-branch]).sort
 
-ran = check.call(:mixed, true, everywhere.merge("go/." => GO_CHECKS + ["golangci-lint with slow"], "go/tools/x" => GO_CHECKS + ["golangci-lint with slow"], "ansible/a" => WHOLE, "ansible/b" => COLLECTION_CHECKS, "container/." => ["hadolint", "image version"]))
+ran = check.call(:mixed, true, everywhere.merge("go/." => GO_CHECKS + ["golangci-lint with slow"], "go/tools/x" => GO_CHECKS + ["golangci-lint with slow"], "ansible/a" => WHOLE, "ansible/b" => COLLECTION_CHECKS, "container/." => ["hadolint", "digests", "image version"]))
 fail!("a language that is here runs its linter itself: #{skipped.call(ran)}") unless skipped.call(ran) == (EARLY + %w[gitleaks no-commit-to-branch ansible-lint golangci-lint-config-verify]).sort
 go = ran["go/tools/x"]
 fail!("Go is linted in the module's folder: #{go}") unless go.except("structure").values.all? { |note| note["at"] == "checkout/tools/x" }
@@ -171,7 +171,7 @@ check.call(:settings_above, false, everywhere.merge("go/a/b" => GO_CHECKS), ["ab
 ran = check.call(:settings_of_github, true, everywhere.merge("go/a/b" => GO_CHECKS))
 fail!("the settings under .github/ win: #{ran['go/a/b']['golangci-lint']}") unless ran["go/a/b"]["golangci-lint"]["argv"] == %w[golangci-lint run --config=WORK/account/units/pre_commit_go__a__b/checkout/.github/.golangci.yml ./...]
 
-ran = check.call(:check_fails, false, everywhere.merge("go/." => GO_CHECKS, "container/." => %w[hadolint]))
+ran = check.call(:check_fails, false, everywhere.merge("go/." => GO_CHECKS, "container/." => %w[hadolint digests]))
 failed = ran.flat_map { |unit, checks| checks.select { |_, note| note["ending"] == "failed" }.keys.map { |name| [unit, name] } }.sort
 fail!("gofmt says what is wrong and ends well, and no other linter does: #{failed}") unless failed == [["common/.", "links"], ["go/.", "gofmt"]]
 out = results[:check_fails].last

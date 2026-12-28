@@ -11,8 +11,8 @@
 
     - name: Require one report to a check
       ansible.builtin.assert:
-        that: __pre_commit_container_reports['matched'] == 2
-        fail_msg: "Expected 2 reports, and found {{ __pre_commit_container_reports['files'] | map(attribute='path') | map('basename') | join(', ') }}."
+        that: __pre_commit_container_reports['matched'] == 3
+        fail_msg: "Expected 3 reports, and found {{ __pre_commit_container_reports['files'] | map(attribute='path') | map('basename') | join(', ') }}."
 
     - name: Require the ending of each check
       ansible.builtin.assert:
@@ -21,6 +21,8 @@
         quiet: true
       loop:
         - check: hadolint
+          ending: passed
+        - check: digests
           ending: passed
         - check: image version
           ending: passed

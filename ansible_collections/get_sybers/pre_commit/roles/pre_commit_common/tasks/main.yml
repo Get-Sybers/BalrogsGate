@@ -18,6 +18,10 @@
     label: "{{ pre_commit_unit_check['name'] }}"
   when: not ansible_check_mode
 
+- name: Hold what comes from outside to a checksum
+  ansible.builtin.import_tasks: checksums.yml
+  when: not ansible_check_mode
+
 - name: Hold the documents to the files
   ansible.builtin.import_tasks: documents.yml
   when: pre_commit_common_current_enabled and not ansible_check_mode

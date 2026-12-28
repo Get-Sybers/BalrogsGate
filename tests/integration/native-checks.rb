@@ -1,5 +1,5 @@
-# The checks that the lint roles make themselves, with tasks and templates and no script: the comment budget, the documents,
-# the changelog, the version of an image and the structure of a Go module. The older workflows make most of them in Bash, and
+# The checks that the lint roles make themselves, with tasks and templates and no script: the comments, the documents, the
+# changelog, checksums and digests, the version of an image and the structure of a Go module. The older workflows make most of them in Bash, and
 # their own tests hold those to the same faults. Every case is a host with a repository of its own, and one play judges them all.
 require "etc"
 require "fileutils"
@@ -25,6 +25,13 @@ TAKEN = "which the pull request takes away."
 NEWS = "# Changelog\n\n## [Unreleased]\n\n### Added\n\n- One\n  and more.\n- Two\n\n### Fixed\n\nProse.\n\n## [1.10.0] - 2026-12-01\n\n- Old\n\n## [1.9.2] - 2026-11-30 [YANKED]\n\n## [0.1.0] - 2025-01-31\n\n### Whatever\n".freeze
 news = ->(from, to) { { "CHANGELOG.md" => NEWS.sub(from, to).tap { |text| raise "no #{from}" if text == NEWS } } }
 count = ->(path, code, comment = 0, language = "Go") { { "Name" => language, "Files" => [{ "Location" => path, "Code" => code, "Comment" => comment }] } }
+DIGEST = "@sha256:#{'a' * 64}".freeze
+HASH = "--hash=sha256:#{'b' * 64}".freeze
+SHA = "0123456789abcdef0123456789abcdef01234567".freeze
+file = ->(body, more = {}) { [{ "Dockerfile" => body }.merge(more), {}] }
+list = ->(body, more = {}) { [{ "requirements.txt" => body }.merge(more), {}] }
+flow = ->(job) { [{ ".github/workflows/a.yml" => "on: push\njobs:\n  a:\n    runs-on: x\n#{job.gsub(/^/, '    ')}" }, {}] }
+code = ->(name, body) { [{ name => body }, {}] }
 LEAN = [count.call("main.go", 900, 100), count.call("lib.py", 90, 10, "Python")].freeze
 
 # check => { case => [what the base holds, what the pull request changes (nil takes away), what has to be said, or nil where it passes, variables] }
@@ -74,6 +81,46 @@ CASES = {
     "another budget" => [[count.call("a.go", 70, 30)], nil, nil, { "pre_commit_common_comment_budget_total" => 30 }],
     "another least size" => [LEAN + [count.call("doc.go", 2, 20)], nil, "doc.go is 90.9% comments", { "pre_commit_common_comment_budget_min_lines" => 10 }]
   },
+  "digests" => {
+    "a digest" => [*file.call("FROM --platform=$BUILDPLATFORM debian:trixie-slim#{DIGEST} AS build\nCOPY --from=build /a /b\nCOPY --from=0 /a /b\nRUN --mount=type=bind,from=build,target=/x true\n"), nil],
+    "nothing" => [*file.call("# syntax=docker/dockerfile:1#{DIGEST}\nFROM scratch\n"), nil], "a stage" => [*file.call("FROM scratch AS Base\nFROM base\nCOPY --from=BASE /a /b\n"), nil],
+    "a variable with a digest" => [*file.call("ARG BASE=\"debian:trixie-slim#{DIGEST}\"\nFROM ${BASE} AS one\nFROM $BASE\nFROM ${OTHER:-debian#{DIGEST}}\n"), nil],
+    "a stage to each platform" => [*file.call("FROM debian#{DIGEST} AS build-amd64\nFROM debian#{DIGEST} AS build-arm64\nFROM build-${TARGETARCH}\n"), nil],
+    "words that look like it" => [*file.call("FROM scratch\nCOPY from=x /b\nRUN echo from=debian \\\n  FROM debian\nRUN python3 - <<'EOF'\nfrom os import path\nEOF\n# FROM debian\n"), nil],
+    "an image of the Bake file" => [*file.call("FROM scratch\nCOPY --from=base:local /a /a\n", "docker-bake.hcl" => "target \"x\" {\n  contexts = {\n    \"base:local\" = \"target:base\"\n  }\n}\n"), nil],
+    "a tag" => [*file.call("FROM scratch AS a\nFROM debian:trixie-slim\n"), "file=Dockerfile,line=2,title=Image digests::debian:trixie-slim has no digest"], "no tag" => [*file.call("from debian\n"), "line=1,title=Image digests::debian has no digest"],
+    "half a digest" => [*file.call("FROM debian@sha256:abc\n"), "debian@sha256:abc has no digest"], "a version" => [*file.call("ARG GO=1.27\nFROM golang:${GO}-alpine AS build\n"), "line=2,title=Image digests::golang:1.27-alpine has no digest"],
+    "a variable of a variable" => [*file.call("ARG GO=1.27\nARG BASE=golang:${GO}\nFROM ${BASE}\n"), "line=3,title=Image digests::golang:1.27 has no digest"],
+    "a variable alone" => [*file.call("ARG BASE\nFROM ${BASE}\n"), "line=2,title=Image digests::<no default> has no digest"], "a file of another image" => [*file.call("FROM scratch\nCOPY --chown=1 --from=alpine:3 /a /b\n"), "line=2,title=Image digests::alpine:3 has no digest"],
+    "a mount" => [*file.call("FROM scratch\nRUN \\\n  # a word\n  --mount=type=bind,from=alpine:3,target=/x true\n"), "line=4,title=Image digests::alpine:3 has no digest"],
+    "the syntax" => [*file.call("# syntax=docker/dockerfile:1\nFROM scratch\n"), "line=1,title=Image digests::docker/dockerfile:1 is fetched and run at every build."],
+    "below a script" => [*file.call("FROM scratch\nRUN <<EOF\nfrom x\nEOF\nFROM debian\n"), "line=5,title=Image digests::debian has no digest"]
+  },
+  "checksums" => {
+    "every one" => [*list.call("# x\n--only-binary :all:\na==1 ; python_version < '4' \\\n    #{HASH} \\\n    #{HASH}\n    # via b\nb==2 #{HASH}\n"), nil], "no package" => [*list.call("\n-r other.txt\n-c limits.txt\n-e .\n./folder\n/folder\n"), nil],
+    "a commit" => [*list.call("a @ git+https://github.com/a/b@#{SHA}\nb @ git+https://github.com/a/b.git@#{SHA}#egg=b ; python_version > '3'\n"), nil],
+    "a short list" => [{ "requirements.in" => "a\n", "docs/requirements.md" => "a\n", "vendor/requirements.txt" => "a\n" }, {}, nil],
+    "named by a short list" => [*list.call("a>=1\n", "requirements-lock.in" => "-r requirements-dev.txt\n", "requirements-dev.txt" => "-r requirements.txt\nb\n"), nil],
+    "named by the head" => [*list.call("a>=1\n", "requirements-lock.txt" => "# This file was autogenerated by uv via the following command:\n#    uv pip compile --universal requirements.txt -o requirements-lock.txt\na==1 #{HASH}\n"), nil],
+    "named in another folder" => [*list.call("a>=1\n", "ci/requirements.in" => "-r requirements.txt\n"), "file=requirements.txt,line=1"],
+    "a version" => [*list.call("# x\n\na==1\n"), "file=requirements.txt,line=3,title=Checksums::1 package(s) without a checksum: a. Compile"],
+    "several" => [*list.call("a==1 #{HASH}\nb>=2\nc\nd[x]==3 ; python_version > '3' \\\n    # via a\n"), "line=2,title=Checksums::3 package(s) without a checksum: b, c, d. Compile"],
+    "many" => [*list.call("a\nb\nc\nd\ne\nf\n"), "line=1,title=Checksums::6 package(s) without a checksum: a, b, c, d, e and others."],
+    "an archive" => [*list.call("a @ https://example.org/a.tar.gz\n"), "1 package(s)"], "a tag" => [*list.call("a @ git+https://github.com/a/b@v1.0.0\n"), "1 package(s)"], "a short commit" => [*list.call("a @ git+https://github.com/a/b@0123456\n"), "1 package(s)"],
+    "another name" => [{ "ci/test-requirements-3.txt" => "a==1\n" }, {}, "file=ci/test-requirements-3.txt,line=1"],
+    "a workflow with digests" => [*flow.call("container: node:20#{DIGEST}\nservices:\n  db:\n    image: redis#{DIGEST}\nsteps:\n  - uses: actions/checkout@v1\n  - uses: docker://alpine#{DIGEST}\n"), nil],
+    "a workflow that is told" => [*flow.call("container:\n  image: ${{ matrix.image }}\n"), nil], "a call" => [*flow.call("uses: ./.github/workflows/b.yml\nwith:\n  image: x\n"), nil],
+    "a box" => [*flow.call("container: node:20\n"), "file=.github/workflows/a.yml,line=5,title=Checksums::node:20 has no digest"], "a box in full" => [*flow.call("container:\n  image: node:20\n"), "line=6,title=Checksums::node:20 has no digest"],
+    "a service" => [*flow.call("services:\n  db:\n    image: redis:7-alpine\n"), "line=7,title=Checksums::redis:7-alpine has no digest"], "a step" => [*flow.call("steps:\n  - uses: docker://alpine:3\n"), "line=6,title=Checksums::docker://alpine:3 has no digest"]
+  },
+  "blocks" => {
+    "three" => [*code.call("a.go", "// a\n// b\n// c\npackage a\n\n// d\n"), nil], "instructions" => [*code.call("a.sh", "#!/bin/sh\n# a\n# shellcheck disable=SC1\n# b\n# c\n"), nil], "prose" => [*code.call("a.md", "# a\n# b\n# c\n# d\n"), nil],
+    "of a program" => [*code.call("a.go", "// Code generated by x. DO NOT EDIT.\n// b\n// c\n// d\n"), nil], "in a text" => [*code.call("a.py", "x = 1  # a\ny = 2  # b\nz = 3  # c\nw = 4  # ---- d\n"), nil],
+    "allowed" => [*code.call("a.yml", "# a\n# b\n# c\n# d\n"), nil, { "pre_commit_common_comment_block" => 4 }],
+    "four" => [*code.call("a.go", "package a\n\n\t// a\n\t// b\n\t//\n\t// d\nvar x = 1\n"), "file=a.go,line=3,title=Comment blocks::A comment of 4 lines"], "to the end" => [*code.call("Makefile", "a:\n# a\n# b\n# c\n# d"), "file=Makefile,line=2"],
+    "a Dockerfile" => [*code.call("x/web.Dockerfile", "# a\n# b\n# c\n# d\nFROM scratch\n"), "file=x/web.Dockerfile,line=1"], "Swift" => [*code.call("a.swift", "/// a\n/// b\n/// c\n/// d\n"), "file=a.swift,line=1"],
+    "a banner" => [*code.call("a.rb", "x\n# ---- the tests ----\n"), "file=a.rb,line=2,title=Comment blocks::A banner."], "a line of signs" => [*code.call("a.go", "//======\n"), "file=a.go,line=1,title=Comment blocks::A banner."]
+  },
   "version" => {
     "nothing about an image" => [IMAGES, { "README.md" => "# Read\n" }, nil],
     "raised by its number" => [IMAGES, { "a/Dockerfile" => image("v1.2.10", "COPY a /\n") }, nil],
@@ -107,7 +154,8 @@ CASES = {
   }
 }.freeze
 # The role, its task file, the name of the check in the reports, and what a case tells the role of its files.
-ROLES = { "documents" => %w[common documents documents], "changelog" => %w[common changelog changelog], "comments" => ["common", "comments", "comment budget"], "version" => ["container", "version", "image version"], "structure" => %w[go structure structure] }.freeze
+ROLES = { "documents" => %w[common documents documents], "changelog" => %w[common changelog changelog], "comments" => ["common", "comments", "comment budget"], "blocks" => ["common", "blocks", "comment blocks"],
+          "digests" => %w[container digests digests], "checksums" => %w[common checksums checksums], "version" => ["container", "version", "image version"], "structure" => %w[go structure structure] }.freeze
 
 Dir.mktmpdir("native-") do |dir|
   dir = File.realpath(dir)
@@ -135,7 +183,7 @@ Dir.mktmpdir("native-") do |dir|
       tracked = Dir.chdir(repo) { IO.popen(%w[git ls-files -z], &:read) }.split("\0").grep_v(%r{(^|/)testdata/})
       hosts[File.basename(repo)] = {
         "pre_commit_source" => repo, "pre_commit_commit" => IO.popen(["git", "-C", repo, "rev-parse", "HEAD"], &:read).chomp, "pre_commit_tracked" => tracked,
-        "pre_commit_files" => tracked.grep(/Dockerfile/), "pre_commit_folder" => ".", "pre_commit_common_event" => "pull_request", "pre_commit_container_event" => "pull_request",
+        "pre_commit_files" => tracked.grep(/Dockerfile\z/), "pre_commit_folder" => ".", "pre_commit_common_event" => "pull_request", "pre_commit_container_event" => "pull_request",
         "pre_commit_container_version_argument" => "RELEASE", "pre_commit_linters" => {}
       }.merge(given || {})
     end
@@ -146,14 +194,27 @@ Dir.mktmpdir("native-") do |dir|
          "pre_commit_unit_account" => Etc.getpwuid.name, "pre_commit_unit_account_group" => Etc.getgrgid(Process.gid).name }
   groups = CASES.to_h { |check, _| [check, { "hosts" => hosts.select { |host, _| host.start_with?("#{check}-") } }] }
   File.write(File.join(dir, "hosts.yml"), YAML.dump("all" => { "vars" => me, "children" => groups }))
-  plays = ROLES.map do |check, (role, file, _)|
-    { "name" => check, "hosts" => check, "gather_facts" => false, "tasks" => [{ "name" => "Judge", "ansible.builtin.include_role" => { "name" => "get_sybers.pre_commit.pre_commit_#{role}", "tasks_from" => file } }] }
+  ROLES.each do |check, (role, file, _)|
+    play = { "name" => check, "hosts" => check, "gather_facts" => false, "tasks" => [{ "name" => "Judge", "ansible.builtin.include_role" => { "name" => "get_sybers.pre_commit.pre_commit_#{role}", "tasks_from" => file } }] }
+    File.write(File.join(dir, "#{check}.yml"), YAML.dump([play]))
   end
-  File.write(File.join(dir, "judge.yml"), YAML.dump(plays))
-  env = { "LANG" => "C.UTF-8", "ANSIBLE_COLLECTIONS_PATH" => ROOT, "ANSIBLE_COLLECTIONS_SCAN_SYS_PATH" => "false", "ANSIBLE_HOME" => File.join(dir, "home"), "ANSIBLE_FORKS" => "12", "ANSIBLE_PIPELINING" => "true",
+  env = { "LANG" => "C.UTF-8", "ANSIBLE_COLLECTIONS_PATH" => ROOT, "ANSIBLE_COLLECTIONS_SCAN_SYS_PATH" => "false", "ANSIBLE_HOME" => File.join(dir, "home"), "ANSIBLE_FORKS" => "4", "ANSIBLE_PIPELINING" => "true",
           "ANSIBLE_LOCALHOST_WARNING" => "false", "GITHUB_REPOSITORY" => "Owner/Repo", "GOTOOLCHAIN" => "local", "GOFLAGS" => "-mod=mod" }
-  out, status = Open3.capture2e(env, "ansible-playbook", "-i", "hosts.yml", "--skip-tags", "account", "judge.yml", chdir: dir)
-  fail!("the play: #{out.lines.grep(/^(?:fatal|\[ERROR|TASK|Origin|.*Error)/).last(40).join}") unless status.success?
+  # One play to a check, and as many at once as the machine has processors. What only reads files needs no clone of its own.
+  FileUtils.mkdir_p(File.join(dir, "reports"))
+  queue = Queue.new
+  ROLES.each_key { |check| queue << check }
+  queue.close
+  broken = Queue.new
+  Array.new([Etc.nprocessors, 4].min) do
+    Thread.new do
+      while (check = queue.pop)
+        out, status = Open3.capture2e(env, "ansible-playbook", "-i", "hosts.yml", "--skip-tags", %w[documents version structure].include?(check) ? "account" : "account,place", "#{check}.yml", chdir: dir)
+        broken << "the play #{check}: #{out.lines.grep(/^(?:fatal|\[ERROR|TASK|Origin|.*Error)/).last(40).join}" unless status.success?
+      end
+    end
+  end.each(&:join)
+  fail!(broken.pop) unless broken.empty?
   wrong = CASES.flat_map do |check, cases|
     cases.filter_map do |name, (_, _, said)|
       host = "#{check}-#{name.tr(' ,.', '-')}"

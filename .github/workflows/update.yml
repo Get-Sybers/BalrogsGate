@@ -20,8 +20,11 @@ jobs:
     with:
       command: |
         set -e
-        python3 -m pip install --user --quiet --require-hashes -r .github/scripts/requirements.txt
+        python3 -m venv "$RUNNER_TEMP/pins"
+        "$RUNNER_TEMP/pins/bin/pip" install --quiet --require-hashes --only-binary :all: -r .github/scripts/requirements.txt
+        export PATH="$RUNNER_TEMP/pins/bin:$PATH"
         ruby .github/scripts/environments.rb
+        python3 ansible_collections/get_sybers/pre_commit/scripts/upgrade_pins.py --root tests/collections/ansible_collections/get_sybers/standin
         cd tests/gomodule
         go get go@latest toolchain@none
         go mod tidy
@@ -32,6 +35,7 @@ jobs:
         ansible_collections/get_sybers/pre_commit/roles/pre_commit_environments/files/2.20-sanity.txt
         ansible_collections/get_sybers/pre_commit/roles/pre_commit_environments/files/2.21.txt
         ansible_collections/get_sybers/pre_commit/roles/pre_commit_environments/files/2.21-sanity.txt
+        tests/collections/ansible_collections/get_sybers/standin/requirements.yml
         tests/gomodule/go.mod
         tests/gomodule/go.sum
     secrets:

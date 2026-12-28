@@ -286,7 +286,7 @@ fail!("the owner hears back whatever happened, and nothing after a comment that 
 # The build of an image: into a folder and no registry, for the platforms asked for, with provenance and an SBOM.
 build = script("build", "Build the image from the caller's Bake target")
 fail!("the image must be built into the one folder Bake may write to, for the platforms asked for, with provenance and an SBOM") unless
-  ["$BAKE_TARGET.platform=$platform", "$BAKE_TARGET.output=type=oci,tar=false,dest=$release/layout", '--allow "fs.write=$release"', "--provenance=mode=max", "--sbom=true"].all? { |part| build.include?(part) }
+  ["$BAKE_TARGET.platform=$platform", "$BAKE_TARGET.output=type=oci,tar=false,dest=$release/layout", '--allow "fs.write=$release"', "--provenance=mode=max", '--sbom="generator=$SBOM"'].all? { |part| build.include?(part) }
 steps("build").each { |item| fail!("build: #{item['name']} puts something into a registry") if item["run"].to_s.match?(/--push|type=registry|imagetools create|oras |docker push/) }
 shared = steps("build").map { |item| item["name"] }.last(2)
 fail!("build: what is handed on belongs to both kinds: #{shared}") unless shared == ["Put it into one file, and say what it is", "Keep it for the job that publishes"]
@@ -344,6 +344,18 @@ refused!("template: another version than the one asked about", make.call({}, { "
 refused!("template: two sealed files", make.call({ "build/op-connect/other_0.1.3_amd64.tar.zst" => "x" }), "The bake has to leave one file")
 result = make.call({ "build/op-connect/#{FILE}" => "changed since it was sealed" })
 fail!("template: a file that is not the sealed one was taken") if result[:ok] || !result[:written].empty? || result[:left].keys.any? { |path| path.include?("/blobs/") }
+# What an image is built with comes by its digest: the builder, the emulator of other machines and what lists the packages.
+read = step("ready", "Read that list")
+Dir.mktmpdir("tools-") do |dir|
+  FileUtils.mkdir_p(File.join(dir, "build/gate/.github"))
+  FileUtils.cp_r(File.join(ROOT, ".github/release-images"), File.join(dir, "build/gate/.github"))
+  _, status = Open3.capture2e({ "GITHUB_OUTPUT" => File.join(dir, "output") }, "bash", "-eo", "pipefail", "-c", read["run"], chdir: dir)
+  tools = File.readlines(File.join(dir, "output"), chomp: true).to_h { |line| line.split("=", 2) }
+  fail!("the images that build: #{tools}") unless status.success? && tools.keys == %w[buildkit binfmt sbom] && tools.values.all? { |image| image.match?(/\A[\w.\/-]+:[\w.-]+@sha256:\h{64}\z/) }
+  fail!("the images do not reach the job that builds") unless tools.keys.all? { |name| JOBS.dig("ready", "outputs", name) == "${{ steps.tools.outputs.#{name} }}" }
+end
+fail!("a builder from elsewhere") unless step("build", "Set up QEMU")["with"] == { "image" => "${{ needs.ready.outputs.binfmt }}", "cache-image" => false } &&
+  step("build", "Set up Buildx")["with"] == { "driver-opts" => "image=${{ needs.ready.outputs.buildkit }}" } && step("build", "Build the image from the caller's Bake target").dig("env", "SBOM") == "${{ needs.ready.outputs.sbom }}"
 bake = script("build", "Install what bakes a template")
 fail!("template: nothing is carried over from an earlier bake") if steps("build").any? { |item| item["uses"].to_s.include?("actions/cache") } || !bake.include?("ansible-galaxy collection install --offline -r")
 # What bakes it comes from this very workflow's repository, each package with its checksum, and nothing beside the list.

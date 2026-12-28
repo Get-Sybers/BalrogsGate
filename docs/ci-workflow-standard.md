@@ -130,10 +130,10 @@ second pin to raise.
 
 | Role | Finds | Has to be there as well | Lints |
 | --- | --- | --- | --- |
-| `pre_commit_common` | Every repository | Nothing | The hooks that Screen has not run, those for workflows and Markdown among them, links, spelling, [documents that keep up](#documents-that-keep-up), [the changelog](#the-changelog), [comments](#comments) |
+| `pre_commit_common` | Every repository | Nothing | The hooks that Screen has not run, those for workflows and Markdown among them, links, spelling, [documents that keep up](#documents-that-keep-up), [the changelog](#the-changelog), [comments](#comments), [checksums of Python packages](#python-packages-come-with-a-checksum) and digests of the images that workflows run in |
 | `pre_commit_go` | `go.mod` | `go.sum`, unless the module requires nothing; `.golangci.yml` in the module's folder, in one above it or under `.github/`; golangci-lint's version among the hooks | Structure, gofmt, `go vet`, `go mod tidy`, golangci-lint |
 | `pre_commit_ansible` | `galaxy.yml` | `ansible.cfg` and a `test-requirements.txt` or `requirements.txt`, beside it or at the root, [with checksums](#python-packages-come-with-a-checksum); `requirements.yml` beside it; ansible-lint's version among the hooks | ansible-lint, and where their files are there the pins, the changelog and sanity. Every file of the repository is linted once, however many collections are in it |
-| `pre_commit_container` | `Dockerfile` and `Containerfile`, also with a name before or behind | Nothing | hadolint, the version of a changed image |
+| `pre_commit_container` | `Dockerfile` and `Containerfile`, also with a name before or behind | Nothing | hadolint, [the digest of every image from outside](#images-come-with-a-digest), the version of a changed image |
 
 - **The roles follow the Ansible standards**, in every collection. `tests/lint/ansible-standards.rb`
   holds each role, play and scenario to them where ansible-lint cannot. What differs here:
@@ -289,8 +289,10 @@ check off. It reads two things:
 
 - **The lists:** `requirements.yml`, a Molecule scenario's `collections.yml` and the
   list inside an `execution-environment.yml`, wherever they are. Each entry names
-  a repository on `https://github.com/` and the tag of a release or a full
-  commit. A Galaxy name, another host, a branch and a range of versions fail.
+  a repository on `https://github.com/` and a full commit, with its release as a comment.
+  A tag fails, because it can be moved, and so do a Galaxy name, another host, a branch and a
+  range of versions. The releases of BalrogsGate alone are named by their tag, `vX.Y.Z`:
+  nobody can move it, and the `uses:` lines of a caller name the same one.
 - **The commands:** `ansible-galaxy collection install` and `collection verify` carry
   `--offline`, and `role install` carries `--no-deps` and a list. Without the flag,
   `ansible-galaxy` fetches from Galaxy whatever a list forgets. The check reads
@@ -301,19 +303,21 @@ check off. It reads two things:
 collections:
   - name: https://github.com/ansible-collections/community.docker.git
     type: git
-    version: "5.4.2"
+    version: ade613b433b4511d918141ad926b88b5c623a207 # 5.4.2
   # A dependency of community.docker. The collection's own name ends in `_v1`.
   - name: https://github.com/ansible-collections/community.library_inventory_filtering.git
     type: git
-    version: "1.1.5"
+    version: 5f70dd8678885157cb186e8b64382a30cab3e12f # 1.1.5
 roles:
   - name: docker
     src: git+https://github.com/geerlingguy/ansible-role-docker.git
-    version: 7.4.1
+    version: 92e41f60f8c7e61892f90ad9a1d473336a25947b # 7.4.1
 ```
 
 A list names what its collections depend on as well. `--offline` finds what is
-missing and fails with its name.
+missing and fails with its name. The commit of a release is what
+`git ls-remote <repository> 'refs/tags/<release>*'` says, and the line with `^{}` counts where
+there is one. In a collection, `scripts/upgrade_pins.py` writes both.
 
 BalrogsGate's own workflows install the same way. The jobs of `reusable-ansible.yml`
 also keep `galaxy.ansible.com` out of reach, so that a tool that would ask it by
@@ -332,12 +336,26 @@ what a document explains. The lint gate refuses what can be counted:
 `comment-block`, `comment-budget` and `comment-budget-total` set the limits. The rule is
 slopMop's.
 
+### Images come with a digest
+
+An image is named by its digest behind its tag, as in `debian:trixie-slim@sha256:<digest>`,
+because a tag can be given to another one. The lint gate reads what a Dockerfile builds on,
+copies from and mounts, with the defaults of its variables put in, and what a workflow
+runs in. A stage of the same file, `scratch` and what a Bake file makes need none. The line
+`# syntax=` fetches a program that runs at every build: leave it out, and Docker takes the
+syntax that it has.
+
+Dependabot raises a digest where it stands behind `FROM`. What
+`reusable-release-image.yml` itself builds with is in `.github/release-images/Dockerfile`.
+
 ### Python packages come with a checksum
 
 pip installs nothing without one, in whatever list it stands: `--require-hashes` holds
 for the lists of BalrogsGate and for those of a caller. It builds nothing either, because
 a build fetches more packages, and nobody checks those: a package that has no wheel is
-named in the list with `--no-binary`.
+named in the list with `--no-binary`. The lint gate reads every `*requirements*.txt` of a
+repository. A short list that another one is compiled from needs no checksums, and a package
+that Git takes from a full commit needs none either.
 
 The environments of tox-ansible are made the same way. By itself it takes `ansible-core`
 from a branch that moves and its tools at their newest, and `ansible-test` installs more
@@ -466,9 +484,10 @@ code, moving design notes into `docs/`, or splitting the file.
   built it: the project's own release workflow, for the very tag that is pinned.
   Releases since v2.10 have that record. A release refuses a module that asks for
   a newer minor version of Go than it was built with, so golangci-lint is raised
-  first. govulncheck has no release archive: `go install` verifies it against the
-  Go checksum database, and only that step allows an automatic download of a Go
-  toolchain. Build,
+  first. govulncheck has no release archive: it is built from
+  `.github/third_party/govulncheck`, whose `go.sum` holds every module, and only that step
+  allows an automatic download of a Go toolchain. It asks for the list of known
+  vulnerabilities at every run. Build,
   test and release commands use the Go version installed by setup-go. The Go
   gate runs the Go toolchain natively, as DX_DFIR's checks do: it needs no
   `Makefile` or `go.work`. Every tracked `go.mod` outside `testdata/`,

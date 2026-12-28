@@ -1,0 +1,55 @@
+{# Python packages without checksums, and images of workflows without a digest. A short list that a whole one is compiled from is
+    installed by nobody: a list with the ending .in, the one that the head of a compiled list names, and whatever these name. #}
+{% macro read(path) %}{{ lookup('ansible.builtin.file', pre_commit_common_source ~ '/' ~ path) }}{% endmacro %}
+{% set found = namespace(problems=[], images=0) %}
+{% set at = namespace(short=[], next=__pre_commit_common_python_sources) %}
+{% for path in __pre_commit_common_python_lists %}
+{%   for command in read(path) | ansible.builtin.regex_findall('(?m)^#.*pip[- ]compile (.*?)(?: (?:-o|--output-file).*)?$') %}
+{%     for name in command.split() | select('search', '\\.(txt|in)$') %}
+{%       set at.next = at.next + [[path | dirname, name | basename] | ansible.builtin.path_join] %}
+{%     endfor %}
+{%   endfor %}
+{% endfor %}
+{% for depth in range(5) %}
+{%   set at.short = at.short + at.next %}
+{%   set named = namespace(files=[]) %}
+{%   for path in at.next | intersect(pre_commit_common_tracked) %}
+{%     for name in read(path) | ansible.builtin.regex_findall('(?m)^(?:-r|--requirement)[ =]+([^\\s#]+)') %}
+{%       set named.files = named.files + [[path | dirname, name] | ansible.builtin.path_join | ansible.builtin.normpath] %}
+{%     endfor %}
+{%   endfor %}
+{%   set at.next = named.files | difference(at.short) %}
+{% endfor %}
+{% for path in __pre_commit_common_python_lists | difference(at.short) %}
+{%   set text = read(path) %}
+{%   set loose = text.splitlines() | map('ansible.builtin.regex_replace', '\\s*\\\\\\s*$', '\\\\') | join('\n') | replace('\\\n', ' ')
+                 | ansible.builtin.split('\n') | reject('match', '\\s*($|#|-|\\.|/)') | reject('search', pre_commit_common_package_held) | list %}
+{%   if loose %}
+{%     set names = loose | map('ansible.builtin.regex_replace', '^\\s*([\\w.-]+).*$', '\\1') | list %}
+{%     set before = ('\n' ~ text).split('\n' ~ loose[0].split()[0]) | first %}
+{%     set found.problems = found.problems + [{'file': path, 'line': before.count('\n') + 1, 'text':
+         (names | length) ~ ' package(s) without a checksum: ' ~ names[:5] | join(', ') ~ (' and others' if names | length > 5 else '')
+         ~ '. Compile the list with checksums, see "Lists of Python packages" in docs/caller-implementation.md of BalrogsGate.'}] %}
+{%   endif %}
+{% endfor %}
+{% for path, text in __pre_commit_common_workflows.items() %}
+{%   set flow = text | ansible.builtin.from_yaml %}
+{%   set jobs = (flow['jobs'] | default({}, true)) if flow is mapping else {} %}
+{%   for job in jobs.values() | select('mapping') %}
+{%     set boxes = [job['container'] | default('', true)] + ((job['services'] | default({}, true)).values() | list if job['services'] | default({}, true) is mapping else []) %}
+{%     set images = boxes | select('mapping') | map(attribute='image', default='') | list + boxes | select('string') | list
+                    + job['steps'] | default([], true) | map(attribute='uses', default='') | select('match', 'docker://') | list %}
+{%     for image in images | reject('equalto', '') | reject('search', '[{][{]') %}
+{%       set found.images = found.images + 1 %}
+{%       if image is not search('@sha256:[0-9a-f]{64}$') %}
+{%         set found.problems = found.problems + [{'file': path, 'line': (text.split(image) | first).splitlines() | length, 'text':
+             image ~ ' has no digest, and its tag can be given to another image. Name it as <image>:<tag>@sha256:<digest>.'}] %}
+{%       endif %}
+{%     endfor %}
+{%   endfor %}
+{% endfor %}
+name: checksums
+title: Checksums
+problems: {{ found.problems | ansible.builtin.to_json }}
+notes:
+  - {{ (__pre_commit_common_python_lists | length ~ ' lists of Python packages were read, and ' ~ found.images ~ ' images of workflows.') | ansible.builtin.to_json }}

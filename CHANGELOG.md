@@ -17,6 +17,7 @@ The versions up to v0.9.0 are described in their [releases](https://github.com/G
 - `get_sybers.pre_commit.install_tools`, a play that gives any machine the `jq` and the `yq` of GitHub's runner, in the versions that the runner has at the moment.
 - A check that the documents keep up with the files, in `reusable-docs.yml`, `reusable-checks.yml` and the lint gate. Every reusable workflow, role, Go command and page of `docs/` has to be named in a document, and nothing that a pull request takes away. **It can turn a repository red that was green:** name what it lists, or set `current: false`.
 - A check of `CHANGELOG.md` in the lint gate, so that a release can read it: `## [Unreleased]` first, with its entries under Added, Changed, Deprecated, Removed, Fixed or Security, and below it `## [X.Y.Z] - YYYY-MM-DD`, the newest first. `changelog: false` switches it off.
+- A check in the lint gate that images come with a digest and Python packages with checksums. **It can turn a repository red that was green:** `docs/ci-workflow-standard.md` says how each is written.
 - A check of comments in the lint gate: at most three lines in a row, and no banner. **It can turn a repository red that was green:** shorten what it lists, or set `comment-block: 0`.
 - The outputs `version` and `made` of `reusable-release-version.yml`, and the input `task` of `reusable-conform.yml`.
 
@@ -28,6 +29,8 @@ The versions up to v0.9.0 are described in their [releases](https://github.com/G
 - An image or a template is built and scanned by a job that may only read, and published by one that runs nothing of the repository's and starts no container. **In a public repository GitHub asks the owner once it is scanned, and no longer before it is built.** No `ci-candidate-*` tag gets into the registry any more.
 - What pip installs for a controller comes with its checksums, and nothing is taken without one. **A manifest in `.github/ci-deployment/` takes `requirements.txt` from the template.** What bakes an LXC template is held in the same way.
 - So do the lists of a caller. **A list that a gate or `reusable-conform.yml` installs has to have every package, those that come along included, at one version and with its checksums:** `docs/caller-implementation.md` says how to compile one. For a collection it also pins `ansible-core` and `ansible-lint`.
+- **An entry of `requirements.yml` is pinned to a full commit, with its release as a comment, and no longer to a tag:** `version: <commit> # 1.2.3`. BalrogsGate's own releases stay at their tag.
+- govulncheck is built from modules held to their checksums, and `reusable-release-image.yml` builds with images named by their digest.
 - The environments of tox-ansible are made from lists with checksums that BalrogsGate has for `ansible-core` 2.19, 2.20 and 2.21. They came from a branch and from whatever was newest. **A `tox-ansible.ini` skips every other version.**
 - What writes is a job of its own, which runs nothing of the repository's. **Four callers change something:**
   - `reusable-release-version.yml` and `reusable-release-go.yml` always publish and have no `publish`. To look and publish nothing, call `reusable-version.yml` or `reusable-go-archives.yml`.

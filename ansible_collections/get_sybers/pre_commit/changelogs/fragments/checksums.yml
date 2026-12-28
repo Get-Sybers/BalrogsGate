@@ -1,0 +1,4 @@
+---
+added:
+  - pre_commit_common - a check that a list of Python packages has every checksum, and that the images of workflows have a digest.
+  - pre_commit_container - a check that every image that a Dockerfile takes from outside has a digest.

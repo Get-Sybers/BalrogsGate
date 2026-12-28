@@ -1,0 +1,52 @@
+{# What a Dockerfile takes from outside: the image that a stage begins with, that a file is copied from or that a mount shows, and
+    its syntax. A variable stands for its default. Without one it may be anything, such as the platform, and any stage may fit. #}
+{% macro whole(text, given) %}{% set at = namespace(text=text) %}{% for variable, name, more, other in text | ansible.builtin.regex_findall(pre_commit_container_variable) %}{% set at.text = at.text | replace(variable, given[name] | default(other, true) | default('*', true)) %}{% endfor %}{{ at.text }}{% endmacro %}
+{% set found = namespace(problems=[], images=0) %}
+{% for file in pre_commit_container_files | sort %}
+{%   set at = namespace(stages=['scratch'] + __pre_commit_container_contexts, given={}, top=true, open=false, until='') %}
+{%   for line in lookup('ansible.builtin.file', pre_commit_container_source ~ '/' ~ file).splitlines() %}
+{%     set number = loop.index %}
+{%     set here = namespace(images=[], stage='') %}
+{%     if at.until %}
+{%       set at.until = '' if line | trim == at.until else at.until %}
+{%     elif line is match('\\s*#') %}
+{%       for image in line | ansible.builtin.regex_findall(pre_commit_container_syntax) if at.top and image is not search(pre_commit_container_digest) %}
+{%         set found.problems = found.problems + [{'file': file, 'line': number, 'text': image
+             ~ ' is fetched and run at every build. Leave the line out, and Docker takes the syntax that it has, or name it with its digest.'}] %}
+{%       endfor %}
+{%     else %}
+{%       set at.top = false %}
+{%       if not at.open %}
+{%         if line is match('(?i)\\s*ARG\\s') %}
+{%           for name, value in line | ansible.builtin.regex_findall(pre_commit_container_argument) %}
+{%             set at.given = at.given | combine({name: whole(value, at.given) | ansible.builtin.regex_replace('^\\*$', '')}) %}
+{%           endfor %}
+{%         endif %}
+{%         for image, stage in line | ansible.builtin.regex_findall(pre_commit_container_from) %}
+{%           set here.images, here.stage = [image], stage | lower %}
+{%         endfor %}
+{%         set here.images = here.images + line | ansible.builtin.regex_findall(pre_commit_container_copy) %}
+{%       endif %}
+{%       set here.images = here.images + line | ansible.builtin.regex_findall(pre_commit_container_mount) %}
+{%       set at.open = line is search('\\\\\\s*$') %}
+{%       set at.until = (['']  + line | ansible.builtin.regex_findall('\\s<<-?["\']?([A-Za-z_]\\w*)')) | last %}
+{%       for image in here.images %}
+{%         set image = whole(image, at.given) %}
+{%         set known = '(?i)^' ~ (image | ansible.builtin.regex_escape | replace('\\*', '.*')) ~ '$' %}
+{%         if image is not match('\\d+$') and (image == '*' or not at.stages | select('match', known)) %}
+{%           set found.images = found.images + 1 %}
+{%           if image is not search(pre_commit_container_digest) %}
+{%             set found.problems = found.problems + [{'file': file, 'line': number, 'text': (image | replace('*', '<no default>'))
+                 ~ ' has no digest, and its tag can be given to another image. Name it as <image>:<tag>@sha256:<digest>.'}] %}
+{%           endif %}
+{%         endif %}
+{%       endfor %}
+{%       set at.stages = at.stages + ([here.stage] if here.stage else []) %}
+{%     endif %}
+{%   endfor %}
+{% endfor %}
+name: digests
+title: Image digests
+problems: {{ found.problems | ansible.builtin.to_json }}
+notes:
+  - {{ (found.images ~ ' times an image comes from outside.') | ansible.builtin.to_json }}

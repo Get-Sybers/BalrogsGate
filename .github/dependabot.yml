@@ -60,6 +60,22 @@ updates:
         versions:
           - ">=51"
 
+  # What govulncheck is built from.
+  - package-ecosystem: gomod
+    directory: /.github/third_party/govulncheck
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+
+  # What an image is built with.
+  - package-ecosystem: docker
+    directory: /.github/release-images
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+
   # uv itself, which the weekly update writes the lists of the environments with.
   - package-ecosystem: pip
     directory: /.github/scripts

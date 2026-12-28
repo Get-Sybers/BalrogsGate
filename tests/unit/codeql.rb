@@ -20,10 +20,10 @@ fail!("what was found is reported too, and a fork cannot report") unless JOBS.di
 
 languages = JOBS.dig("analyse", "strategy", "matrix", "include").map { |entry| entry["language"] }
 fail!("one language stops the others") unless JOBS.dig("analyse", "strategy", "fail-fast") == false
-# Test data is written to be wrong, and Go is here as test data alone.
+# Test data is written to be wrong, and Go is here as test data alone. What is below third_party/ names a program of somebody else.
 KNOWN = { ".rb" => "ruby", ".py" => "python", ".go" => "go", ".js" => "javascript-typescript", ".ts" => "javascript-typescript", ".swift" => "swift", ".java" => "java-kotlin", ".kt" => "java-kotlin",
           ".cs" => "csharp", ".c" => "c-cpp", ".cpp" => "c-cpp", ".rs" => "rust" }.freeze
-tracked = Dir.chdir(ROOT) { IO.popen(%w[git ls-files], &:read) }.lines(chomp: true).grep_v(%r{(?:\A|/)testdata/|\Atests/gomodule/|\Atests/collections/})
+tracked = Dir.chdir(ROOT) { IO.popen(%w[git ls-files], &:read) }.lines(chomp: true).grep_v(%r{(?:\A|/)(?:testdata|third_party)/|\Atests/gomodule/|\Atests/collections/})
 missing = tracked.filter_map { |path| KNOWN[File.extname(path)] }.uniq - languages
 fail!("nothing looks at #{missing}") unless missing.empty? && languages.include?("actions")
 

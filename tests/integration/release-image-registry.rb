@@ -18,6 +18,8 @@ ROOT = File.expand_path("../..", __dir__)
 WORKFLOW = YAML.safe_load_file(File.join(ROOT, ".github/workflows/reusable-release-image.yml"))
 JOBS = WORKFLOW.fetch("jobs")
 BUILDER = "release-image-test-#{Process.pid}".freeze
+# What the workflow builds with, and hands from its first job to the one that builds.
+TOOLS = File.readlines(File.join(ROOT, ".github/release-images/Dockerfile")).grep(/\AFROM /).to_h { |line| line.split.values_at(3, 1) }.freeze
 
 def fail!(message) = raise(message)
 def docker(*args)
@@ -29,7 +31,7 @@ end
 registry = docker("run", "--detach", "--rm", "--publish", "127.0.0.1::5000", REGISTRY_IMAGE)
 begin
   host = "localhost:#{docker('port', registry, '5000/tcp')[/:(\d+)\s*\z/, 1]}"
-  docker("buildx", "create", "--name", BUILDER, "--driver", "docker-container", "--driver-opt", "network=host")
+  docker("buildx", "create", "--name", BUILDER, "--driver", "docker-container", "--driver-opt", "network=host,image=#{TOOLS.fetch('buildkit')}")
   Dir.mktmpdir("release-image-registry-") do |dir|
     bin, builds, publishes = %w[bin builds publishes].map { |name| File.join(dir, name).tap { |path| FileUtils.mkdir_p(path) } }
     # The job that builds has a machine of its own, and so has the job that publishes: it gets the one file and nothing else,
@@ -41,7 +43,7 @@ begin
       full = { "PATH" => "#{bin}:#{ENV.fetch('PATH')}", "GITHUB_OUTPUT" => output, "GITHUB_STEP_SUMMARY" => File::NULL, "RUNNER_TEMP" => job == "publish" ? publishes : builds,
                "REGISTRY" => host, "GITHUB_REPOSITORY" => "Owner/Repo", "GITHUB_REF" => "refs/heads/main", "GITHUB_SHA" => "0" * 40, "GITHUB_RUN_ID" => "1", "GITHUB_RUN_ATTEMPT" => "1",
                "GITHUB_REPOSITORY_OWNER" => "Owner", "GITHUB_SERVER_URL" => "https://github.com", "KIND" => "image",
-               "BAKE_FILE" => "tests/images/docker-bake.hcl", "VERSION_ARG" => "IMAGE_VERSION", "PLATFORMS" => "linux/amd64,linux/arm64" }
+               "BAKE_FILE" => "tests/images/docker-bake.hcl", "VERSION_ARG" => "IMAGE_VERSION", "PLATFORMS" => "linux/amd64,linux/arm64", "SBOM" => TOOLS.fetch("sbom") }
       full["BUILDX_BUILDER"] = BUILDER unless job == "publish"
       out, err, status = Open3.capture3(full.merge(env), "bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", body, chdir: chdir)
       [status.success?, File.read(output).lines.to_h { |line| line.chomp.split("=", 2) }, out + err]
