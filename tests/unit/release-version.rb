@@ -31,7 +31,7 @@ fail!("a release reads first, what its caller gave: #{WORKFLOW.dig('jobs', 'read
 STEPS.each { |step| fail!("#{step['name']}: an input must reach a script through env") if step["run"].to_s.include?("${{") }
 told = ->(flow) { outputs.call(flow).transform_values { |output| output["value"] } }
 fail!("the release has to say what it did, or nobody asks Go's proxy for it") unless
-  told.call(READER) == { "version" => "${{ jobs.read.outputs.version }}" } && READING["outputs"] == { "version" => "${{ steps.read.outputs.version }}" } &&
+  %w[jobs steps].zip([told.call(READER), READING["outputs"]]).all? { |where, given| given == %w[version notes].to_h { |name| [name, "${{ #{where}.read.outputs.#{name} }}"] } } &&
   told.call(WORKFLOW) == { "version" => "${{ jobs.read.outputs.version }}", "made" => "${{ jobs.release.outputs.made }}" } &&
   JOB["outputs"] == { "made" => "${{ steps.tag.outputs.made }}" } && STEPS.last["id"] == "tag" && STEPS.last.dig("env", "VERSION") == "${{ needs.read.outputs.version }}"
 used = ->(job) { job["steps"].filter_map { |step| step["uses"]&.split("@")&.first } }
@@ -40,8 +40,8 @@ checkout, keep = %w[checkout upload-artifact].map { |name| READING["steps"].find
 fail!("the checkout must not keep the token") unless checkout.dig("with", "persist-credentials") == false
 take = JOB["steps"].find { |step| step["uses"] }
 fail!("the notes that are read have to be the ones that are published") unless
-  keep["with"].slice("name", "path") == { "name" => "release-notes", "path" => "${{ runner.temp }}/release-notes.md" } && keep.dig("with", "overwrite") == true &&
-  take["with"] == { "name" => "release-notes", "path" => "${{ runner.temp }}/notes" }
+  keep["with"].slice("name", "path") == { "name" => "${{ steps.read.outputs.notes }}", "path" => "${{ runner.temp }}/release-notes.md" } && keep.dig("with", "overwrite") == true &&
+  take["with"] == { "name" => "${{ needs.read.outputs.notes }}", "path" => "${{ runner.temp }}/notes" }
 guard = JOB["steps"].first
 fail!("the first step must refuse to publish from another ref") unless guard["name"] == "Only the default branch is released" && !guard.key?("if")
 fail!("the token must reach these two steps alone") unless STEPS.select { |step| step.dig("env", "GH_TOKEN") }.map { |step| step["name"] } ==
@@ -73,7 +73,8 @@ def run_step(name, env, files: {}, gh: nil)
              "GITHUB_REPOSITORY" => "Owner/Repo", "GITHUB_SHA" => "abc123", "GITHUB_REF" => "refs/heads/main" }.merge(env)
     out, err, status = Open3.capture3(full, "bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script(name), chdir: repo)
     notes = File.join(dir, "release-notes.md")
-    { ok: status.success?, out: out + err, calls: File.read(calls).lines.map(&:chomp), output: File.read(output), notes: File.read(notes) }
+    said = File.read(output)
+    { ok: status.success?, out: out + err, calls: File.read(calls).lines.map(&:chomp), output: said.sub(/^notes=.*\n/, ""), kept: said[/^notes=(.*)$/, 1], notes: File.read(notes) }
   end
 end
 
@@ -114,6 +115,9 @@ fail!("read: the notes are the section's own text: #{result[:notes].inspect}") u
   result[:notes] == "\n- the first line\n- the second line\n\n### Fixed\n\n- a fix\n\n"
 result = read.call({ "docs/HISTORY.md" => CHANGELOG }, "", "docs/HISTORY.md")
 fail!("read: a changelog at another path: #{result[:out]}") unless result[:ok] && result[:output] == "version=1.4.0\n"
+# Two changelogs that are released in one run may not take each other's notes, and the same one is found again.
+kept = %w[CHANGELOG.md docs/HISTORY.md docs-HISTORY.md CHANGELOG.md].map { |path| read.call({ path => CHANGELOG }, "", path)[:kept] }
+fail!("read: the notes of each changelog need a name of their own: #{kept}") unless kept.all?(/\Arelease-notes-\h{12}\z/) && kept.first == kept.last && kept.uniq.size == 3
 { "no changelog" => {}, "no version section" => { "CHANGELOG.md" => "# Changelog\n\n## [Unreleased]\n" },
   "a version that is not X.Y.Z" => { "CHANGELOG.md" => "## [Unreleased]\n\n## [1.4] - 2026-12-25\n\n## [1.3.9] - 2026-12-01\n" },
   "a version with a suffix" => { "CHANGELOG.md" => "## [1.4.0-rc1] - 2026-12-25\n" } }.each do |name, files|
