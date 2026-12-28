@@ -34,3 +34,5 @@ tests/output/
 # What Molecule and ansible-lint install beside the collections of this repository.
 **/ansible_collections/*
 !**/ansible_collections/get_sybers/
+# What pytest links beside a collection when it is run by hand.
+**/ansible_collections/get_sybers/*/collections/
