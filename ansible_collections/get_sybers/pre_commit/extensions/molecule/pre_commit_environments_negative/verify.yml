@@ -10,7 +10,7 @@
         quiet: true
       loop:
         - case: loose-unit-py3.13-2.21
-          says: "without an exact version or without a checksum: idna>=3.0, six==1.17.0."
+          says: "without an exact version or without a checksum: iniconfig>=2.0, six==1.17.0."
         - case: strict-unit-py3.13-2.18
           says: Skip every other one in tox-ansible.ini
         - case: strict-galaxy
