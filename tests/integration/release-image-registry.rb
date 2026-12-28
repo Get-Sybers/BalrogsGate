@@ -19,7 +19,7 @@ WORKFLOW = YAML.safe_load_file(File.join(ROOT, ".github/workflows/reusable-relea
 JOBS = WORKFLOW.fetch("jobs")
 BUILDER = "release-image-test-#{Process.pid}".freeze
 # What the workflow builds with, and hands from its first job to the one that builds.
-TOOLS = File.readlines(File.join(ROOT, ".github/release-images/Dockerfile")).grep(/\AFROM /).to_h { |line| line.split.values_at(3, 1) }.freeze
+TOOLS = File.readlines(File.join(ROOT, "pins/release-images/Dockerfile")).grep(/\AFROM /).to_h { |line| line.split.values_at(3, 1) }.freeze
 
 def fail!(message) = raise(message)
 def docker(*args)

@@ -346,7 +346,11 @@ runs in. A stage of the same file, `scratch` and what a Bake file makes need non
 syntax that it has.
 
 Dependabot raises a digest where it stands behind `FROM`. What
-`reusable-release-image.yml` itself builds with is in `.github/release-images/Dockerfile`.
+`reusable-release-image.yml` itself builds with is in `pins/release-images/Dockerfile`.
+
+Keep nothing below `.github/` that Dependabot has to raise, but for the workflows: GitHub
+refuses its pull request there (`The request contains invalid or unauthorized changes`), and
+the pin stays at its version for good. That goes for Dockerfiles, lists and modules alike.
 
 ### Python packages come with a checksum
 
@@ -485,7 +489,7 @@ code, moving design notes into `docs/`, or splitting the file.
   Releases since v2.10 have that record. A release refuses a module that asks for
   a newer minor version of Go than it was built with, so golangci-lint is raised
   first. govulncheck has no release archive: it is built from
-  `.github/third_party/govulncheck`, whose `go.sum` holds every module, and only that step
+  `pins/third_party/govulncheck`, whose `go.sum` holds every module, and only that step
   allows an automatic download of a Go toolchain. It asks for the list of known
   vulnerabilities at every run. Build,
   test and release commands use the Go version installed by setup-go. The Go

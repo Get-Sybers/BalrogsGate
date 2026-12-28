@@ -87,7 +87,7 @@ end
 fail!("only a tool without a release is compiled: #{compiling}") unless
   compiling == ["Fetch the module and build it from outside", "Install govulncheck", "Fetch and install the release as anybody would"]
 vulncheck = step.call("vuln", "Install govulncheck")
-HELD = ".github/third_party/govulncheck".freeze
+HELD = "pins/third_party/govulncheck".freeze
 fail!("govulncheck must be built from the modules that BalrogsGate holds to their checksums, on a Go toolchain of its own choice") unless
   vulncheck["run"].include?("go install golang.org/x/vuln/cmd/govulncheck;") && vulncheck.dig("env", "GOTOOLCHAIN") == "auto" && vulncheck["working-directory"] == "build/gate/#{HELD}" &&
   step.call("vuln", "Checkout what govulncheck is made of")["with"] == { "repository" => "${{ job.workflow_repository }}", "ref" => "${{ job.workflow_sha }}", "path" => "build/gate", "persist-credentials" => false, "sparse-checkout" => HELD } &&

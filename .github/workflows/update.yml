@@ -21,7 +21,7 @@ jobs:
       command: |
         set -e
         python3 -m venv "$RUNNER_TEMP/pins"
-        "$RUNNER_TEMP/pins/bin/pip" install --quiet --require-hashes --only-binary :all: -r .github/scripts/requirements.txt
+        "$RUNNER_TEMP/pins/bin/pip" install --quiet --require-hashes --only-binary :all: -r pins/scripts/requirements.txt
         export PATH="$RUNNER_TEMP/pins/bin:$PATH"
         ruby .github/scripts/environments.rb
         python3 ansible_collections/get_sybers/pre_commit/scripts/upgrade_pins.py --root tests/collections/ansible_collections/get_sybers/standin
