@@ -36,3 +36,12 @@
           ending: failed
       loop_control:
         label: "{{ item['check'] }}"
+
+    # Anybody may write this into a pull request. Carried out, it would be a command of theirs on the machine that lints.
+    - name: Require a command in a changelog to stay a text
+      ansible.builtin.assert:
+        that: >-
+          lookup('ansible.builtin.file', __pre_commit_common_reports['files'] | map(attribute='path') | select('search', 'changelog') | first)
+          is search("::[{][{] lookup[(]'ansible.builtin.pipe', 'echo carried out'[)] [}][}] is none of ")
+        fail_msg: The heading of the changelog was changed on its way into the report, or carried out.
+        quiet: true
