@@ -138,6 +138,7 @@ three of them have a second job, which runs the tests of that stage:
 | --- | --- | --- |
 | `Lint / Workflows / rules` | `make lint`: `tests/lint/` | Does every workflow, template and role keep to the rules, and every check to its stage? |
 | `Unit / Workflows / steps` | `make unit`: `tests/unit/` | Does each step of a workflow work alone, with stand-ins for all around it? |
+| `Vuln / Workflows`, `Ruby` and `Python / CodeQL` | `codeql.yml` | Does anything that comes in from outside get to where it could do harm? |
 | `Integration / Workflows / whole runs` | `make integration`: `tests/integration/` | Do whole runs work, with the real Ansible and a real registry? |
 
 `tests/integration/controller-run.rb` runs `reusable-release.yml` and `reusable-rules.yml` from their first step to their last

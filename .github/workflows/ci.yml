@@ -102,10 +102,21 @@ jobs:
     permissions:
       contents: read
 
+  vuln-own:
+    name: Vuln
+    needs:
+      - unit
+      - unit-own
+    uses: ./.github/workflows/codeql.yml
+    permissions:
+      contents: read
+      security-events: write
+
   integration:
     name: Integration
     needs:
       - vuln
+      - vuln-own
     uses: ./.github/workflows/reusable-gate-integration.yml
     permissions:
       contents: read
@@ -118,6 +129,7 @@ jobs:
     name: Integration
     needs:
       - vuln
+      - vuln-own
     uses: ./.github/workflows/reusable-conform.yml
     permissions:
       contents: read
@@ -139,6 +151,7 @@ jobs:
       - unit
       - unit-own
       - vuln
+      - vuln-own
       - integration
       - integration-own
     runs-on: ubuntu-24.04

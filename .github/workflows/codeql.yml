@@ -1,0 +1,126 @@
+---
+# CodeQL over what BalrogsGate is made of: its workflows, its Ruby and its Python. It follows what comes in from outside to
+# where it could do harm. ci.yml calls it in the stage Vuln, and one finding stops a change. Once a week it looks at main
+# again, because CodeQL learns new rules while the code stands still.
+#
+# What analyses has the files and may only read. What reports to GitHub may write there, and has none of the files.
+name: Code analysis
+
+on:
+  workflow_call:
+  schedule:
+    - cron: "25 19 * * 3"
+  workflow_dispatch:
+
+permissions:
+  contents: none
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  analyse:
+    name: ${{ matrix.technology }} / CodeQL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - technology: Workflows
+            language: actions
+          - technology: Ruby
+            language: ruby
+          - technology: Python
+            language: python
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up CodeQL
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+          # To check out a pull request with no right to write is what a CI is for. With such a right it is still a finding.
+          config: |
+            query-filters:
+              - exclude:
+                  id: actions/untrusted-checkout/medium
+      - name: Analyse
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}
+          output: ${{ runner.temp }}/codeql
+          upload: never
+      - name: Name the result
+        env:
+          LANGUAGE: ${{ matrix.language }}
+        run: mv "$RUNNER_TEMP/codeql/$LANGUAGE.sarif" "$RUNNER_TEMP/codeql-$LANGUAGE.sarif"
+      - name: Keep it for the job that reports
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: codeql-${{ matrix.language }}.sarif
+          path: ${{ runner.temp }}/codeql-${{ matrix.language }}.sarif
+          archive: false
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+      - name: Nothing was found
+        env:
+          LANGUAGE: ${{ matrix.language }}
+        run: |
+          result="$RUNNER_TEMP/codeql-$LANGUAGE.sarif"
+          # A run that knew no rules looks like a clean one.
+          rules="$(jq '[.runs[].tool | .driver, .extensions[]? | .rules[]?] | length' "$result")"
+          if ((rules < 10)); then
+            echo "::error::CodeQL knew $rules rules for $LANGUAGE, so it looked at nothing."
+            exit 1
+          fi
+          found="$(jq -r '.runs[].results[] | (.locations[0].physicalLocation // {}) as $place
+            | "::error file=\($place.artifactLocation.uri // "unknown"),line=\($place.region.startLine // 1),title=\(.ruleId)::\(.message.text | split("\n")[0])"' "$result")"
+          if [[ -n "$found" ]]; then
+            printf '%s\n' "$found"
+            exit 1
+          fi
+          echo "CodeQL knows $rules rules for $LANGUAGE, and found nothing."
+
+  report:
+    name: CodeQL / report
+    needs:
+      - analyse
+    # Also when something was found. A pull request from a fork has no right to write, and the gate has judged it already.
+    if: ${{ !cancelled() && github.event.pull_request.head.repo.fork != true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Take the results
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: codeql-*.sarif
+          path: ${{ runner.temp }}/codeql
+          merge-multiple: true
+      - name: Report on the workflows
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: ${{ runner.temp }}/codeql/codeql-actions.sarif
+          category: /language:actions
+      - name: Report on Ruby
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: ${{ runner.temp }}/codeql/codeql-ruby.sarif
+          category: /language:ruby
+      - name: Report on Python
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: ${{ runner.temp }}/codeql/codeql-python.sarif
+          category: /language:python

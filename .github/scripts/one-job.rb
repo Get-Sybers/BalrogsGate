@@ -30,7 +30,7 @@ all = PARTS.flat_map do |name, job, condition|
     own = step[/^        if: (.*)\n/, 1]
     # A step that finds something fails the job and lets the others still report.
     terms = ["!cancelled()", condition, own].compact.map { |term| term.match?(/[=>]/) ? "(#{term})" : term }
-    step = step.sub(/^        if: .*\n/, "").sub("\n", "\n        if: ${{ #{terms.join(' && ')} }}\n")
+    step = step.sub(/^        if: .*\n/, "").sub(/\A.*$/) { |line| "#{line}\n        if: ${{ #{terms.join(' && ')} }}" }
     step.gsub("inputs.grace-days", "inputs.latest-release-grace-days")
   end
 end

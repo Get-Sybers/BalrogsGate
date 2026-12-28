@@ -16,6 +16,10 @@ GATES = STAGES.to_h { |stage| [stage, load("#{FLOWS}/reusable-gate-#{stage}.yml"
 there = Dir[File.join(ROOT, FLOWS, "reusable-gate-*.yml")].map { |file| File.basename(file, ".yml").delete_prefix("reusable-gate-") }
 fail!("the gates are #{there.sort}, and the stages #{STAGES}") unless there.sort == STAGES.sort
 
+# What CodeQL finds is told to GitHub as well, by a job that has none of the files. No other stage may write anything.
+READS = { "contents" => "read" }.freeze
+REPORTS = { "vuln-own" => READS.merge("security-events" => "write") }.freeze
+
 # ---- the order: the same in the file that every repository copies and in BalrogsGate's own
 def chain!(where, jobs, uses)
   stages = jobs.except("all_green")
@@ -26,7 +30,7 @@ def chain!(where, jobs, uses)
     wanted = stages.keys.select { |name| name.delete_suffix("-own") == before }
     fail!("#{where}: #{id} waits for the stage in front of it, #{wanted}, and not for #{needs(job)}") unless needs(job) == wanted
     fail!("#{where}: #{id} is shown as #{job['name']}") unless job["name"] == stage.capitalize
-    fail!("#{where}: #{id} has a condition of its own, or no call") unless (job.keys - %w[name needs uses permissions with]).empty? && job["permissions"] == { "contents" => "read" }
+    fail!("#{where}: #{id} has a condition of its own, or no call") unless (job.keys - %w[name needs uses permissions with]).empty? && job["permissions"] == REPORTS.fetch(id, READS)
     fail!("#{where}: #{id} calls #{job['uses']}") unless id.end_with?("-own") || job["uses"] == uses.call(stage)
   end
   fail!("#{where}: a stage is missing: #{STAGES - stages.keys}") unless (STAGES - stages.keys).empty?
@@ -121,7 +125,7 @@ fail!("release.yml: its order is #{release.transform_values { |job| needs(job) }
 fail!("release.yml: it calls ci.yml and the release checks, whether it publishes or not") unless
   release["stages"].slice("uses", "if") == { "uses" => "./#{FLOWS}/ci.yml" } && release["release"].slice("uses", "if") == { "uses" => "./#{FLOWS}/release-checks.yml" }
 fail!("release.yml: it publishes when it is told to, and nothing else may write") unless release["publish"]["if"] == "${{ inputs.publish }}" && release["publish"]["permissions"] == { "contents" => "write" } &&
-  release.slice("version", "stages").values.all? { |job| job["permissions"] == { "contents" => "read" } } && release["release"]["permissions"] == { "contents" => "read", "issues" => "write" }
+  release.dig("version", "permissions") == READS && release.dig("stages", "permissions") == REPORTS["vuln-own"] && release["release"]["permissions"] == { "contents" => "read", "issues" => "write" }
 fail!("release.yml: whoever only looks at the version calls what could not release it") unless release["version"]["uses"] == "./#{FLOWS}/reusable-version.yml" && release["publish"]["uses"] == "./#{FLOWS}/reusable-release-version.yml"
 fail!("release-checks.yml: fuzzing logs issues, and nothing else there may write") unless
   own["release-checks.yml"]["jobs"].select { |_, job| job["permissions"].value?("write") }.transform_values { |job| job["permissions"] } == { "fuzz" => { "contents" => "read", "issues" => "write" } }
@@ -132,7 +136,7 @@ fail!("templates/release-version.yml starts on #{on(copied).keys}") unless on(co
 same = ->(jobs) { jobs.transform_values { |job| job.slice("name", "if", "permissions", "with") } }
 fail!("templates/release-version.yml: it reads the version, runs every stage, and then publishes") unless
   copied["jobs"].transform_values { |job| needs(job) } == { "version" => [], "stages" => ["version"], "publish" => ["stages"] } &&
-  copied["jobs"].transform_values { |job| job["uses"][/reusable-[a-z-]+|ci/] } == { "version" => "reusable-version", "stages" => "ci", "publish" => "reusable-release-version" } && same.call(copied["jobs"]) == same.call(release.slice("version", "stages", "publish"))
+  copied["jobs"].transform_values { |job| job["uses"][/reusable-[a-z-]+|ci/] } == { "version" => "reusable-version", "stages" => "ci", "publish" => "reusable-release-version" } && same.call(copied["jobs"]) == same.call(release.slice("version", "stages", "publish").merge("stages" => release["stages"].merge("permissions" => READS)))
 
 # ---- nothing stands idle: a reusable workflow is called by one here, or a test runs it from its first step to its last
 WHOLE = { "reusable-release-image.yml" => "integration/release-image-registry", "reusable-update.yml" => "integration/update-run", "reusable-release.yml" => "integration/controller-run",

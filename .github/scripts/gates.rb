@@ -21,7 +21,7 @@ def indented(text) = text.gsub(/^(?=.)/, "      ")
 def placed(step, *terms)
   terms << step[/^        if: (.*)\n/, 1]
   terms = ["!cancelled()", *terms].compact.map { |term| term.match?(/[=>|]/) ? "(#{term})" : term }
-  step.sub(/^        if: .*\n/, "").sub("\n") { "\n        if: ${{ #{terms.join(' && ')} }}\n" }
+  step.sub(/^        if: .*\n/, "").sub(/\A.*$/) { |title| "#{title}\n        if: ${{ #{terms.join(' && ')} }}" }
       .gsub("inputs.grace-days", "inputs.latest-release-grace-days")
       .gsub("needs.images.outputs.dockerfiles", "steps.dockerfiles.outputs.dockerfiles")
 end

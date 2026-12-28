@@ -8,8 +8,8 @@ require "yaml"
 
 ROOT = File.expand_path("../..", __dir__)
 LEVEL = { "none" => 0, "read" => 1, "write" => 2 }.freeze
-# A release of BalrogsGate calls its own CI, and that calls what only a release needs.
-CALL = %r{\A(?:(?:\./|Get-Sybers/BalrogsGate/)\.github/workflows/(?=reusable-)|\./\.github/workflows/(?=(?:ci|release-checks)\.yml\z))([a-z0-9-]+\.yml)(?:@REPLACE_WITH_BALROGSGATE_VERSION)?\z}
+# BalrogsGate calls workflows that are its own alone: a release its CI and what only a release needs, and the CI CodeQL.
+CALL = %r{\A(?:(?:\./|Get-Sybers/BalrogsGate/)\.github/workflows/(?=reusable-)|\./\.github/workflows/(?=(?:ci|codeql|release-checks)\.yml\z))([a-z0-9-]+\.yml)(?:@REPLACE_WITH_BALROGSGATE_VERSION)?\z}
 
 def load(path) = YAML.safe_load_file(File.join(ROOT, path))
 # GitHub reads `permissions: {}` as nothing granted; no key at all is no statement.
@@ -62,6 +62,8 @@ def misfits(caller_workflow, called)
 end
 
 real = ->(name) { (path = File.join(ROOT, ".github/workflows", name)) && File.exist?(path) ? YAML.safe_load_file(path) : nil }
+# A template that calls a workflow of its own repository means the one that is copied from the template of that name.
+copied = ->(name) { name.start_with?("reusable-") ? real.call(name) : (path = File.join(ROOT, "templates", name)) && File.exist?(path) ? YAML.safe_load_file(path) : nil }
 files = Dir[File.join(ROOT, "templates/*.yml")].map { |path| path.delete_prefix("#{ROOT}/") }
 raise "no templates" if files.empty?
 own = Dir[File.join(ROOT, ".github/workflows/*.yml")].map { |path| path.delete_prefix("#{ROOT}/") }
@@ -69,7 +71,7 @@ calls = 0
 (files + own).each do |path|
   workflow = load(path)
   calls += workflow.fetch("jobs").count { |_, job| job["uses"] }
-  problems = misfits(workflow, real)
+  problems = misfits(workflow, path.start_with?("templates/") ? copied : real)
   raise "#{path}:\n  #{problems.join("\n  ")}" unless problems.empty?
 end
 raise "only #{calls} calls were looked at" if calls < 30
