@@ -347,8 +347,8 @@ fail!("template: a file that is not the sealed one was taken") if result[:ok] ||
 # What an image is built with comes by its digest: the builder, the emulator of other machines and what lists the packages.
 read = step("ready", "Read that list")
 Dir.mktmpdir("tools-") do |dir|
-  FileUtils.mkdir_p(File.join(dir, "build/gate/.github"))
-  FileUtils.cp_r(File.join(ROOT, ".github/release-images"), File.join(dir, "build/gate/.github"))
+  FileUtils.mkdir_p(File.join(dir, "build/gate/pins"))
+  FileUtils.cp_r(File.join(ROOT, "pins/release-images"), File.join(dir, "build/gate/pins"))
   _, status = Open3.capture2e({ "GITHUB_OUTPUT" => File.join(dir, "output") }, "bash", "-eo", "pipefail", "-c", read["run"], chdir: dir)
   tools = File.readlines(File.join(dir, "output"), chomp: true).to_h { |line| line.split("=", 2) }
   fail!("the images that build: #{tools}") unless status.success? && tools.keys == %w[buildkit binfmt sbom] && tools.values.all? { |image| image.match?(/\A[\w.\/-]+:[\w.-]+@sha256:\h{64}\z/) }
@@ -361,9 +361,9 @@ fail!("template: nothing is carried over from an earlier bake") if steps("build"
 # What bakes it comes from this very workflow's repository, each package with its checksum, and nothing beside the list.
 listed = step("build", "Checkout the list of what bakes a template")
 fail!("template: the list of what bakes it: #{listed}") unless listed["if"] == "needs.ready.outputs.kind == 'template'" && listed["with"] == {
-  "repository" => "${{ job.workflow_repository }}", "ref" => "${{ job.workflow_sha }}", "path" => "build/gate", "persist-credentials" => false, "sparse-checkout" => ".github/bake-template"
+  "repository" => "${{ job.workflow_repository }}", "ref" => "${{ job.workflow_sha }}", "path" => "build/gate", "persist-credentials" => false, "sparse-checkout" => "pins/bake-template"
 }
-fail!("template: a package comes without its checksum") unless bake.scan(/pip" install[^\n]*|pip install[^\n]*/) == ["pip install --quiet --require-hashes -r build/gate/.github/bake-template/requirements.txt"]
+fail!("template: a package comes without its checksum") unless bake.scan(/pip" install[^\n]*|pip install[^\n]*/) == ["pip install --quiet --require-hashes -r build/gate/pins/bake-template/requirements.txt"]
 packages = ->(count) { (1..count).map { |number| { "Name" => "p#{number}" } } }
 hole = ->(severity, fixed) { { "VulnerabilityID" => "CVE-1", "PkgName" => "p1", "InstalledVersion" => "1", "Severity" => severity }.merge(fixed ? { "FixedVersion" => fixed } : {}) }
 checked = lambda do |count, holes, programs = []|

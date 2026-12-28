@@ -1,6 +1,7 @@
 ---
 # Dependabot raises the actions, in the workflows and in the templates, in one pull request: tests/unit/openssf.rb holds the two
 # scans to the same pins. The tools that the workflows install are no actions: tools.yml watches those.
+# What the workflows fetch besides is in pins/: below .github/ GitHub lets Dependabot change workflow files and nothing else.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -46,7 +47,7 @@ updates:
 
   # What bakes an LXC template. Unlike the controllers it follows each new ansible-core.
   - package-ecosystem: pip
-    directory: /.github/bake-template
+    directory: /pins/bake-template
     schedule:
       interval: weekly
     cooldown:
@@ -62,7 +63,7 @@ updates:
 
   # What govulncheck is built from.
   - package-ecosystem: gomod
-    directory: /.github/third_party/govulncheck
+    directory: /pins/third_party/govulncheck
     schedule:
       interval: weekly
     cooldown:
@@ -70,7 +71,7 @@ updates:
 
   # What an image is built with.
   - package-ecosystem: docker
-    directory: /.github/release-images
+    directory: /pins/release-images
     schedule:
       interval: weekly
     cooldown:
@@ -78,7 +79,7 @@ updates:
 
   # uv itself, which the weekly update writes the lists of the environments with.
   - package-ecosystem: pip
-    directory: /.github/scripts
+    directory: /pins/scripts
     schedule:
       interval: weekly
     cooldown:

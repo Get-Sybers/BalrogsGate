@@ -22,7 +22,7 @@ pins = tracked.grep(%r{(?:requirements|files/[\d.]+)\.txt\z}).to_h { |path| [pat
 fail!("no file pins cryptography") if pins.empty?
 pins.each { |path, major| fail!("#{path}: cryptography #{major} is not below #{below}") unless major.to_i < below }
 tracked.grep(%r{(?:\A|/)test-requirements\.in\z}).each { |path| fail!("#{path}: cryptography is not held below #{below}") unless read(path).include?("\ncryptography<#{below}\n") }
-pip = YAML.safe_load(read(".github/dependabot.yml"))["updates"].select { |entry| %w[pip uv].include?(entry["package-ecosystem"]) && entry["directories"].to_s + entry["directory"].to_s !~ %r{/\.github/scripts} }
+pip = YAML.safe_load(read(".github/dependabot.yml"))["updates"].select { |entry| %w[pip uv].include?(entry["package-ecosystem"]) && entry["directories"].to_s + entry["directory"].to_s !~ %r{/pins/scripts} }
 held = pip.map { |entry| entry["ignore"].to_a.find { |ignored| ignored["dependency-name"] == "cryptography" }&.fetch("versions") }
 fail!("Dependabot would raise cryptography to #{below}: #{held}") unless held.any? && held.all?([">=#{below}"])
 

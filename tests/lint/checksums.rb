@@ -13,7 +13,11 @@ ENTRY = /\A[a-z0-9-]+==\S+(?: +;[^#]+?)?(?:\s+--hash=sha256:\h{64})+\s*\z/
 def loose(text) = text.gsub("\\\n", " ").lines(chomp: true).reject { |line| line.empty? || line.match?(/\A\s*#/) || line.match?(/\A--only-binary :all:\z/) || line.match?(ENTRY) }
 lists.each { |path| loose(File.read(File.join(ROOT, path))).then { |lines| fail!("#{path}: no exact version, or no checksum: #{lines.first(2)}") unless lines.empty? } }
 # Who raises each: Dependabot, or the script that writes it.
-raised = YAML.safe_load_file(File.join(ROOT, ".github/dependabot.yml"))["updates"].select { |entry| %w[pip uv].include?(entry["package-ecosystem"]) }.flat_map { |entry| entry["directories"] || [entry["directory"]] }
+watched = YAML.safe_load_file(File.join(ROOT, ".github/dependabot.yml"))["updates"].group_by { |entry| entry["package-ecosystem"] }.transform_values { |entries| entries.flat_map { |entry| entry["directories"] || [entry["directory"]] } }
+raised = watched.values_at("pip", "uv").flatten
+# Below .github/ GitHub lets it change workflow files alone: any other pin there would stay as it is.
+stuck = watched.except("github-actions").values.flatten.select { |folder| folder.start_with?("/.github") }
+fail!("Dependabot may not raise what is in #{stuck}") unless stuck.empty?
 written = tracked.grep(%r{/pre_commit_environments/files/})
 fail!("nobody raises #{lists.reject { |path| raised.include?("/#{File.dirname(path)}") || written.include?(path) }}") unless lists.all? { |path| raised.include?("/#{File.dirname(path)}") || written.include?(path) }
 update = YAML.safe_load_file(File.join(ROOT, ".github/workflows/update.yml"))["jobs"]["update"]["with"]

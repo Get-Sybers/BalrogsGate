@@ -155,11 +155,11 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: build/gate
           persist-credentials: false
-          sparse-checkout: .github/third_party/govulncheck
+          sparse-checkout: pins/third_party/govulncheck
       - name: Install govulncheck
         # It has no release to download. Its go.sum holds every module, and it asks for the list of known holes at each run.
         if: matrix.technology == 'Go'
-        working-directory: build/gate/.github/third_party/govulncheck
+        working-directory: build/gate/pins/third_party/govulncheck
         env:
           GOTOOLCHAIN: auto
         run: |

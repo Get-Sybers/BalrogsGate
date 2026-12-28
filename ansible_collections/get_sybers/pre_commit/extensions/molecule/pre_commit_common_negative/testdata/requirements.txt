@@ -1,2 +1,2 @@
 # No package of this list has a checksum.
-pytest==9.0.2
+iniconfig==2.3.0
