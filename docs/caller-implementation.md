@@ -611,8 +611,8 @@ release; it says at once what the next user would find out.
 The job declares no permission of its own, so it holds what the caller
 grants. With `contents: write` it releases, and only from the default branch:
 a run for another ref fails. With `publish: false` and `contents: read` it
-reads, checks and says what it would release, which is how BalrogsGate's own
-CI runs it. A release made with the workflow's token starts no other
+reads, checks and says what it would release. The outputs `version` and `made`
+say which version it is and whether this run has made it. A release made with the workflow's token starts no other
 workflow, so a repository that builds archives on a published release keeps
 `release.yml` and publishes by hand.
 

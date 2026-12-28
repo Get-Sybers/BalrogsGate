@@ -1,0 +1,80 @@
+---
+# Releases the version that CHANGELOG.md names, by hand and as in the other repositories. Without `publish` the run shows which
+# version that is and its notes. With it, on main, it makes the tag and the release, and starts the test cases.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the newest version in CHANGELOG.md as a tag and a release (from main only)"
+        required: false
+        type: boolean
+        default: false
+  # A pull request that changes this file reads the changelog and publishes nothing.
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/release.yml
+
+permissions:
+  contents: none
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  read:
+    uses: ./.github/workflows/reusable-release-version.yml
+    permissions:
+      contents: read
+    with:
+      publish: false
+
+  judged:
+    name: CI has passed for this commit
+    needs:
+      - read
+    if: ${{ inputs.publish }}
+    runs-on: ubuntu-24.04
+    permissions:
+      checks: read
+    timeout-minutes: 5
+    steps:
+      - name: Require all_green
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          verdict="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=all_green&filter=latest" \
+            --jq '[.check_runs[] | select(.app.slug == "github-actions") | .conclusion // .status] | unique | join(" ")')"
+          echo "all_green: ${verdict:-has not run}"
+          if [[ "$verdict" != success ]]; then
+            echo "::error::CI has not passed for this commit. Release once all_green is green on main."
+            exit 1
+          fi
+
+  publish:
+    needs:
+      - judged
+    uses: ./.github/workflows/reusable-release-version.yml
+    permissions:
+      contents: write
+
+  # A release that a workflow makes starts no other, so this starts the one of the test cases, from the new tag.
+  cases:
+    name: Start the test cases
+    needs:
+      - publish
+    if: ${{ needs.publish.outputs.made == 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    timeout-minutes: 5
+    steps:
+      - name: Start cases.yml from the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.publish.outputs.version }}
+        run: gh workflow run cases.yml --repo "$GITHUB_REPOSITORY" --ref "v$VERSION"

@@ -22,12 +22,18 @@ The Ansible CI and staged release templates also need
 reviewed PRs; review all transitive actions and dependencies for public
 availability.
 
-Before publishing the first BalrogsGate release, enable **Release immutability**
-in its settings. Publish each exact version from a reviewed commit on `main`
-after the CI run for that commit, which every push to `main` starts, has passed, and after
-[every test case in BalrogsFurnace](testing.md#running-the-cases) was refused by its gate: they
-call that very `main`. Never move or reuse a published version; publish a new patch
-release for fixes.
+### How BalrogsGate is released
+
+By its changelog, [as every repository can be](caller-implementation.md#releasing-the-version-the-changelog-names):
+
+1. Run [every test case in BalrogsFurnace](testing.md#running-the-cases). They call the `main` that is released.
+2. In a pull request, rename `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD` and put an empty one above it.
+3. Merge it, and wait for `all_green` on `main`.
+4. Start the action **Release** with `publish` ticked. It makes the tag and the release, with that section as the notes. Without
+   the tick it shows them and publishes nothing.
+
+**Release immutability** is on, and a ruleset lets nobody move or delete a tag `v*`. So a published version stays as it is:
+release a new patch version for a fix.
 
 [GitHub reusable workflow access rules](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#access-to-reusable-workflows)
 

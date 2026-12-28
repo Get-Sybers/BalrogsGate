@@ -82,8 +82,8 @@ gh pr create --repo Get-Sybers/BalrogsFurnace --draft --base main \
 
 ### What starts them for a release
 
-[`cases.yml`](../.github/workflows/cases.yml) of BalrogsGate starts them when a release is published. If that job fails, the
-release is not affected: start the cases by hand as above, or the job again with
+The action that [releases a version](secure-release.md#how-balrogsgate-is-released) starts
+[`cases.yml`](../.github/workflows/cases.yml) of BalrogsGate, and that starts them. If it fails, the release is not affected: start the cases by hand as above, or the job again with
 `gh workflow run cases.yml --repo Get-Sybers/BalrogsGate --ref vX.Y.Z`.
 
 ### Trying a branch before it is merged
