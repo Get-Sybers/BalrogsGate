@@ -3,7 +3,7 @@
 Lint what every repository has, whatever its languages.
 
 Runs the hooks of `.pre-commit-config.yaml` and checks links and anchors inside the repository, the spelling of the
-documentation, whether it keeps up with the files, and the share of comments. It leaves out the hooks that the screen, the gate before this one, has run,
+documentation, whether it keeps up with the files, the form of the changelog, and the share of comments. It leaves out the hooks that the screen, the gate before this one, has run,
 and the linter of a language that has a role of its own in this run.
 
 ## Inputs
@@ -20,6 +20,7 @@ and the linter of a language that has a role of its own in this run.
 | `pre_commit_common_links_enabled` | bool | `true` | Check links and anchors inside the repository. |
 | `pre_commit_common_spelling_enabled` | bool | `true` | Check the spelling of the documentation. |
 | `pre_commit_common_current_enabled` | bool | `true` | Check that the documents keep up with the files. |
+| `pre_commit_common_changelog_enabled` | bool | `true` | Check that the changelog has the form that a release reads. |
 | `pre_commit_common_event` | str | `push` | The GitHub event. Only a pull request has a base that says what it takes away. |
 | `pre_commit_common_comment_budget` | int | `40` | Most comment lines of a file, in per cent. 0 turns the check off. |
 | `pre_commit_common_comment_budget_total` | int | `25` | Most comment lines of the repository, in per cent. |

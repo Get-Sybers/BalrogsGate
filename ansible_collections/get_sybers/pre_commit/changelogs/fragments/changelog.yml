@@ -1,0 +1,3 @@
+---
+added:
+  - pre_commit_common - hold the changelog to the form that a release reads.

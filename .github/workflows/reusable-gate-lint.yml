@@ -39,6 +39,10 @@ on:
         description: Every reusable workflow, role, Go command and page of docs/ is named in a document, and nothing that a pull request takes away
         type: boolean
         default: true
+      changelog:
+        description: Hold CHANGELOG.md to the form that a release reads, with what comes next under [Unreleased]
+        type: boolean
+        default: true
       comment-budget:
         description: Most comment lines a file may hold, as a percentage of its comment and code lines; 0 turns the check off
         type: number
@@ -156,6 +160,7 @@ jobs:
           LINT_LINKS: ${{ inputs.links }}
           LINT_SPELLING: ${{ inputs.spelling }}
           LINT_CURRENT: ${{ inputs.current }}
+          LINT_CHANGELOG: ${{ inputs.changelog }}
           LINT_COMMENT_BUDGET: ${{ inputs.comment-budget }}
           LINT_COMMENT_BUDGET_TOTAL: ${{ inputs.comment-budget-total }}
           LINT_COMMENT_BUDGET_MIN_LINES: ${{ inputs.comment-budget-min-lines }}

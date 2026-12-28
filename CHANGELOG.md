@@ -15,6 +15,9 @@ The versions up to v0.9.0 are described in their [releases](https://github.com/G
 - A check that keeps documents up with the files, in `reusable-docs.yml`, `reusable-checks.yml` and the lint gate. Every
   reusable workflow, role, Go command and page of `docs/` has to be named in a document, and nothing that a pull request
   takes away. **It can turn a repository red that was green:** name what it lists, or set `current: false`.
+- A check of `CHANGELOG.md` in the lint gate, so that a release can read it: `## [Unreleased]` first, with its entries under Added,
+  Changed, Deprecated, Removed, Fixed or Security, and below it `## [X.Y.Z] - YYYY-MM-DD`, the newest first. `changelog: false`
+  switches it off.
 
 ### Changed
 

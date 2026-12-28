@@ -28,6 +28,7 @@ provisioner:
              ~ (lookup('ansible.builtin.file', pre_commit_source ~ '/.git/HEAD') | basename)) }}
         pre_commit_tracked:
           - .pre-commit-config.yaml
+          - CHANGELOG.md
           - README.md
           - docs/guide.md
           - main.py

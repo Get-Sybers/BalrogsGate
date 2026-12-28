@@ -4,6 +4,7 @@ pre_commit_common_markdown_enabled: "{{ lookup('ansible.builtin.env', 'LINT_MARK
 pre_commit_common_links_enabled: "{{ lookup('ansible.builtin.env', 'LINT_LINKS') | bool }}"
 pre_commit_common_spelling_enabled: "{{ lookup('ansible.builtin.env', 'LINT_SPELLING') | bool }}"
 pre_commit_common_current_enabled: "{{ lookup('ansible.builtin.env', 'LINT_CURRENT') | bool }}"
+pre_commit_common_changelog_enabled: "{{ lookup('ansible.builtin.env', 'LINT_CHANGELOG') | bool }}"
 pre_commit_common_event: "{{ lookup('ansible.builtin.env', 'GITHUB_EVENT_NAME') }}"
 pre_commit_common_comment_budget: "{{ lookup('ansible.builtin.env', 'LINT_COMMENT_BUDGET') | int }}"
 pre_commit_common_comment_budget_total: "{{ lookup('ansible.builtin.env', 'LINT_COMMENT_BUDGET_TOTAL') | int }}"

@@ -1,6 +1,6 @@
 # The checks that the lint roles make themselves, with tasks and templates and no script: the comment budget, the documents,
-# the version of an image and the structure of a Go module. The older workflows make the same ones in Bash, and their own
-# tests hold those to the same faults. Every case is a host with a repository of its own, and one play judges them all.
+# the changelog, the version of an image and the structure of a Go module. The older workflows make most of them in Bash, and
+# their own tests hold those to the same faults. Every case is a host with a repository of its own, and one play judges them all.
 require "etc"
 require "fileutils"
 require "json"
@@ -22,6 +22,8 @@ MOD = "module github.com/Owner/Repo\n\ngo 1.24\n".freeze
 LIB = "package lib\n\n// Name returns a name.\nfunc Name() string { return \"x\" }\n".freeze
 GO = { "go.mod" => MOD, "lib.go" => LIB, "lib_test.go" => "package lib\n" }.freeze
 TAKEN = "which the pull request takes away."
+NEWS = "# Changelog\n\n## [Unreleased]\n\n### Added\n\n- One\n  and more.\n- Two\n\n### Fixed\n\nProse.\n\n## [1.10.0] - 2026-12-01\n\n- Old\n\n## [1.9.2] - 2026-11-30 [YANKED]\n\n## [0.1.0] - 2025-01-31\n\n### Whatever\n".freeze
+news = ->(from, to) { { "CHANGELOG.md" => NEWS.sub(from, to).tap { |text| raise "no #{from}" if text == NEWS } } }
 count = ->(path, code, comment = 0, language = "Go") { { "Name" => language, "Files" => [{ "Location" => path, "Code" => code, "Comment" => comment }] } }
 LEAN = [count.call("main.go", 900, 100), count.call("lib.py", 90, 10, "Python")].freeze
 
@@ -43,6 +45,26 @@ CASES = {
     "a file moved" => [DOCS, { "tools/helper_x.py" => nil, "tools/helper_y.py" => "", "docs/guide.md" => "# Guide\n\nRun helper_x.py.\n", "README.md" => README.sub("tools/helper_x.py", "it") },
                        "file=docs/guide.md,line=3,title=Documents::This names tools/helper_x.py, #{TAKEN}"],
     "a role gone" => [DOCS, { "col/roles/my_role/README.md" => nil, "col/roles/my_role/tasks/main.yml" => nil }, "This names col/roles/my_role, #{TAKEN}"]
+  },
+  "changelog" => {
+    "in shape" => [{ "CHANGELOG.md" => NEWS }, {}, nil], "nothing new" => [{ "CHANGELOG.md" => "# Changelog\n\n## [Unreleased]\n" }, {}, nil], "none here" => [{ "README.md" => "# R\n" }, {}, nil],
+    "an example in a fence" => [news.call("Prose.", "```text\n## not a heading\n```"), {}, "Nothing stands under Fixed."],
+    "a fence below prose" => [news.call("Prose.", "Prose:\n\n```text\n## not a heading\n```"), {}, nil],
+    "written from fragments" => [{ "c/CHANGELOG.md" => "v1\n==\n", "c/changelogs/config.yaml" => "" }, {}, nil],
+    "of somebody else" => [{ "vendor/x/CHANGELOG.md" => "# x\n" }, {}, nil],
+    "no unreleased" => [news.call("## [Unreleased]\n\n### Added\n\n- One\n  and more.\n- Two\n\n### Fixed\n\nProse.\n\n", ""), {}, "file=CHANGELOG.md,line=1,title=Changelog::There is no section ## [Unreleased]."],
+    "unreleased below" => [{ "CHANGELOG.md" => "# C\n\n## [1.0.0] - 2026-12-01\n\n- Old\n\n## [Unreleased]\n" }, {}, "file=CHANGELOG.md,line=7,title=Changelog::## [Unreleased] is the first section"],
+    "unreleased twice" => [news.call("## [1.10.0]", "## [Unreleased]\n\n## [1.10.0]"), {}, "is the first section, and there is one of it."],
+    "no date" => [news.call("## [1.10.0] - 2026-12-01", "## [1.10.0]"), {}, "file=CHANGELOG.md,line=15,title=Changelog::This heading has to read"],
+    "no brackets" => [news.call("## [1.10.0]", "## 1.10.0"), {}, "This heading has to read"], "with a v" => [news.call("[1.10.0]", "[v1.10.0]"), {}, "This heading has to read"],
+    "no such month" => [news.call("2026-12-01", "2026-13-01"), {}, "This heading has to read"],
+    "no notes" => [news.call("- Old\n\n", ""), {}, "line=15,title=Changelog::Version 1.10.0 has no notes"],
+    "out of order" => [news.call("## [1.9.2]", "## [1.11.0]"), {}, "Version 1.11.0 stands below 1.10.0."], "a version twice" => [news.call("## [1.9.2]", "## [1.10.0]"), {}, "Version 1.10.0 stands below 1.10.0."],
+    "another heading" => [news.call("### Added", "### New"), {}, "line=5,title=Changelog::New is none of Added, Changed, Deprecated, Removed, Fixed, Security."],
+    "a heading twice" => [news.call("### Fixed", "### Added"), {}, "There is a heading Added under ## [Unreleased] already."],
+    "an empty heading" => [news.call("### Fixed", "### Security\n\n### Fixed"), {}, "Nothing stands under Security."],
+    "no heading" => [news.call("### Added\n\n", ""), {}, "line=5,title=Changelog::An entry stands under one of Added"],
+    "in a folder" => [{ "CHANGELOG.md" => NEWS, "mod/CHANGELOG.md" => "# C\n\n## [Unreleased]\n\n- One\n" }, {}, "file=mod/CHANGELOG.md,line=5"]
   },
   "comments" => {
     "lean" => [LEAN, nil, nil], "exactly on budget" => [LEAN + [count.call("edge.go", 60, 40)], nil, nil], "short" => [LEAN + [count.call("doc.go", 2, 20)], nil, nil],
@@ -85,7 +107,7 @@ CASES = {
   }
 }.freeze
 # The role, its task file, the name of the check in the reports, and what a case tells the role of its files.
-ROLES = { "documents" => %w[common documents documents], "comments" => ["common", "comments", "comment budget"], "version" => ["container", "version", "image version"], "structure" => %w[go structure structure] }.freeze
+ROLES = { "documents" => %w[common documents documents], "changelog" => %w[common changelog changelog], "comments" => ["common", "comments", "comment budget"], "version" => ["container", "version", "image version"], "structure" => %w[go structure structure] }.freeze
 
 Dir.mktmpdir("native-") do |dir|
   dir = File.realpath(dir)
