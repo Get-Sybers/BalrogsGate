@@ -37,6 +37,9 @@ argument_specs:
       pre_commit_common_current_enabled:
         type: bool
         description: Check that the documents keep up with the files.
+      pre_commit_common_changelog_enabled:
+        type: bool
+        description: Check that the changelog has the form that a release reads.
       pre_commit_common_event:
         type: str
         description: The GitHub event. Only a pull request has a base that says what it takes away.

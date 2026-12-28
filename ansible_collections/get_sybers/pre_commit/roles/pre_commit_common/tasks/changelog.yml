@@ -1,0 +1,10 @@
+---
+- name: changelog | Judge the form that a release reads
+  ansible.builtin.include_role:
+    name: get_sybers.pre_commit.pre_commit_unit
+    tasks_from: judge
+  loop:
+    - "{{ pre_commit_common_changelog_finding }}"
+  loop_control:
+    loop_var: pre_commit_unit_finding
+    label: "{{ pre_commit_unit_finding['name'] }}"

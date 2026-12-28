@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- `pre_commit_common` holds the changelog to the form that a release reads.
 - Add `get_sybers.pre_commit.lint_repository` and its roles: `pre_commit_find` finds the languages of a repository by
   their own files, `pre_commit_unit` holds what the lint roles share, and `pre_commit_common`, `pre_commit_go`, `pre_commit_ansible`
   and `pre_commit_container` hold the checks. What a repository brings along runs as `balrogsgate-lint`, an account

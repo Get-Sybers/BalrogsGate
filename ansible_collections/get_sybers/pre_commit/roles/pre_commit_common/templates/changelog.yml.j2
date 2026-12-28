@@ -1,0 +1,69 @@
+{# Each changelog, in the form of Keep a Changelog: what is next under [Unreleased], and below it the versions, the newest first. Of what
+    is released only the headings count, and that the newest has notes: a release takes both from here. #}
+{% set version = '## \\[\\d+\\.\\d+\\.\\d+\\] - \\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])( \\[YANKED\\])?$' %}
+{% set next = '## [Unreleased]' %}
+{% set kinds = ['Added', 'Changed', 'Deprecated', 'Removed', 'Fixed', 'Security'] %}
+{% set found = namespace(problems=[]) %}
+{% for path, text in __pre_commit_common_changelogs.items() %}
+{#   ---- the rows that matter: each heading, and the first item and the first line of prose after one #}
+{%   set at = namespace(rows=[], fenced=false, last='') %}
+{%   for line in text.splitlines() %}
+{%     set fence = line is match('(```|~~~)') %}
+{%     set kind = 'section' if line is match('## ') else 'group' if line is match('### ') else 'item' if line is match('[-*+] ') else 'prose' %}
+{%     if fence %}
+{%       set at.fenced = not at.fenced %}
+{%     endif %}
+{%     if not at.fenced and not fence and line | trim and line is not match('\\s') and (kind in ['section', 'group'] or kind != at.last) %}
+{%       set at.rows = at.rows + [{'line': loop.index, 'kind': kind, 'text': line | trim}] %}
+{%       set at.last = kind %}
+{%     endif %}
+{%   endfor %}
+{%   set sections = at.rows | selectattr('kind', 'equalto', 'section') | list %}
+{%   set wrong = namespace(rows=[], newest=[], groups=[], section='', released=false) %}
+{%   if sections | selectattr('text', 'equalto', next) | length == 0 %}
+{%     set wrong.rows = [[1, 'There is no section ' ~ next ~ '. What comes next is written there.']] %}
+{%   endif %}
+{%   for row in at.rows %}
+{%     set after = at.rows[loop.index] if loop.index < at.rows | length else {'kind': 'end'} %}
+{%     if row['kind'] == 'section' %}
+{%       set first = row == sections | first %}
+{%       if row['text'] == next %}
+{%         if not first %}
+{%           set wrong.rows = wrong.rows + [[row['line'], next ~ ' is the first section, and there is one of it.']] %}
+{%         endif %}
+{%       elif row['text'] is not match(version) %}
+{%         set wrong.rows = wrong.rows + [[row['line'], 'This heading has to read ' ~ next ~ ' or ## [X.Y.Z] - YYYY-MM-DD.']] %}
+{%       else %}
+{%         set number = (row['text'] | ansible.builtin.regex_findall('\\d+'))[:3] | map('int') | list %}
+{%         if not wrong.released and after['kind'] in ['section', 'end'] %}
+{%           set wrong.rows = wrong.rows + [[row['line'], 'Version ' ~ number | join('.') ~ ' has no notes, and its release takes them from here.']] %}
+{%         elif wrong.newest and number >= wrong.newest %}
+{%           set wrong.rows = wrong.rows + [[row['line'], 'Version ' ~ number | join('.') ~ ' stands below ' ~ wrong.newest | join('.') ~ '. The newest comes first, and each once.']] %}
+{%         endif %}
+{%         set wrong.newest = number %}
+{%       endif %}
+{%       set wrong.section = row['text'] %}
+{%       set wrong.released = wrong.released or row['text'] != next %}
+{%     elif wrong.section == next and row['kind'] == 'group' %}
+{%       set name = row['text'][4:] | trim %}
+{%       if name not in kinds %}
+{%         set wrong.rows = wrong.rows + [[row['line'], name ~ ' is none of ' ~ kinds | join(', ') ~ '.']] %}
+{%       elif name in wrong.groups %}
+{%         set wrong.rows = wrong.rows + [[row['line'], 'There is a heading ' ~ name ~ ' under ' ~ next ~ ' already.']] %}
+{%       elif after['kind'] not in ['item', 'prose'] %}
+{%         set wrong.rows = wrong.rows + [[row['line'], 'Nothing stands under ' ~ name ~ '.']] %}
+{%       endif %}
+{%       set wrong.groups = wrong.groups + [name] %}
+{%     elif wrong.section == next and row['kind'] == 'item' and not wrong.groups %}
+{%       set wrong.rows = wrong.rows + [[row['line'], 'An entry stands under one of ' ~ kinds | join(', ') ~ '.']] %}
+{%     endif %}
+{%   endfor %}
+{%   for line, text in wrong.rows %}
+{%     set found.problems = found.problems + [{'file': path, 'line': line, 'text': text}] %}
+{%   endfor %}
+{% endfor %}
+name: changelog
+title: Changelog
+problems: {{ found.problems | ansible.builtin.to_json }}
+notes:
+  - {{ (__pre_commit_common_changelogs | length ~ ' changelog(s) were held to the form that a release reads.') | ansible.builtin.to_json }}

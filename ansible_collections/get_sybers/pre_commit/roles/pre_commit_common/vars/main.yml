@@ -98,6 +98,17 @@ __pre_commit_common_before: >-
      | reject('search', pre_commit_common_elsewhere) | list }}
 pre_commit_common_documents_finding: "{{ lookup('ansible.builtin.template', 'documents.yml.j2') | ansible.builtin.from_yaml }}"
 
+# ---- the changelogs. One that antsibull-changelog writes from fragments has a form of its own, which pre_commit_ansible checks.
+__pre_commit_common_changelog_files: >-
+  {{ pre_commit_common_tracked | select('search', '(^|/)CHANGELOG\.md$') | reject('search', pre_commit_common_elsewhere)
+     | reject('in', pre_commit_common_tracked | select('search', '(^|/)changelogs/config\.ya?ml$')
+                    | map('ansible.builtin.regex_replace', 'changelogs/config\.ya?ml$', 'CHANGELOG.md') | list)
+     | map('ansible.builtin.regex_replace', '^', pre_commit_common_source ~ '/') | select('file') | list }}
+__pre_commit_common_changelogs: >-
+  {{ dict(__pre_commit_common_changelog_files | map('relpath', pre_commit_common_source)
+     | zip(query('ansible.builtin.file', *__pre_commit_common_changelog_files))) }}
+pre_commit_common_changelog_finding: "{{ lookup('ansible.builtin.template', 'changelog.yml.j2') | ansible.builtin.from_yaml }}"
+
 # ---- the comments. __pre_commit_common_counted is what scc has counted.
 # Prose and data have no comments to budget, and counting them would hide the share of the others.
 pre_commit_common_uncounted:

@@ -116,7 +116,7 @@ stage has one of its own. The play has two steps:
 
 | Role | Finds | Has to be there as well | Lints |
 | --- | --- | --- | --- |
-| `pre_commit_common` | Every repository | Nothing | The hooks that the screen has not run, Markdown among them, links, spelling, [documents that keep up](#documents-that-keep-up), the comment budget |
+| `pre_commit_common` | Every repository | Nothing | The hooks that the screen has not run, Markdown among them, links, spelling, [documents that keep up](#documents-that-keep-up), [the changelog](#the-changelog), the comment budget |
 | `pre_commit_go` | `go.mod` | `go.sum`, unless the module requires nothing; `.golangci.yml` in the module's folder, in one above it or under `.github/`; golangci-lint's version among the hooks | Structure, gofmt, `go vet`, `go mod tidy`, golangci-lint |
 | `pre_commit_ansible` | `galaxy.yml` | `ansible.cfg` and a `test-requirements.txt` or `requirements.txt`, beside it or at the root; `requirements.yml` beside it; ansible-lint's version among the hooks | ansible-lint, build, and where their files are there the pins, the changelog and sanity |
 | `pre_commit_container` | `Dockerfile` and `Containerfile`, also with a name before or behind | Nothing | hadolint, the version of a changed image |
@@ -154,7 +154,7 @@ stage has one of its own. The play has two steps:
   and the row stands in the table of `pre_commit_find`. No workflow and no other role changes.
 - **No role starts a shell.** A role runs a linter as a row of its table, and a test
   holds the row to the flags of the step in the workflows above. Four checks need no
-  linter: the comment budget, the documents, the version of an image and the structure of a
+  linter: the comment budget, the documents, the changelog, the version of an image and the structure of a
   Go module. Their roles work them out with tasks and templates. The older workflows make the
   same four in Bash, and both are held to the same faults.
 - **What lies below** `testdata/`, `vendor/`, `third_party/` or `node_modules/` is not
@@ -348,6 +348,18 @@ to the files. Nobody has to write a list: what there is, is found by its own fil
 
 `current: false` turns the check off. It knows names and not meaning: that a sentence is still
 true is for whoever reviews the change.
+
+## The changelog
+
+The lint gate holds every `CHANGELOG.md` to the form that [a release reads](caller-implementation.md#releasing-the-version-the-changelog-names):
+
+- `## [Unreleased]` is the first section, and there is one. It may be empty.
+- Its entries stand under Added, Changed, Deprecated, Removed, Fixed or Security, each once and none of them empty.
+- Below it stand the versions as `## [X.Y.Z] - YYYY-MM-DD`, the newest first and each once. `[YANKED]` may follow.
+- The newest version has notes, for its release takes them from there.
+
+To release, rename `## [Unreleased]` to the version and put a new, empty one above it. What is in older versions is not
+read. A changelog that `antsibull-changelog` writes is checked by that instead. `changelog: false` switches the check off.
 
 ## Comment budget
 
