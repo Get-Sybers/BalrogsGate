@@ -128,9 +128,9 @@ collections.each do |dir|
     end
   end
   Dir["#{dir}/extensions/molecule/shared/*.yml"].each { |file| load(file).each { |play| judge(file, play["tasks"], collection) } }
-  Dir["#{dir}/extensions/molecule/shared/tasks/*.yml"].each { |file| judge(file, load(file), collection) }
+  Dir["#{dir}/extensions/molecule/*/tasks/*.yml"].each { |file| judge(file, load(file), collection) }
   Dir["#{dir}/playbooks/*.yml"].each do |file|
-    wrong(file, "1b", "a playbook is named verb_noun") unless File.basename(file, ".yml").match?(/\A(?:check|compare|deploy|find|lint|plan|raise)_[a-z_]+\z/)
+    wrong(file, "1b", "a playbook is named verb_noun") unless File.basename(file, ".yml").match?(/\A(?:check|compare|deploy|find|install|lint|plan|raise)_[a-z_]+\z/)
     load(file).each do |play|
       next if play.key?("ansible.builtin.import_playbook")
       wrong(file, "4b", "#{play['name']}: roles and tasks in one play") if play.key?("roles") && play.key?("tasks")

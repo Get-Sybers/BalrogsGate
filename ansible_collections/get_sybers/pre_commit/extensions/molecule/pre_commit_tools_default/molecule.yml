@@ -1,0 +1,40 @@
+---
+# A machine with the runner's jq, another yq of its own, and an older one from the last time: the runner's yq takes the place of
+# both, and its own jq is left as it is.
+prerun: false
+driver:
+  name: default
+platforms:
+  - name: machine
+provisioner:
+  name: ansible
+  playbooks:
+    destroy: ../shared/destroy.yml
+    prepare: prepare.yml
+  env:
+    ANSIBLE_COLLECTIONS_PATH: ${MOLECULE_PROJECT_DIRECTORY}/../../..
+    ANSIBLE_INJECT_FACTS_AS_VARS: "false"
+    # The stand-in for GitHub is on this machine.
+    no_proxy: 127.0.0.1
+    PATH: ${MOLECULE_SCENARIO_DIRECTORY}/testdata/machine:${PATH}
+  inventory:
+    group_vars:
+      all:
+        ansible_connection: local
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+        pre_commit_source: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/run/source"
+        pre_commit_work: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/run/work"
+        pre_commit_tools_folder: "{{ pre_commit_work }}/tools"
+        pre_commit_tools_github: http://127.0.0.1:{{ __pre_commit_tools_port }}
+        pre_commit_tools_delay: 0
+        __pre_commit_tools_port: 18491
+        pre_commit_tools_lists: "{{ pre_commit_tools_github }}/images"
+# Without idempotence: this role deploys nothing, so no second run has anything to prove.
+scenario:
+  test_sequence:
+    - destroy
+    - syntax
+    - prepare
+    - converge
+    - verify
+    - destroy

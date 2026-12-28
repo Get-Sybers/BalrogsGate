@@ -1,0 +1,34 @@
+---
+- name: Converge
+  hosts: all
+  gather_facts: true
+  gather_subset:
+    - "!all"
+    - "!min"
+    - platform
+    - user
+  tasks:
+    - name: Expect each to be refused
+      ansible.builtin.include_tasks: tasks/refuse.yml
+      loop:
+        - list: changed
+          tools:
+            - yq
+        - list: dishonest
+          tools:
+            - yq
+        - list: unpublished
+          tools:
+            - yq
+        - list: unlisted
+          tools:
+            - yq
+        - list: missing
+          tools:
+            - yq
+        - list: unlisted
+          tools:
+            - hammer
+      loop_control:
+        loop_var: __pre_commit_tools_case
+        label: "{{ __pre_commit_tools_case['list'] }}, {{ __pre_commit_tools_case['tools'] | first }}"

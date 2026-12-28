@@ -1,0 +1,14 @@
+---
+# The tools that the steps of the workflows take from GitHub's runner, in its versions, for a machine that is none.
+- name: Install the tools of the runner
+  hosts: localhost
+  gather_facts: true
+  gather_subset:
+    - "!all"
+    - "!min"
+    - platform
+    - user
+  tags:
+    - always
+  roles:
+    - role: get_sybers.pre_commit.pre_commit_tools

@@ -1,0 +1,27 @@
+---
+- name: Answer in GitHub's place
+  ansible.builtin.import_playbook: ../shared/serve.yml
+
+- name: Leave what an earlier run has installed
+  hosts: all
+  gather_facts: true
+  gather_subset:
+    - "!all"
+    - "!min"
+    - user
+  tasks:
+    - name: Make the folder of the tools
+      ansible.builtin.file:
+        path: "{{ pre_commit_tools_folder }}/bin"
+        state: directory
+        owner: "{{ ansible_facts['user_id'] }}"
+        group: "{{ ansible_facts['user_gid'] }}"
+        mode: "0755"
+
+    - name: Put an older yq there
+      ansible.builtin.copy:
+        src: older
+        dest: "{{ pre_commit_tools_folder }}/bin/yq"
+        owner: "{{ ansible_facts['user_id'] }}"
+        group: "{{ ansible_facts['user_gid'] }}"
+        mode: "0755"

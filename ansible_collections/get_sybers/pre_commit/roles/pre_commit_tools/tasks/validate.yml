@@ -1,0 +1,19 @@
+---
+- name: validate | Require a folder, a runner and tools that this role knows
+  ansible.builtin.assert:
+    that:
+      - pre_commit_tools_folder is match('^/')
+      - pre_commit_tools_runner is match('^ubuntu-[0-9]{2}[.][0-9]{2}\Z')
+      - pre_commit_tools_names | difference(pre_commit_tools_releases | list) | length == 0
+    fail_msg: >-
+      pre_commit_tools_folder has to be an absolute path, pre_commit_tools_runner a label such as ubuntu-24.04, and
+      pre_commit_tools_names may name {{ pre_commit_tools_releases | join(', ') }}.
+    quiet: true
+
+- name: validate | Require a machine that the tools are built for
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['system'] in ['Darwin', 'Linux']
+      - ansible_facts['architecture'] in pre_commit_tools_machines
+    fail_msg: The tools are built for Linux and macOS on x86_64 and arm64, and this is {{ ansible_facts['system'] }} on {{ ansible_facts['architecture'] }}.
+    quiet: true

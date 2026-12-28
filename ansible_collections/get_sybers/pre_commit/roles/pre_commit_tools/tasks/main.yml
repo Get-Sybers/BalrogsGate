@@ -1,0 +1,15 @@
+---
+- name: Validate the inputs
+  ansible.builtin.import_tasks: validate.yml
+
+- name: Read which versions the runner has
+  ansible.builtin.import_tasks: image.yml
+
+- name: Make the folders
+  ansible.builtin.import_tasks: folders.yml
+
+- name: Give this machine each tool in that version
+  ansible.builtin.include_tasks: tool.yml
+  loop: "{{ pre_commit_tools_names }}"
+  loop_control:
+    loop_var: __pre_commit_tools_name

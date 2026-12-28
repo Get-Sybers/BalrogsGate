@@ -1,0 +1,17 @@
+---
+# The folder that gets the tools, as an absolute path. Its folder `bin` belongs in front of the PATH. Without a safe default
+# for it, the inventory has to give it.
+# pre_commit_tools_folder:
+# The runner whose versions count, by its label in `runs-on`.
+pre_commit_tools_runner: ubuntu-24.04
+# The tools that the steps of the workflows take from the runner and whose version decides what they answer.
+pre_commit_tools_names:
+  - jq
+  - yq
+# GitHub renews the image of a runner about every week, and with it the list of what is in it.
+pre_commit_tools_lists: https://raw.githubusercontent.com/actions/runner-images/main/images/ubuntu
+pre_commit_tools_github: https://github.com
+# Seconds before a request that failed is made again.
+pre_commit_tools_delay: 5
+pre_commit_tools_owner: "{{ ansible_facts['user_id'] }}"
+pre_commit_tools_group: "{{ ansible_facts['user_gid'] }}"

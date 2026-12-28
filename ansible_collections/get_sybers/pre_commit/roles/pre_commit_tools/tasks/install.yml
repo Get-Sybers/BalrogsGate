@@ -1,0 +1,65 @@
+---
+# In: __pre_commit_tools_name, whose version tasks/image.yml has read.
+- name: install | Read the checksums that its project publishes for {{ __pre_commit_tools_name }}
+  ansible.builtin.uri:
+    url: "{{ __pre_commit_tools_address }}/{{ __pre_commit_tools_release['checksums'] }}"
+    return_content: true
+  register: __pre_commit_tools_sums
+  until: __pre_commit_tools_sums is succeeded
+  retries: 3
+  delay: "{{ pre_commit_tools_delay }}"
+  check_mode: false
+
+- name: install | Require one for this machine and {{ __pre_commit_tools_name }}
+  ansible.builtin.assert:
+    that: __pre_commit_tools_checksum is match('^[0-9a-f]{64}\Z')
+    fail_msg: "{{ __pre_commit_tools_address }} has no checksum of {{ __pre_commit_tools_program }}: look at how the project names its files now."
+    quiet: true
+
+- name: install | Say in a dry run what would be installed of {{ __pre_commit_tools_name }}
+  ansible.builtin.debug:
+    msg: "{{ __pre_commit_tools_address }}/{{ __pre_commit_tools_program }}"
+  changed_when: true
+  when: ansible_check_mode
+
+- name: install | Install it
+  when: not ansible_check_mode
+  block:
+    - name: install | Download {{ __pre_commit_tools_name }}
+      ansible.builtin.get_url:
+        url: "{{ __pre_commit_tools_address }}/{{ __pre_commit_tools_program }}"
+        dest: "{{ __pre_commit_tools_path }}"
+        checksum: sha256:{{ __pre_commit_tools_checksum }}
+        owner: "{{ pre_commit_tools_owner }}"
+        group: "{{ pre_commit_tools_group }}"
+        mode: "0755"
+      register: __pre_commit_tools_download
+      until: __pre_commit_tools_download is succeeded
+      retries: 3
+      delay: "{{ pre_commit_tools_delay }}"
+
+    # Asked before it is put on the path, so that nothing gets there that is not what the runner has.
+    - name: install | Ask the download for its version of {{ __pre_commit_tools_name }}
+      ansible.builtin.command:
+        argv:
+          - "{{ __pre_commit_tools_path }}"
+          - --version
+      register: __pre_commit_tools_installed
+      changed_when: false
+
+    - name: install | Require the version of the runner of {{ __pre_commit_tools_name }}
+      ansible.builtin.assert:
+        that: __pre_commit_tools_installed['stdout'] is search(__pre_commit_tools_stated)
+        fail_msg: >-
+          {{ __pre_commit_tools_address }}/{{ __pre_commit_tools_program }} calls itself {{ __pre_commit_tools_installed['stdout'] }}, and
+          {{ pre_commit_tools_runner }} has {{ __pre_commit_tools_version }}.
+        quiet: true
+
+    - name: install | Put on the path {{ __pre_commit_tools_name }}
+      ansible.builtin.file:
+        src: "{{ __pre_commit_tools_path }}"
+        dest: "{{ pre_commit_tools_folder }}/bin/{{ __pre_commit_tools_name }}"
+        state: link
+        force: true
+        owner: "{{ pre_commit_tools_owner }}"
+        group: "{{ pre_commit_tools_group }}"

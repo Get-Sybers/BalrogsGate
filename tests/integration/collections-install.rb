@@ -33,6 +33,6 @@ Dir.mktmpdir("import-") do |dir|
     fail!("#{stage}: what checks the collection is no part of it: #{more}") unless more.empty?
   end
   out, status = Open3.capture2e(env, "ansible-playbook", "-i", "localhost,", "--list-tasks", "site.yml", chdir: dir)
-  fail!("a playbook does not import the plays by their names: #{out}") unless status.success? && plays.size == 8
+  fail!("a playbook does not import the plays by their names: #{out}") unless status.success? && plays.size == 9
 end
 puts "collections install: ok"

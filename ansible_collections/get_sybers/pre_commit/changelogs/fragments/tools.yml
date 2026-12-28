@@ -1,0 +1,3 @@
+---
+added:
+  - install_tools - a playbook that gives a machine the tools of GitHub's runner, in the versions that the runner has.

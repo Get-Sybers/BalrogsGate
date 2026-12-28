@@ -1,0 +1,23 @@
+---
+# In: __pre_commit_tools_name. A tool that this machine has in the version of the runner is taken as it is.
+- name: tool | Require a version in the list of {{ __pre_commit_tools_name }}
+  ansible.builtin.assert:
+    that: __pre_commit_tools_version | length > 0
+    fail_msg: "GitHub's list of what {{ pre_commit_tools_runner }} has names no version of {{ __pre_commit_tools_name }}: {{ __pre_commit_tools_list }}"
+    quiet: true
+
+- name: tool | Ask this machine for its {{ __pre_commit_tools_name }}
+  ansible.builtin.command:
+    argv:
+      - "{{ __pre_commit_tools_name }}"
+      - --version
+  environment:
+    PATH: "{{ pre_commit_tools_folder }}/bin:{{ lookup('ansible.builtin.env', 'PATH') }}"
+  register: __pre_commit_tools_present
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: tool | Install the one of the runner where it is another one
+  ansible.builtin.include_tasks: install.yml
+  when: __pre_commit_tools_present['stdout'] is not search(__pre_commit_tools_stated)

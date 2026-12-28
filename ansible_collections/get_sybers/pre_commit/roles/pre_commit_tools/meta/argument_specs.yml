@@ -1,0 +1,31 @@
+---
+argument_specs:
+  main:
+    short_description: Give a machine the tools of GitHub's runner, in the versions that the runner has.
+    options:
+      pre_commit_tools_folder:
+        type: path
+        required: true
+        description: Absolute path of the folder that gets the tools. Its folder bin belongs in front of the PATH.
+      pre_commit_tools_runner:
+        type: str
+        description: The runner whose versions count, by its label in runs-on.
+      pre_commit_tools_names:
+        type: list
+        elements: str
+        description: The tools, each by the name that GitHub's list and the command line have for it.
+      pre_commit_tools_lists:
+        type: str
+        description: Address of the folder in which GitHub keeps the list of what is in each image.
+      pre_commit_tools_github:
+        type: str
+        description: Address of the site that serves the releases.
+      pre_commit_tools_delay:
+        type: int
+        description: Seconds before a request that failed is made again.
+      pre_commit_tools_owner:
+        type: str
+        description: Owner of what is installed.
+      pre_commit_tools_group:
+        type: str
+        description: Group of what is installed.
