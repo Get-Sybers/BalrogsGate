@@ -94,13 +94,26 @@ __pre_commit_common_before: >-
      | reject('search', pre_commit_common_elsewhere) | list }}
 pre_commit_common_documents_finding: "{{ lookup('ansible.builtin.template', 'documents.yml.j2') | ansible.builtin.from_yaml }}"
 
-# The lists that pip installs, and the short ones that they are compiled from. A package is held by its checksums, or by the commit
-# that Git takes it from.
+# The lists that pip installs, by their name or by their folder, and the short ones that they are compiled from. A package is held by
+# its checksums, or by the commit that Git takes it from.
 __pre_commit_common_python_lists: >-
-  {{ pre_commit_common_tracked | select('search', '(^|/)[^/]*requirements[^/]*\.txt$') | reject('search', pre_commit_common_elsewhere) | list }}
+  {{ pre_commit_common_tracked | select('search', '(^|/)([^/]*requirements[^/]*|requirements/[^/]+)\.txt$')
+     | reject('search', pre_commit_common_elsewhere) | list }}
 __pre_commit_common_python_sources: >-
-  {{ pre_commit_common_tracked | select('search', '(^|/)[^/]*requirements[^/]*\.in$') | reject('search', pre_commit_common_elsewhere) | list }}
+  {{ pre_commit_common_tracked | select('search', '(^|/)([^/]*requirements[^/]*|requirements/[^/]+)\.in$')
+     | reject('search', pre_commit_common_elsewhere) | list }}
 pre_commit_common_package_held: '--hash=sha(256|384|512):[0-9a-f]{64}|@ *git\+https:[^ ;#]+@([0-9a-f]{40}|[0-9a-f]{64})(#[^ ;]*)?\s*(;.*)?$'
+# The image that a step starts: the first name with a tag, or the first variable, behind `docker run`, `pull` or `create`, once the
+# options that look alike are gone.
+__pre_commit_common_docker_valued:
+  - -u|--user|-w|--workdir|-e|--env|--env-file|--entrypoint
+  - -p|--publish|-h|--hostname|--add-host|--network
+  - -v|--volume|--mount|--tmpfs
+  - --name|-l|--label
+pre_commit_common_docker_options: "({{ __pre_commit_common_docker_valued | join('|') }})[= ]+(\"[^\"]*\"|'[^']*'|\\S+)"
+pre_commit_common_docker_image: '(?<=[\s"''])(\$\S+|[a-z][\w./-]*(?::\d+/[\w./-]+)?:\w[\w.-]*(?:@sha256:[0-9a-f]+)?(?=[\s"'']|$))'
+# What a job builds itself has no digest that it could name.
+pre_commit_common_docker_built: '(?:\s-t|--tag|\bdocker tag \S+)[= ]+["'']?([^\s"'']+)'
 pre_commit_common_checksums_finding: "{{ lookup('ansible.builtin.template', 'checksums.yml.j2') | ansible.builtin.from_yaml }}"
 
 # The changelogs. One that antsibull-changelog writes from fragments has a form of its own, which pre_commit_ansible checks.

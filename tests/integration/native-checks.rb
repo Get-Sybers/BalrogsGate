@@ -110,6 +110,11 @@ CASES = {
     "another name" => [{ "ci/test-requirements-3.txt" => "a==1\n" }, {}, "file=ci/test-requirements-3.txt,line=1"],
     "a workflow with digests" => [*flow.call("container: node:20#{DIGEST}\nservices:\n  db:\n    image: redis#{DIGEST}\nsteps:\n  - uses: actions/checkout@v1\n  - uses: docker://alpine#{DIGEST}\n"), nil],
     "a workflow that is told" => [*flow.call("container:\n  image: ${{ matrix.image }}\n"), nil], "a call" => [*flow.call("uses: ./.github/workflows/b.yml\nwith:\n  image: x\n"), nil],
+    "a folder of lists" => [{ "ci/requirements/python.txt" => "a==1\n", "ci/requirements/tool.txt" => "0.77.4\n", "ci/requirements/short.in" => "a\n" }, {}, "file=ci/requirements/python.txt,line=1,title=Checksums::1 package(s)"],
+    "a command" => [*flow.call("steps:\n  - run: docker run --rm --volume \"$PWD:/src:ro\" -u root:root -p 8080:80 swift:6.4.2 swift format a:b\n"), "line=6,title=Checksums::swift:6.4.2 has no digest"],
+    "a command over lines" => [*flow.call("steps:\n  - run: |\n      docker pull \"localhost:5000/a/b:1.0\"\n      docker run --rm \\\n        redis:7#{DIGEST} true\n"), "line=7,title=Checksums::localhost:5000/a/b:1.0 has no digest"],
+    "a command with digests" => [*flow.call("steps:\n  - run: docker run --rm redis:7#{DIGEST} redis-cli a:b && docker run --rm \"$IMAGE\" x:y\n"), nil],
+    "what a job builds" => [*flow.call("steps:\n  - run: docker build -t greeting:test --tag \"greeting:b\" .\n  - run: docker run --rm greeting:test && docker run --rm greeting:b\n"), nil],
     "a box" => [*flow.call("container: node:20\n"), "file=.github/workflows/a.yml,line=5,title=Checksums::node:20 has no digest"], "a box in full" => [*flow.call("container:\n  image: node:20\n"), "line=6,title=Checksums::node:20 has no digest"],
     "a service" => [*flow.call("services:\n  db:\n    image: redis:7-alpine\n"), "line=7,title=Checksums::redis:7-alpine has no digest"], "a step" => [*flow.call("steps:\n  - uses: docker://alpine:3\n"), "line=6,title=Checksums::docker://alpine:3 has no digest"]
   },

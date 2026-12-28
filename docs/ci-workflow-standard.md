@@ -340,8 +340,9 @@ slopMop's.
 
 An image is named by its digest behind its tag, as in `debian:trixie-slim@sha256:<digest>`,
 because a tag can be given to another one. The lint gate reads what a Dockerfile builds on,
-copies from and mounts, with the defaults of its variables put in, and what a workflow
-runs in. A stage of the same file, `scratch` and what a Bake file makes need none. The line
+copies from and mounts, with the defaults of its variables put in, what a workflow
+runs in, and what its steps start with `docker run`, `pull` or `create`. A stage of the same
+file, `scratch`, what a Bake file makes and what the job builds itself need none. The line
 `# syntax=` fetches a program that runs at every build: leave it out, and Docker takes the
 syntax that it has.
 
@@ -358,7 +359,7 @@ pip installs nothing without one, in whatever list it stands: `--require-hashes`
 for the lists of BalrogsGate and for those of a caller. It builds nothing either, because
 a build fetches more packages, and nobody checks those: a package that has no wheel is
 named in the list with `--no-binary`. The lint gate reads every `*requirements*.txt` of a
-repository. A short list that another one is compiled from needs no checksums, and a package
+repository, and every `.txt` in a folder `requirements/`. A short list that another one is compiled from needs no checksums, and a package
 that Git takes from a full commit needs none either.
 
 The environments of tox-ansible are made the same way. By itself it takes `ansible-core`
