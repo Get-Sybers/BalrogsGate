@@ -388,5 +388,5 @@ fail!("every gate opens when all pass") unless ends(CALLER).values.uniq == ["suc
   CHAIN.each_key { |id| fail!("#{id} ends in #{ending}, and all_green passes") if passes.call(ends(CALLER, id => ending)) }
 end
 own = load(".github/workflows/ci.yml")["jobs"]
-fail!("BalrogsGate goes through the same gates in the same order") unless own.dig("gate-lint", "needs").include?("gate-screen") && CHAIN.keys.all? { |id| own.dig("gate-#{id}", "uses") == "./.github/workflows/reusable-gate-#{id}.yml" }
+fail!("BalrogsGate goes through the same gates in the same order") unless own.dig("lint", "needs") == ["screen"] && CHAIN.keys.all? { |id| own.dig(id, "uses") == "./.github/workflows/reusable-gate-#{id}.yml" }
 puts "gates: ok"

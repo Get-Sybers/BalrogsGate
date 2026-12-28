@@ -317,7 +317,8 @@ jobs:
             golangci-lint run "${config[@]}" --build-tags "$set" ./...
           done
 
-  test:
+  # It holds what the caller grants, `issues: write` or nothing: to name it here would break who does not grant it.
+  test: # zizmor: ignore[excessive-permissions]
     needs:
       - lint
     uses: ./.github/workflows/reusable-gate-test-go.yml
