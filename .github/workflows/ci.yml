@@ -1,20 +1,15 @@
 ---
-# BalrogsGate's own CI, built from its reusable planner, docs tier and verdict:
-# changes, docs -> lint -> every gate that can be run on something here -> verdict
-# -> all_green. Documentation runs only the docs tier; any workflow change runs
-# everything. `lint-tier` runs the lint tier on this repository and `checks` both
-# tiers in one job, `gate-screen` and `gate-lint` are the gates of templates/ci.yml
-# in their order, `molecule` runs the scenarios of the roles behind the second,
-# `test` runs the tests through the conform gate, `ansible` the
-# Ansible gate on the stand-in collection under tests/collections/, `go`,
-# `version` and `release-go` the Go gate and the two release workflows on the
-# stand-in module under tests/gomodule/, `image` and `image-version` the
-# container gate and the version rule on the stand-in images under tests/images/,
-# `shell` the shell gate with this repository's lint, and `links` the link check
-# without its report, so a change to any of them is run here.
+# BalrogsGate's own CI, in the stages that it gives to every repository:
 #
-# It runs on every pull request and on every push to main, so that the commit a
-# release is cut from is a commit a run has judged.
+#   screen ─> lint ─> the tests ─> all_green
+#
+# Every check stands in one stage, and a stage starts once the one before it has passed. `screen` and `lint` run for every
+# change, because the second reads the documents as well; the tests are left out where `changes` says that they are not needed.
+# `molecule` runs the scenarios of the roles and `test` the scripts of tests/. `go`, `ansible`, `collection` and `image` are
+# the test gates on the stand-ins under tests/ and on a collection of this repository.
+#
+# A release calls this file, and with `release-checks` what only a release needs: .github/workflows/release-checks.yml. A pull
+# request runs that as well when it changes one of the workflows in it.
 name: CI
 
 on:
@@ -26,6 +21,12 @@ on:
       - main
   merge_group:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      release-checks:
+        description: Run what only a release needs as well
+        type: boolean
+        default: false
 
 permissions:
   contents: none
@@ -68,82 +69,18 @@ jobs:
         .github/pull_request_template.md
         .github/dependabot.yml
         .github/rulesets/*
-      # `not-run` would name here what this repository's own CI cannot run. Nothing is left. A template holds no steps:
-      # tests/templates.rb holds each of its calls to the workflow it names, as GitHub does before it starts a run. And
-      # four workflows that no job here calls are run by a test from their first step to their last, with a stand-in for
-      # GitHub: reusable-release-image.yml by tests/release-image-registry.rb against a registry on the runner,
-      # reusable-update.yml by tests/update-run.rb, reusable-release.yml and reusable-rules.yml by
-      # tests/controller-run.rb. What is left of them is GitHub's own part: the question to the owner, the bake of a
-      # real template, the login to GHCR, the signature and the attestation.
+      # `not-run` would name here what this repository's own CI cannot run. Nothing is left: tests/changes.rb holds each
+      # workflow to a job that calls it, or to a test that runs it whole.
 
-  docs:
-    uses: ./.github/workflows/reusable-docs.yml
-    permissions:
-      contents: read
-
-  lint:
-    name: Lint
-    needs:
-      - changes
-    # Runs unless the plan said in so many words that it is not needed.
-    if: needs.changes.outputs.run != 'false'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: stable
-          cache: false
-      - name: actionlint and shellcheck
-        run: bash .github/scripts/lint.sh
-
-  # The lint tier its callers run, on this repository, with the files that every
-  # repository must have.
-  lint-tier:
-    needs:
-      - changes
-      - lint
-      - docs
-    if: needs.changes.outputs.run != 'false'
-    uses: ./.github/workflows/reusable-lint.yml
-    permissions:
-      contents: read
-
-  # The same checks in one job, as a private repository calls them.
-  checks:
-    needs:
-      - changes
-      - lint
-      - docs
-    if: needs.changes.outputs.run != 'false'
-    uses: ./.github/workflows/reusable-checks.yml
-    permissions:
-      contents: read
-
-  # The gates of templates/ci.yml, each the gate for the next. The lint gate finds the
-  # stand-ins under tests/ and the collection of its own controller by itself.
-  gate-screen:
-    needs:
-      - changes
-      - lint
-      - docs
-    if: needs.changes.outputs.run != 'false'
+  screen:
     uses: ./.github/workflows/reusable-gate-screen.yml
     permissions:
       contents: read
 
-  gate-lint:
+  # It finds the stand-ins under tests/ and the collections by itself.
+  lint:
     needs:
-      - changes
-      - gate-screen
-    if: needs.changes.outputs.run != 'false'
+      - screen
     uses: ./.github/workflows/reusable-gate-lint.yml
     permissions:
       contents: read
@@ -158,7 +95,6 @@ jobs:
     needs:
       - changes
       - lint
-      - docs
     if: needs.changes.outputs.run != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -192,7 +128,6 @@ jobs:
     needs:
       - changes
       - lint
-      - docs
     if: needs.changes.outputs.run != 'false'
     uses: ./.github/workflows/reusable-conform.yml
     permissions:
@@ -203,48 +138,13 @@ jobs:
       python-requirements: ansible_collections/get_sybers/pre_commit/requirements.txt
       timeout-minutes: 20
 
-  # The Ansible gate, run with every part of it on the stand-in collection.
-  # ansible-lint covers the whole repository, its own collections included.
-  ansible:
-    needs:
-      - changes
-      - lint
-      - docs
-    if: needs.changes.outputs.run != 'false'
-    uses: ./.github/workflows/reusable-ansible.yml
-    permissions:
-      contents: read
-    with:
-      collection: tests/collections/ansible_collections/get_sybers/standin
-      requirements: tests/collections/ansible_collections/get_sybers/standin/test-requirements.txt
-      molecule: true
-      integration: true
-
-  # The Ansible gate on a collection of BalrogsGate's own, as on that of any other repository: on `merge`, because it needs
-  # another one of this repository. `gate-lint` lints all four
-  # and runs their sanity tests, and the unit tests are the same in each. The scenarios have the job `molecule`, which has
-  # the token that one of them needs.
-  collection:
-    needs:
-      - changes
-      - lint
-      - docs
-    if: needs.changes.outputs.run != 'false'
-    uses: ./.github/workflows/reusable-ansible.yml
-    permissions:
-      contents: read
-    with:
-      collection: ansible_collections/get_sybers/merge
-      requirements: ansible_collections/get_sybers/merge/test-requirements.txt
-
-  # The Go gate, run on the stand-in module with every input it takes.
+  # The test gate of Go, on the stand-in module with every input it takes.
   go:
     needs:
       - changes
       - lint
-      - docs
     if: needs.changes.outputs.run != 'false'
-    uses: ./.github/workflows/reusable-go.yml
+    uses: ./.github/workflows/reusable-gate-test-go.yml
     permissions:
       contents: read
     with:
@@ -254,48 +154,42 @@ jobs:
       cross: windows/amd64 darwin/arm64
       fuzz-seconds: 30
 
-  # The release workflow, run without publishing: it reads the version the
-  # stand-in module's changelog names, holds greet.go to it and looks its tag
-  # up. With `contents: read` it could not make a release if it tried.
-  version:
+  # The test gate of Ansible, with every part of it, on the stand-in collection.
+  ansible:
     needs:
       - changes
       - lint
-      - docs
     if: needs.changes.outputs.run != 'false'
-    uses: ./.github/workflows/reusable-release-version.yml
+    uses: ./.github/workflows/reusable-gate-test-ansible.yml
     permissions:
       contents: read
     with:
-      changelog: tests/gomodule/CHANGELOG.md
-      names: tests/gomodule/greet.go
-      go-modules: tests/gomodule
-      publish: false
+      collection: tests/collections/ansible_collections/get_sybers/standin
+      requirements: tests/collections/ansible_collections/get_sybers/standin/test-requirements.txt
+      molecule: true
+      integration: true
 
-  # The GoReleaser workflow, run without publishing: it builds the archives of the
-  # stand-in module and checks them. With `contents: read` it could not upload
-  # them if it tried; the attestation and the upload are what is left to a caller.
-  release-go:
+  # The same gate on a collection of BalrogsGate's own: on `merge`, because it needs another one of this repository. The unit
+  # tests are the same in all four, and the scenarios have the job `molecule`, which has the token that one of them needs.
+  collection:
     needs:
       - changes
       - lint
-      - docs
     if: needs.changes.outputs.run != 'false'
-    uses: ./.github/workflows/reusable-release-go.yml
+    uses: ./.github/workflows/reusable-gate-test-ansible.yml
     permissions:
       contents: read
     with:
-      directory: tests/gomodule
-      publish: false
+      collection: ansible_collections/get_sybers/merge
+      requirements: ansible_collections/get_sybers/merge/test-requirements.txt
 
-  # The container gate, run on the two stand-in images.
+  # The test gate of images, on the two stand-ins.
   image:
     needs:
       - changes
       - lint
-      - docs
     if: needs.changes.outputs.run != 'false'
-    uses: ./.github/workflows/reusable-container.yml
+    uses: ./.github/workflows/reusable-gate-test-container.yml
     permissions:
       contents: read
     with:
@@ -304,44 +198,53 @@ jobs:
       version-arg: IMAGE_VERSION
       test-script: tests/images/{image}/test.sh
 
-  # The version rule, held to the same images.
-  image-version:
-    needs:
-      - changes
-      - lint
-      - docs
-    if: needs.changes.outputs.run != 'false'
-    uses: ./.github/workflows/reusable-image-version.yml
+  # Whether to run what only a release needs: when a release asks for it, and when a pull request changes a part of it.
+  asked:
+    name: Are the release checks asked for
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
-    with:
-      version-arg: IMAGE_VERSION
+    timeout-minutes: 10
+    outputs:
+      release-checks: ${{ steps.asked.outputs.release-checks }}
+    steps:
+      - name: Checkout the change and its base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Look at what was asked for and what was changed
+        id: asked
+        env:
+          ASKED: ${{ inputs.release-checks == true }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          # The workflows that release-checks.yml calls, and those that they call. A gate is run by its own job above.
+          own=(release-checks.yml)
+          for _ in 1 2; do
+            mapfile -t own < <({ printf '%s\n' "${own[@]}"; (cd .github/workflows && grep -hoE 'uses: \./\.github/workflows/[a-z-]+\.yml' "${own[@]}" | sed 's|.*/||'); } | grep -v '^reusable-gate-' | sort -u)
+          done
+          answer="$ASKED"
+          if [[ "$ASKED" != true && "$EVENT" == pull_request ]]; then
+            while IFS= read -r changed; do
+              for file in "${own[@]}"; do
+                if [[ "$changed" == ".github/workflows/$file" ]]; then
+                  echo "changed: $file"
+                  answer=true
+                fi
+              done
+            done < <(git diff --name-only --no-renames HEAD^1)
+          fi
+          echo "release-checks=$answer" | tee -a "$GITHUB_OUTPUT"
 
-  # The shell gate: it installs its tools and runs this repository's lint with them.
-  shell:
+  release-checks:
     needs:
-      - changes
       - lint
-      - docs
-    if: needs.changes.outputs.run != 'false'
-    uses: ./.github/workflows/reusable-shell.yml
+      - asked
+    if: needs.asked.outputs.release-checks == 'true'
+    uses: ./.github/workflows/release-checks.yml
     permissions:
       contents: read
-    with:
-      target: lint
-
-  # The link check, run without its report. A broken link does not fail it.
-  links:
-    needs:
-      - changes
-      - lint
-      - docs
-    if: needs.changes.outputs.run != 'false'
-    uses: ./.github/workflows/reusable-links.yml
-    permissions:
-      contents: read
-    with:
-      report: false
 
   # Does not block: it names each changed file that no CI job runs.
   tested:
@@ -357,30 +260,25 @@ jobs:
     if: ${{ always() }}
     needs:
       - changes
-      - docs
+      - screen
       - lint
-      - lint-tier
-      - checks
-      - gate-screen
-      - gate-lint
       - molecule
       - test
+      - go
       - ansible
       - collection
-      - go
-      - version
-      - release-go
       - image
-      - image-version
-      - shell
-      - links
+      - asked
+      - release-checks
     uses: ./.github/workflows/reusable-all-green.yml
     permissions:
       contents: none
     with:
       results: ${{ toJSON(needs) }}
-      # Only a plan that said `false` lets the planned jobs off.
-      not-needed: ${{ needs.changes.outputs.run == 'false' && 'lint lint-tier checks gate-screen gate-lint molecule test ansible collection go version release-go image image-version shell links' || '' }}
+      # Only a plan that said `false` lets the tests off, and only an answer that says `false` the release checks.
+      not-needed: >-
+        ${{ needs.changes.outputs.run == 'false' && 'molecule test go ansible collection image' || '' }}
+        ${{ needs.asked.outputs.release-checks == 'false' && 'release-checks' || '' }}
 
   all_green:
     name: all_green

@@ -3,16 +3,15 @@
 # next: a job starts only when every job it needs has passed, so nothing
 # expensive runs on a change that something cheap refuses.
 #
-#   screen ─> lint ─> all_green
+#   screen ─> lint ─> your tests ─> all_green
 #
 # The order stands here and nowhere else, and this file is the same in every
 # repository. The lint gate finds the languages by their own files, such as go.mod
 # or galaxy.yml, and lints what is there. A gate of the repository's own is a job
 # that is put in, with its name under `needs` of what has to wait for it.
 #
-# It holds the linting. The gate of the tests is to follow: until it does, a
-# repository with tests keeps the ci-*.yml of its stack, or puts its technology gates
-# behind `lint` as docs/caller-implementation.md shows.
+# It holds the linting. A repository with tests puts the test gate of its stack behind
+# `lint`, such as reusable-gate-test-go.yml: docs/caller-implementation.md shows how.
 # Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
 name: CI
 

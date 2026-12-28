@@ -1,0 +1,93 @@
+---
+# What only a release needs, and no pull request that does not touch it: the workflows that repositories call which have not
+# moved to the gates yet, and the two that release. Each is run on this repository or on a stand-in under tests/. ci.yml calls
+# this file once `lint` has passed.
+name: Release checks
+
+on:
+  workflow_call:
+
+permissions:
+  contents: none
+
+jobs:
+  docs-tier:
+    uses: ./.github/workflows/reusable-docs.yml
+    permissions:
+      contents: read
+
+  lint-tier:
+    uses: ./.github/workflows/reusable-lint.yml
+    permissions:
+      contents: read
+
+  # Both tiers in one job, as a private repository calls them.
+  checks:
+    uses: ./.github/workflows/reusable-checks.yml
+    permissions:
+      contents: read
+
+  # The linting of these three, and that they call the test gate behind it. The gates have their own jobs in ci.yml, with
+  # every input that they take.
+  go:
+    uses: ./.github/workflows/reusable-go.yml
+    permissions:
+      contents: read
+    with:
+      platforms: '["ubuntu-24.04"]'
+      tags: slow
+
+  ansible:
+    uses: ./.github/workflows/reusable-ansible.yml
+    permissions:
+      contents: read
+    with:
+      collection: tests/collections/ansible_collections/get_sybers/standin
+      requirements: tests/collections/ansible_collections/get_sybers/standin/test-requirements.txt
+
+  image:
+    uses: ./.github/workflows/reusable-container.yml
+    permissions:
+      contents: read
+    with:
+      bake-file: tests/images/docker-bake.hcl
+      bake-target: default
+      version-arg: IMAGE_VERSION
+      test-script: tests/images/{image}/test.sh
+
+  image-version:
+    uses: ./.github/workflows/reusable-image-version.yml
+    permissions:
+      contents: read
+    with:
+      version-arg: IMAGE_VERSION
+
+  # It installs its tools and runs this repository's lint with them.
+  shell:
+    uses: ./.github/workflows/reusable-shell.yml
+    permissions:
+      contents: read
+    with:
+      target: lint
+
+  # Without publishing: it reads the version that the changelog of the stand-in module names, holds greet.go to it and
+  # looks its tag up. With `contents: read` it could not make a release if it tried.
+  version:
+    uses: ./.github/workflows/reusable-release-version.yml
+    permissions:
+      contents: read
+    with:
+      changelog: tests/gomodule/CHANGELOG.md
+      names: tests/gomodule/greet.go
+      go-modules: tests/gomodule
+      publish: false
+
+  # Without publishing: it builds the archives of the stand-in module and checks them. The attestation and the upload are
+  # what is left to a caller.
+  release-go:
+    uses: ./.github/workflows/reusable-release-go.yml
+    permissions:
+      contents: read
+    with:
+      directory: tests/gomodule
+      publish: false

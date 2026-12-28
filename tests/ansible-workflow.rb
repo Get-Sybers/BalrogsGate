@@ -4,10 +4,16 @@ require "tmpdir"
 require "yaml"
 
 root = File.expand_path("..", __dir__)
-workflow = YAML.safe_load_file(File.join(root, ".github/workflows/reusable-ansible.yml"))
-jobs = workflow.fetch("jobs")
-collection = jobs.fetch("collection")
-shape = collection.fetch("steps").find { |item| item["id"] == "matrices" } or raise "collection: missing the step that shapes the matrices"
+# reusable-ansible.yml lints and then calls the test gate, which stands by itself behind reusable-gate-lint.yml. They are read as one.
+workflow, gate = %w[reusable-ansible.yml reusable-gate-test-ansible.yml].map { |file| YAML.safe_load_file(File.join(root, ".github/workflows", file)) }
+handed = (gate["on"] || gate[true]).dig("workflow_call", "inputs").keys
+raise "the older one has to call the gate with every input, and with tox off as well" unless workflow.dig("jobs", "test") ==
+  { "needs" => %w[collection sanity], "if" => "${{ !failure() && !cancelled() }}", "uses" => "./.github/workflows/reusable-gate-test-ansible.yml",
+    "permissions" => { "contents" => "read" }, "with" => handed.to_h { |name| [name, "${{ inputs.#{name} }}"] } }
+jobs = workflow.fetch("jobs").except("test").merge(gate.fetch("jobs"))
+collection, environments = jobs.fetch("collection"), jobs.fetch("environments")
+finds = { "sanity" => ["collection", collection], "unit" => ["environments", environments], "integration" => ["environments", environments] }
+shaped = ->(job) { job.fetch("steps").find { |item| item["id"] == "matrices" } or raise "missing the step that shapes the matrices" }
 
 {
   "sanity" => "sanity",
@@ -15,17 +21,18 @@ shape = collection.fetch("steps").find { |item| item["id"] == "matrices" } or ra
   "integration" => "integration"
 }.each do |job_name, scope|
   step_id = "#{scope}-matrix"
-  output = collection.fetch("outputs").fetch("#{scope}-envs")
+  finder, from = finds.fetch(scope)
+  output = from.fetch("outputs").fetch("#{scope}-envs")
   raise "#{scope}: output must come from the shaped tox matrix" unless output == "${{ steps.matrices.outputs.#{scope} }}"
 
-  step = collection.fetch("steps").find { |item| item["id"] == step_id }
+  step = from.fetch("steps").find { |item| item["id"] == step_id }
   raise "#{scope}: missing tox-ansible matrix generation step" unless step
   raise "#{scope}: matrix must use caller tox configuration" unless step["run"].include?("--conf tox-ansible.ini --gh-matrix --matrix-scope #{scope}")
-  raise "#{scope}: the shaping step must read the tox matrix" unless shape.dig("env", scope.upcase) == "${{ steps.#{step_id}.outputs.envlist }}"
+  raise "#{scope}: the shaping step must read the tox matrix" unless shaped.call(from).dig("env", scope.upcase) == "${{ steps.#{step_id}.outputs.envlist }}"
 
   job = jobs.fetch(job_name)
   raise "#{job_name}: must run every generated tox environment" unless
-    job.dig("strategy", "matrix") == { "include" => "${{ fromJSON(needs.collection.outputs.#{scope}-envs) }}" }
+    job.dig("strategy", "matrix") == { "include" => "${{ fromJSON(needs.#{finder}.outputs.#{scope}-envs) }}" }
   python = job.fetch("steps").find { |item| item["uses"].to_s.start_with?("actions/setup-python@") }
   versions = python.fetch("with").fetch("python-version").lines.map(&:strip)
   raise "#{job_name}: install matrix Python before activating toolchain Python" unless
@@ -34,48 +41,45 @@ shape = collection.fetch("steps").find { |item| item["id"] == "matrices" } or ra
   raise "#{job_name}: must execute the matrix environment" unless run && run.dig("env", "TOX_ENV") == "${{ matrix.env }}"
 end
 
-raise "unit: must wait for collection and sanity" unless jobs.fetch("unit").fetch("needs").sort == %w[collection sanity]
-raise "integration: must wait for collection and unit" unless jobs.fetch("integration").fetch("needs").sort == %w[collection unit]
-# Integration is skipped only when the caller switched it off: an empty matrix fails in `collection`.
+raise "integration: must wait for the unit tests" unless jobs.fetch("integration").fetch("needs").sort == %w[environments unit]
+# Integration is skipped only when the caller switched it off: an empty matrix fails in `environments`.
 raise "integration: only the caller's input may skip it" unless jobs.dig("integration", "if") == "inputs.integration"
-raise "collection: the shaping step must know whether integration was asked for" unless shape.dig("env", "WANT_INTEGRATION") == "${{ inputs.integration }}"
+raise "environments: the shaping step must know whether integration was asked for" unless shaped.call(environments).dig("env", "WANT_INTEGRATION") == "${{ inputs.integration }}"
 
 # The matrices as tox-ansible writes them, shaped into one name and one Python to an entry.
 def tox(*names) = JSON.generate(names.map { |name| { "description" => name, "factors" => name.split("-"), "name" => name, "python" => name[/py(\d\.\d+)/, 1] } })
 
-def matrices(script, sanity:, unit:, integration: "", want: "false")
+def matrices(job, **given)
   Dir.mktmpdir("ansible-matrices-") do |dir|
     output = File.join(dir, "output")
-    env = { "SANITY" => sanity, "UNIT" => unit, "INTEGRATION" => integration, "WANT_INTEGRATION" => want, "GITHUB_OUTPUT" => output }
-    out, err, status = Open3.capture3(env, "bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script)
+    env = { "WANT_INTEGRATION" => "false", "INTEGRATION" => "", "GITHUB_OUTPUT" => output }.merge(given.transform_keys { |key| key == :want ? "WANT_INTEGRATION" : key.to_s.upcase })
+    out, err, status = Open3.capture3(env, "bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", job.fetch("steps").find { |item| item["id"] == "matrices" }.fetch("run"))
     written = File.exist?(output) ? File.read(output).lines.to_h { |line| line.chomp.split("=", 2) } : {}
     [status.success?, written.transform_values { |value| JSON.parse(value) }, out + err]
   end
 end
 
-script = shape.fetch("run")
 sanity = tox("sanity-py3.13-2.21", "sanity-py3.12-2.19")
 unit = tox("unit-py3.13-2.21")
-ok, written, out = matrices(script, sanity: sanity, unit: unit)
-raise "the matrices were not shaped:\n#{out}" unless ok && written == {
-  "sanity" => [{ "env" => "sanity-py3.13-2.21", "python" => "3.13" }, { "env" => "sanity-py3.12-2.19", "python" => "3.12" }],
-  "unit" => [{ "env" => "unit-py3.13-2.21", "python" => "3.13" }], "integration" => []
-}
-ok, written, out = matrices(script, sanity: sanity, unit: unit, integration: tox("integration-py3.13-2.21"), want: "true")
+ok, written, out = matrices(collection, sanity: sanity)
+raise "the sanity matrix was not shaped:\n#{out}" unless ok && written == { "sanity" => [{ "env" => "sanity-py3.13-2.21", "python" => "3.13" }, { "env" => "sanity-py3.12-2.19", "python" => "3.12" }] }
+ok, written, out = matrices(environments, unit: unit)
+raise "the unit matrix was not shaped:\n#{out}" unless ok && written == { "unit" => [{ "env" => "unit-py3.13-2.21", "python" => "3.13" }], "integration" => [] }
+ok, written, out = matrices(environments, unit: unit, integration: tox("integration-py3.13-2.21"), want: "true")
 raise "the integration matrix was not shaped:\n#{out}" unless ok && written["integration"] == [{ "env" => "integration-py3.13-2.21", "python" => "3.13" }]
 # Asked for and not there: a failure, never a skipped job.
 ["[]", ""].each do |empty|
-  ok, written, out = matrices(script, sanity: sanity, unit: unit, integration: empty, want: "true")
+  ok, written, out = matrices(environments, unit: unit, integration: empty, want: "true")
   raise "integration was asked for, found nothing and passed" if ok || !written.empty?
   raise "the missing integration tests must be named:\n#{out}" unless
     out.include?("::error::tox-ansible found no integration environment. integration is on: add tests under tests/integration, or call with integration: false.")
 end
-{ "sanity" => { sanity: "[]", unit: unit }, "unit" => { sanity: sanity, unit: "" } }.each do |scope, given|
-  ok, written, out = matrices(script, **given)
+{ "sanity" => [collection, { sanity: "[]" }], "unit" => [environments, { unit: "" }] }.each do |scope, (job, given)|
+  ok, written, out = matrices(job, **given)
   raise "an empty #{scope} matrix passed" if ok || !written.empty?
   raise "the empty #{scope} matrix must be named:\n#{out}" unless out.include?("::error::tox-ansible found no #{scope} environment.")
 end
-ok, = matrices(script, sanity: JSON.generate([{ "name" => "sanity", "python" => 3.13 }]), unit: unit)
+ok, = matrices(collection, sanity: JSON.generate([{ "name" => "sanity", "python" => 3.13 }]))
 raise "a matrix entry without a name and a Python as text passed" if ok
 
 install = collection.fetch("steps").find { |step| step["name"] == "Install toolchain" }
@@ -96,8 +100,11 @@ in_collection = lambda do |job, name|
   found
 end
 { "Pin discipline" => "inputs.pins", "Changelog fragments" => "inputs.changelog", "Build artifact" => nil,
-  "Generate supported sanity environments" => "inputs.tox", "Generate supported unit environments" => "inputs.tox" }.each do |name, condition|
+  "Generate supported sanity environments" => "inputs.tox" }.each do |name, condition|
   raise "collection: #{name}: only the caller's input may leave it out" unless in_collection.call("collection", name)["if"] == condition
+end
+{ "unit" => "inputs.tox", "integration" => "inputs.integration" }.each do |scope, condition|
+  raise "environments: only the caller's input may leave out #{scope}" unless in_collection.call("environments", "Generate supported #{scope} environments")["if"] == condition
 end
 in_collection.call("sanity", "Run tox-ansible sanity environment")
 in_collection.call("unit", "Run tox-ansible unit environment")
@@ -106,7 +113,7 @@ in_collection.call("molecule", "Every Molecule scenario")
 %w[sanity unit].each { |job| raise "#{job}: only the caller's input may skip it" unless jobs.dig(job, "if") == "inputs.tox" }
 # Without tox the unit job is skipped, and a job that waits for a skipped one is skipped with it unless it says otherwise.
 raise "molecule: must run whenever it was asked for and nothing before it failed" unless
-  jobs.dig("molecule", "if") == "${{ !failure() && !cancelled() && inputs.molecule }}" && jobs.dig("molecule", "needs") == %w[collection unit]
+  jobs.dig("molecule", "if") == "${{ !failure() && !cancelled() && inputs.molecule }}" && jobs.dig("molecule", "needs") == %w[environments unit]
 
 def step_run(body, env: {}, files: {}, tools: {})
   Dir.mktmpdir("ansible-gate-") do |dir|
@@ -126,12 +133,12 @@ def step_run(body, env: {}, files: {}, tools: {})
     [status.success?, File.read(calls).lines.map(&:chomp), out + err]
   end
 end
-body = ->(name) { collection.fetch("steps").find { |item| item["name"] == name }.fetch("run") }
+body = ->(name, job = collection) { job.fetch("steps").find { |item| item["name"] == name }.fetch("run") }
 
 # What is switched off is written in the caller, and nothing that is there can be switched off.
 on = { "COLLECTION" => "a/b", "PINS" => "true", "CHANGELOG" => "true", "TOX" => "true", "INTEGRATION" => "false" }
 off = on.merge("PINS" => "false", "CHANGELOG" => "false", "TOX" => "false")
-agree = ->(env, files) { step_run(body.call("The inputs agree"), env: env, files: files) }
+agree = ->(env, files, job = collection) { step_run(body.call("The inputs agree", job), env: env, files: files) }
 bare = { "a/b/galaxy.yml" => "x\n" }
 full = bare.merge("a/b/scripts/check_pins.py" => "", "a/b/changelogs/config.yaml" => "", "a/b/tox-ansible.ini" => "")
 { "the standard layout" => [on, full], "a collection without its parts" => [off, bare], "a part that is missing and on fails in its own step" => [on, bare] }.each do |what, (env, files)|
@@ -143,6 +150,10 @@ end
   "integration without tox" => [off.merge("INTEGRATION" => "true"), bare, "integration is on and tox is off"] }.each do |what, (env, files, message)|
   ok, _, out = agree.call(env, files)
   raise "inputs: #{what} was accepted" if ok || !out.include?("::error::") || !out.include?(message)
+  # The gate asks the same of what it takes itself. Pins and fragments are the linter's.
+  passed, _, said = agree.call(env, files, environments)
+  mine = !message.match?(/pins|changelog/)
+  raise "inputs of the gate: #{what}: #{said}" if passed == mine || (mine && !said.include?(message))
 end
 
 pin = { ".github/.pre-commit-config.yaml" => "repos:\n  - repo: https://github.com/ansible/ansible-lint\n    rev: v26.11.1\n" }
@@ -162,7 +173,7 @@ end
 ok, calls, out = step_run(body.call("Install pinned collections"), env: { "COLLECTION" => "." }, tools: { "ansible-galaxy" => "exit 1", "sleep" => "" })
 raise "collections: three failures passed: #{calls}" if ok || calls.grep(/^ansible-galaxy/).size != 3 || !out.include?("in three attempts")
 # Where they are given to an environment, only what is in it counts as installed: a collection of the same repository is in sight.
-given = YAML.safe_load_file(File.join(__dir__, "../.github/workflows/reusable-ansible.yml"))["jobs"].values.flat_map { |job| job["steps"] || [] }.select { |step| step["run"].to_s.include?('-p "$RUNNER_TEMP/collections"') }
+given = jobs.values.flat_map { |job| job["steps"] || [] }.select { |step| step["run"].to_s.include?('-p "$RUNNER_TEMP/collections"') }
 raise "an environment lacks what the repository holds" unless given.size == 3 && given.all? { |step| step.dig("env", "ANSIBLE_COLLECTIONS_PATH") == "${{ runner.temp }}/collections" }
 
 puts "ansible workflow: ok"

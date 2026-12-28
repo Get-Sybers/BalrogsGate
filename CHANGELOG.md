@@ -10,6 +10,7 @@ The versions up to v0.9.0 are described in their [releases](https://github.com/G
 ### Added
 
 - `templates/ci.yml`, a CI in which one gate opens the next: `reusable-gate-screen.yml`, then `reusable-gate-lint.yml`. The second finds the languages of a repository by itself and does all its linting.
+- A test gate each for Go, Ansible and images, to stand behind the lint gate: `reusable-gate-test-go.yml`, `reusable-gate-test-ansible.yml` and `reusable-gate-test-container.yml`. They lint nothing. The older workflows lint and then call them.
 - The collections `pre_commit`, `pull_request`, `merge` and `release` in `ansible_collections/get_sybers/`.
 - A check that the documents keep up with the files, in `reusable-docs.yml`, `reusable-checks.yml` and the lint gate. Every reusable workflow, role, Go command and page of `docs/` has to be named in a document, and nothing that a pull request takes away. **It can turn a repository red that was green:** name what it lists, or set `current: false`.
 - A check of `CHANGELOG.md` in the lint gate, so that a release can read it: `## [Unreleased]` first, with its entries under Added, Changed, Deprecated, Removed, Fixed or Security, and below it `## [X.Y.Z] - YYYY-MM-DD`, the newest first. `changelog: false` switches it off.

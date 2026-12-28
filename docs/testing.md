@@ -14,8 +14,8 @@ calls BalrogsGate gets.
 ## In BalrogsFurnace
 
 Its [`ci.yml`](https://github.com/Get-Sybers/BalrogsFurnace/blob/main/.github/workflows/ci.yml)
-is what any repository would have. It starts from `templates/ci.yml` and puts the technology
-gates behind the linting:
+is what any repository would have. It starts from `templates/ci.yml` and puts the test gates
+behind the linting:
 
 ```text
 screen ─> lint ─> go, ansible, shell, image ─> all_green
@@ -129,21 +129,24 @@ Its cases are broken on purpose and everybody can read them, so nothing may depe
 
 ## In BalrogsGate itself
 
-`.github/workflows/ci.yml` has the same shape as a caller's, and runs each gate it can on
-something of its own, so a change to one is run by the pull request that makes it:
+`.github/workflows/ci.yml` has the stages that every repository gets, and runs each gate on something of its own:
+
+```text
+screen ─> lint ─> the tests ─> all_green
+```
 
 | Job | Runs | On |
 | --- | --- | --- |
-| `gate-screen`, `gate-lint` | The gates of `templates/ci.yml`, in their order | The whole repository with its stand-ins |
-| `lint-tier`, `checks`, `docs` | The two fast tiers, apart and as the one job of a private repository | The whole repository |
+| `screen`, `lint` | The two gates of `templates/ci.yml`, for every change | The whole repository with its stand-ins |
 | `molecule` | `make molecule`: every scenario of every role | The fixture of each scenario |
 | `test` | The conform gate, `make test` | The scripts in `tests/` |
-| `ansible` | The Ansible gate with every part of it | The stand-in collection under `tests/collections/`; ansible-lint covers the whole repository |
-| `collection` | The Ansible gate | The collection `get_sybers.merge` |
-| `go`, `version`, `release-go` | The Go gate; the version release and the GoReleaser release, both without publishing | The stand-in module under `tests/gomodule/` |
-| `image`, `image-version` | The container gate; the version rule | The stand-in images under `tests/images/` |
-| `shell` | The shell gate | The scripts of BalrogsGate |
-| `links` | The link check, which writes no report on a pull request | The documents |
+| `ansible`, `collection` | The test gate of Ansible | The stand-in collection under `tests/collections/`, and `get_sybers.merge` |
+| `go` | The test gate of Go | The stand-in module under `tests/gomodule/` |
+| `image` | The test gate of images | The stand-in images under `tests/images/` |
+| `release-checks` | What only a release needs | See below |
+
+`.github/workflows/release-checks.yml` runs the workflows for repositories that have not moved to the gates, and the two that
+release. A release calls it. A pull request runs it as well when it changes one of the workflows in it, and no other does.
 
 No scenario runs its role twice. A second run proves a deployment, and nothing here deploys.
 

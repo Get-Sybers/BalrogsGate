@@ -1,7 +1,11 @@
-# Structure of every BalrogsGate workflow and caller template: tiers fire in order,
+# Structure of every BalrogsGate workflow and caller template: the stages follow each other, no check stands in two of them,
 # the verdict judges every job, all_green passes it on, and every external `uses:` is pinned.
+require "fileutils"
+require "open3"
+require "tmpdir"
 require "yaml"
 
+Encoding.default_external = Encoding::UTF_8
 ROOT = File.expand_path("..", __dir__)
 TIER_ONE = %w[changes lint docs].freeze
 TAIL = %w[verdict all_green].freeze
@@ -18,7 +22,7 @@ def waits_for?(jobs, job, tier) = needs(job).any? { |name| name == tier || waits
 # Callers: changes, lint and docs first, technology gate after lint and docs, then the verdict and all_green.
 callers = Dir[File.join(ROOT, "templates/ci-*.yml")].map { |p| p.delete_prefix("#{ROOT}/") }
 fail!("no CI templates") if callers.empty?
-(callers + [".github/workflows/ci.yml"]).each do |path|
+callers.each do |path|
   jobs = load(path).fetch("jobs")
   others = jobs.keys - TAIL - BESIDE - AFTER
   planned = others.select { |name| jobs[name]["if"].to_s.include?("needs.changes.outputs.run") }
@@ -43,9 +47,6 @@ fail!("no CI templates") if callers.empty?
   excuse = "${{ needs.changes.outputs.run == 'false' && '#{planned.join(' ')}' || '' }}"
   fail!("#{path}: verdict must let #{planned} off only when the plan said false") unless verdict.dig("with", "not-needed") == excuse
   # tested says what the checks do not prove. It must never hold up a merge, so nothing waits for it.
-  # BalrogsGate runs it on itself. A caller template gets the job once a job here can run a template:
-  # until then the check would name the template as a file that no CI job runs.
-  fail!("#{path}: no tested job") if path == ".github/workflows/ci.yml" && !jobs.key?("tested")
   if (tested = jobs["tested"])
     fail!("#{path}: tested must wait for the plan alone and run whenever the plan did") unless needs(tested) == ["changes"] && tested["if"].nil?
     fail!("#{path}: tested must call reusable-tested.yml") unless
@@ -66,7 +67,7 @@ fail!("no CI templates") if callers.empty?
   docs = jobs.fetch("docs") { fail!("#{path}: no docs job") }
   fail!("#{path}: docs must not wait for another job") unless needs(docs).empty? && docs["if"].nil?
   fail!("#{path}: docs must call reusable-docs.yml") unless docs["uses"].to_s.match?(%r{(\A\./|/)\.github/workflows/reusable-docs\.yml(@|\z)})
-  # A caller's lint tier runs on every event too; BalrogsGate plans its own lint job.
+  # A caller's lint tier runs on every event too.
   fail!("#{path}: lint must not be planned away") if path.start_with?("templates/") && planned.include?("lint")
   later = others - TIER_ONE
   fail!("#{path}: no gate after lint") if later.empty?
@@ -81,11 +82,73 @@ fail!("no CI templates") if callers.empty?
   fail!("#{path}: every gate after lint must be planned by changes") unless (later - planned).empty?
 end
 
+# BalrogsGate's own CI: screen, then lint, then the tests, and all_green over them. Each stage starts behind the one before it.
+ci = load(".github/workflows/ci.yml")
+own = ci.fetch("jobs")
+TESTS = %w[molecule test go ansible collection image].freeze
+fail!("ci.yml: its jobs are #{own.keys}") unless own.keys.sort == (%w[changes screen lint asked release-checks tested verdict all_green] + TESTS).sort
+fail!("ci.yml: the screen waits for nothing, and lint for the screen; neither can be left out") unless
+  needs(own["screen"]).empty? && needs(own["lint"]) == ["screen"] && %w[screen lint changes asked].none? { |name| own[name].key?("if") }
+TESTS.each do |name|
+  fail!("ci.yml: #{name} starts behind lint, unless the plan said that it is not needed") unless
+    needs(own[name]) == %w[changes lint] && own[name]["if"] == "needs.changes.outputs.run != 'false'"
+end
+fail!("ci.yml: what only a release needs starts behind lint, and only when it is asked for") unless
+  needs(own["release-checks"]) == %w[lint asked] && own["release-checks"]["if"] == "needs.asked.outputs.release-checks == 'true'"
+fail!("ci.yml: the verdict waits for every job but `tested`") unless needs(own["verdict"]).sort == (own.keys - %w[tested verdict all_green]).sort
+fail!("ci.yml: the verdict and all_green always run") unless %w[verdict all_green].all? { |name| own[name]["if"] == "${{ always() }}" }
+fail!("ci.yml: only an answer that says `false` lets a job off") unless own.dig("verdict", "with", "not-needed").split("\n").map(&:strip).join(" ") ==
+  "${{ needs.changes.outputs.run == 'false' && '#{TESTS.join(' ')}' || '' }} ${{ needs.asked.outputs.release-checks == 'false' && 'release-checks' || '' }}"
+fail!("ci.yml: all_green passes on the verdict") unless needs(own["all_green"]) == ["verdict"] && own.dig("all_green", "steps", 0, "run") == 'test "$VERDICT" = success'
+fail!("ci.yml: nothing waits for tested, which blocks nothing") unless needs(own["tested"]) == ["changes"]
+# The release checks run when a release asks for them, and when a pull request changes one of the workflows in them.
+decide = own.dig("asked", "steps").find { |step| step["id"] == "asked" }.fetch("run")
+FLOWS = ".github/workflows".freeze
+answer = lambda do |event, asked, *changed|
+  Dir.mktmpdir("asked-") do |dir|
+    FileUtils.mkdir_p(File.join(dir, FLOWS))
+    FileUtils.cp(Dir[File.join(ROOT, FLOWS, "*.yml")], File.join(dir, FLOWS))
+    git = ->(*args) { system("git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *args, out: File::NULL, exception: true) }
+    git.call("init", "-q")
+    git.call("add", "-A")
+    git.call("commit", "-qm", "base")
+    changed.each { |file| File.write(File.join(dir, file), "# changed\n", mode: "a") }
+    git.call("add", "-A")
+    git.call("commit", "-qm", "change", "--allow-empty")
+    out, status = Open3.capture2e({ "ASKED" => asked.to_s, "EVENT" => event, "GITHUB_OUTPUT" => File.join(dir, "output") }, "bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", decide, chdir: dir)
+    fail!("ci.yml: asked: #{out}") unless status.success?
+    File.read(File.join(dir, "output"))[/\Arelease-checks=(true|false)\n\z/, 1]
+  end
+end
+{ ["workflow_dispatch", true] => "true", ["push", false, "#{FLOWS}/reusable-lint.yml"] => "false", ["pull_request", false] => "false", ["pull_request", false, "README.md"] => "false",
+  ["pull_request", false, "#{FLOWS}/reusable-lint.yml"] => "true", ["pull_request", false, "README.md", "#{FLOWS}/release-checks.yml"] => "true",
+  # One that such a workflow calls in its turn, and a gate, which has a job of its own.
+  ["pull_request", false, "#{FLOWS}/reusable-openssf.yml"] => "true", ["pull_request", false, "#{FLOWS}/reusable-gate-test-go.yml"] => "false" }.each do |given, wanted|
+  got = answer.call(*given)
+  fail!("ci.yml: the release checks for #{given}: #{got.inspect}, and not #{wanted}") unless got == wanted
+end
+# A release calls the stages below it, and publishes only behind them.
+publishing = load(".github/workflows/release.yml").fetch("jobs")
+fail!("release.yml: it has to call ci.yml with the release checks") unless
+  publishing.dig("gates", "uses") == "./.github/workflows/ci.yml" && publishing.dig("gates", "with") == { "release-checks" => true } && publishing.dig("gates", "if") == "${{ inputs.publish }}"
+fail!("release.yml: read, gates, publish, cases, in this order") unless %w[gates publish cases].map { |name| needs(publishing[name]) } == [%w[read], %w[gates], %w[publish]]
+fail!("release.yml: it starts by hand") if load(".github/workflows/release.yml")[true].keys.sort != %w[pull_request workflow_dispatch]
+# No check stands in two stages: a test gate lints nothing.
+LINTERS = /golangci-lint|gofmt|\bgo vet\b|go mod tidy|hadolint|ansible-lint|antsibull-changelog|check_pins|sanity|shellcheck|yamllint|markdownlint/i
+gates = Dir[File.join(ROOT, ".github/workflows/reusable-gate-test-*.yml")]
+fail!("there are #{gates.size} test gates") if gates.size < 3
+gates.each do |file|
+  File.readlines(file).each_with_index { |line, index| fail!("#{File.basename(file)}:#{index + 1}: a test gate lints: #{line.strip}") if !line.match?(/^\s*#/) && line.match?(LINTERS) }
+end
+
 # Reusable workflows: within each, every job after the first waits for an earlier one.
 ORDER = {
-  "reusable-go.yml" => { "lint" => "modules", "test" => %w[modules lint], "fuzz" => %w[modules lint], "fuzz-issues" => "fuzz", "vuln" => %w[modules lint] },
-  "reusable-ansible.yml" => { "sanity" => "collection", "unit" => %w[collection sanity], "molecule" => %w[collection unit], "integration" => %w[collection unit] },
-  "reusable-container.yml" => { "hadolint" => "images", "scan" => %w[images hadolint] },
+  "reusable-gate-test-go.yml" => { "test" => "modules", "fetch" => "modules", "fuzz" => "modules", "fuzz-issues" => "fuzz", "vuln" => "modules" },
+  "reusable-gate-test-ansible.yml" => { "unit" => "environments", "molecule" => %w[environments unit], "integration" => %w[environments unit] },
+  "reusable-gate-test-container.yml" => { "scan" => "images" },
+  "reusable-go.yml" => { "lint" => "modules", "test" => "lint" },
+  "reusable-ansible.yml" => { "sanity" => "collection", "test" => %w[collection sanity] },
+  "reusable-container.yml" => { "hadolint" => "images", "scan" => "hadolint" },
   "reusable-release-image.yml" => { "ask" => "ready", "candidate" => "ready", "publish" => %w[ready candidate], "answer" => %w[ready candidate publish] },
   "reusable-release.yml" => { "test" => "lint", "build" => "test", "deploy-staging" => "build", "deploy-production" => "deploy-staging" }
 }.freeze

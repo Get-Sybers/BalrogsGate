@@ -1,6 +1,7 @@
 ---
 # Releases the version that CHANGELOG.md names, by hand and as in the other repositories. Without `publish` the run shows which
-# version that is and its notes. With it, on main, it makes the tag and the release, and starts the test cases.
+# version that is and its notes. With it, on main, it calls every stage of ci.yml and what only a release needs, and once all
+# of it has passed it makes the tag and the release, and starts the test cases.
 name: Release
 
 on:
@@ -21,8 +22,9 @@ on:
 permissions:
   contents: none
 
+# A name of its own: ci.yml, which this calls, takes the name of the workflow.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: publish-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -33,31 +35,20 @@ jobs:
     with:
       publish: false
 
-  judged:
-    name: CI has passed for this commit
+  # Every stage below this one, and what only a release needs. Nothing is published before all of it has passed.
+  gates:
     needs:
       - read
     if: ${{ inputs.publish }}
-    runs-on: ubuntu-24.04
+    uses: ./.github/workflows/ci.yml
     permissions:
-      checks: read
-    timeout-minutes: 5
-    steps:
-      - name: Require all_green
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          verdict="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=all_green&filter=latest" \
-            --jq '[.check_runs[] | select(.app.slug == "github-actions") | .conclusion // .status] | unique | join(" ")')"
-          echo "all_green: ${verdict:-has not run}"
-          if [[ "$verdict" != success ]]; then
-            echo "::error::CI has not passed for this commit. Release once all_green is green on main."
-            exit 1
-          fi
+      contents: read
+    with:
+      release-checks: true
 
   publish:
     needs:
-      - judged
+      - gates
     uses: ./.github/workflows/reusable-release-version.yml
     permissions:
       contents: write

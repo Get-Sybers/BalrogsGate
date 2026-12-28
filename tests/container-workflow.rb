@@ -8,16 +8,21 @@ require "tmpdir"
 require "yaml"
 
 ROOT = File.expand_path("..", __dir__)
-WORKFLOW = YAML.safe_load_file(File.join(ROOT, ".github/workflows/reusable-container.yml"))
-TEXT = File.read(File.join(ROOT, ".github/workflows/reusable-container.yml"))
-JOBS = WORKFLOW.fetch("jobs")
+# reusable-container.yml lints and then calls the test gate, which stands by itself behind reusable-gate-lint.yml. They are read as one.
+FILES = %w[reusable-container.yml reusable-gate-test-container.yml].map { |file| File.join(ROOT, ".github/workflows", file) }.freeze
+WORKFLOW, GATE = FILES.map { |file| YAML.safe_load_file(file) }
+TEXT = FILES.map { |file| File.read(file) }.join
+JOBS = WORKFLOW.fetch("jobs").slice("images", "hadolint").merge(GATE.fetch("jobs").except("images")).freeze
 INPUTS = (WORKFLOW["on"] || WORKFLOW[true]).dig("workflow_call", "inputs")
 
 def fail!(message) = raise(message)
 def script(job, name) = JOBS.fetch(job).fetch("steps").find { |step| step["name"] == name }&.fetch("run") || fail!("#{job}: no step #{name}")
 
 # Shape: the gate only reads. Publishing is another workflow, so a caller grants no write to check a pull request.
-fail!("the gate must declare no permission for the workflow") unless WORKFLOW["permissions"] == { "contents" => "none" }
+fail!("the gate must declare no permission for the workflow") unless [WORKFLOW, GATE].all? { |flow| flow["permissions"] == { "contents" => "none" } }
+fail!("the two find the images in different ways") unless WORKFLOW.dig("jobs", "images") == GATE.dig("jobs", "images")
+fail!("the older one has to call the gate with every input") unless WORKFLOW.dig("jobs", "scan") ==
+  { "needs" => ["hadolint"], "uses" => "./.github/workflows/reusable-gate-test-container.yml", "permissions" => { "contents" => "read" }, "with" => INPUTS.keys.to_h { |name| [name, "${{ inputs.#{name} }}"] } }
 JOBS.each { |id, job| fail!("#{id}: must only read contents") unless job["permissions"] == { "contents" => "read" } }
 fail!("the gate must not reach a registry") if TEXT.match?(%r{docker/login-action|--push|type=registry|ghcr\.io})
 fail!("a Bake target must be required") unless INPUTS.dig("bake-target", "required") == true

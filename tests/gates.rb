@@ -58,8 +58,7 @@ OTHERWISE = ["Require the markdownlint-cli2 hook in .pre-commit-config.yaml", "M
              "Set up Go", "Set up Python", "Take up the modules and builds of an earlier run", "Cache pinned collections", "Cache tox-ansible environments",
              "Install lychee (checksum pinned)", "Install typos (checksum pinned)", "Install scc (checksum pinned)", "Install hadolint (checksum pinned)",
              "Install golangci-lint from its release", "Install toolchain", "Install pinned collections", "Give them to the environment",
-             "Keep Ansible Galaxy out of reach", "The inputs agree", "Name each environment and its Python for the matrices",
-             "Generate supported unit environments", "Generate supported integration environments"].freeze
+             "Keep Ansible Galaxy out of reach", "The inputs agree", "Name each environment and its Python for the matrix"].freeze
 # A step that is a command: the rows that run it. What each command of the step is told, its rows are told as well.
 AS_ROWS = {
   "Every hook over every file" => ["common", ["hooks"]],

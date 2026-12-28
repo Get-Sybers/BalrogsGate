@@ -1,0 +1,200 @@
+---
+# The test gate of container images. It lints nothing: reusable-gate-lint.yml has done that before it starts.
+# Order: find the images in the caller's Bake file -> build each one for linux/amd64, test it with the caller's own
+# script and scan it.
+# Nothing is published from here, and no job holds more than `contents: read`: reusable-release-image.yml publishes.
+#
+# A repository that holds several images names a group of its Bake file: every target of the group is an image that is
+# built, tested and scanned. The list of images therefore lives in the Bake file and nowhere else.
+#
+# Every build starts without a cache, so the scan judges the base image and
+# the packages of the day, not those of an earlier run.
+#
+# The runner's own Docker builds. An action that sets up a builder would come
+# from outside, and fetch that builder by a tag that moves.
+name: Reusable | Gate | Test | Container
+
+on:
+  workflow_call:
+    inputs:
+      bake-file:
+        description: Docker Bake definition
+        type: string
+        default: docker-bake.hcl
+      bake-target:
+        description: Target of the Bake definition, or a group whose every target is an image of the repository
+        type: string
+        required: true
+      version-arg:
+        description: >-
+          Build argument that holds an image's version in its Dockerfile, as in
+          `ARG NAME=v1.2.3`. Set, every image has to carry a version that way,
+          and every Dockerfile that does has to be an image of the group.
+        type: string
+        default: ""
+      test-script:
+        description: >-
+          Bash script that tests an image once it is built, with {image} for its
+          name, as in {image}/test/contract_test.sh. It gets the reference of the
+          built image in IMAGE. Every image has to have one.
+        type: string
+        default: ""
+
+permissions:
+  contents: none
+
+env:
+  TRIVY_VERSION: "0.77.0"
+  TRIVY_SHA256: "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  images:
+    name: Find the images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      names: ${{ steps.find.outputs.names }}
+      dockerfiles: ${{ steps.find.outputs.dockerfiles }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Every image of the Bake definition
+        id: find
+        env:
+          BAKE_FILE: ${{ inputs.bake-file }}
+          BAKE_TARGET: ${{ inputs.bake-target }}
+          VERSION_ARG: ${{ inputs.version-arg }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$VERSION_ARG" && ! "$VERSION_ARG" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+            echo "::error::version-arg has to be the name of a build argument"
+            exit 1
+          fi
+          definition="$(docker buildx bake --file "$BAKE_FILE" --print "$BAKE_TARGET")"
+          # A group holds targets and other groups. Bake also prints the targets
+          # that an image is only built from: they are no images of their own.
+          images="$(jq -ce --arg name "$BAKE_TARGET" '
+            .group as $groups | .target as $targets
+            | def members: . as $one | ($groups[$one].targets // [$one])
+                | if . == [$one] then $one else .[] | members end;
+            [$name | members] | unique
+            | if . == [] then error("the group holds no target") else . end
+            | map(. as $image | $targets[$image]
+                | {name: $image,
+                   dockerfile: ((.dockerfile // "Dockerfile") as $file
+                     | if $file | startswith("/") then $file
+                       else ((.context // ".") | rtrimstr("/")) + "/" + $file | ltrimstr("./") end)})
+          ' <<< "$definition")"
+          status=0
+          while IFS=$'\t' read -r name dockerfile; do
+            if [[ ! -f "$dockerfile" ]]; then
+              echo "::error::The Dockerfile of the image $name is not in this repository."
+              status=1
+              continue
+            fi
+            version=""
+            if [[ -n "$VERSION_ARG" ]]; then
+              version="$(sed -nE "/^ARG $VERSION_ARG=/{s///p;q}" "$dockerfile")"
+              if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                echo "::error::The Dockerfile of the image $name has to hold its version as 'ARG $VERSION_ARG=vX.Y.Z'."
+                status=1
+              fi
+            fi
+            echo "$name: $dockerfile $version"
+          done < <(jq -r '.[] | [.name, .dockerfile] | @tsv' <<< "$images")
+          # A Dockerfile that holds a version is an image. One the group does not
+          # name would be built by no run, and nothing would say so. An empty
+          # default holds none: a test's stand-in is no image of the repository.
+          if [[ -n "$VERSION_ARG" ]] && jq -e --arg name "$BAKE_TARGET" '(.group[$name].targets // [$name]) != [$name]' <<< "$definition" > /dev/null; then
+            git grep -lzE "^ARG $VERSION_ARG=[\"']?[^\"'[:space:]]" -- '*Dockerfile*' '*Containerfile*' > "$RUNNER_TEMP/versioned" || (( $? == 1 ))
+            while IFS= read -r -d '' dockerfile; do
+              if ! jq -e --arg file "$dockerfile" 'any(.[]; .dockerfile == $file)' <<< "$images" > /dev/null; then
+                echo "::error::A Dockerfile holds $VERSION_ARG and is no image of the group $BAKE_TARGET. Add a target for it to the Bake definition."
+                printf 'It is this file: %q\n' "$dockerfile"
+                status=1
+              fi
+            done < "$RUNNER_TEMP/versioned"
+          fi
+          (( status == 0 )) || exit 1
+          {
+            echo "names=$(jq -c 'map(.name)' <<< "$images")"
+            echo "dockerfiles=$(jq -c 'map(.dockerfile) | unique' <<< "$images")"
+          } >> "$GITHUB_OUTPUT"
+          jq -r '"Images: " + (map(.name) | join(", "))' <<< "$images" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+
+  scan:
+    # Builds and scans. No name of its own: GitHub lists a skipped matrix job
+    # under its name as written, expression and all. A job that runs is named
+    # after its image, and a skipped one is listed as `scan`.
+    needs:
+      - images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(needs.images.outputs.names) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image and load it
+        env:
+          BAKE_FILE: ${{ inputs.bake-file }}
+          IMAGE: ${{ matrix.image }}
+        run: |
+          build() {
+            docker buildx bake \
+              --file "$BAKE_FILE" \
+              --set "$IMAGE.platform=linux/amd64" \
+              --set "$IMAGE.tags=ci-scan:$GITHUB_SHA" \
+              --set "$IMAGE.output=type=docker" \
+              --load \
+              "$IMAGE"
+          }
+          # A build fetches from many places, and each drops a connection now and
+          # then. It is tried once more, and starts at the step that failed.
+          if ! build; then
+            echo "::warning::The build failed and is tried once more."
+            sleep 30
+            build
+          fi
+      # Whether the image works. That it can be built, and that the scan finds no
+      # hole in it, says nothing about that.
+      - name: Test the image
+        env:
+          IMAGE: ci-scan:${{ github.sha }}
+          NAME: ${{ matrix.image }}
+          SCRIPT: ${{ inputs.test-script }}
+        run: |
+          if [[ -z "$SCRIPT" ]]; then
+            echo "::warning title=Not tested::$NAME is built and scanned, and nothing tests whether it works. The input test-script names its test."
+            exit 0
+          fi
+          script="${SCRIPT//\{image\}/$NAME}"
+          if [[ "$script" == /* || "/$script/" == */../* || ! -f "$script" ]]; then
+            echo "::error title=No test::$NAME has no test: $script is no file of this repository."
+            exit 1
+          fi
+          bash "$script"
+      - name: Install trivy (checksum pinned)
+        working-directory: ${{ runner.temp }}
+        run: |
+          tarball="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -fsSLO --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/aquasecurity/trivy/releases/download/v$TRIVY_VERSION/$tarball"
+          echo "$TRIVY_SHA256  $tarball" | sha256sum -c -
+          tar xzf "$tarball" trivy
+          sudo install trivy /usr/local/bin/trivy
+      - name: Vulnerability gate (CRITICAL, HIGH; fixed only)
+        run: trivy image --exit-code 1 --severity CRITICAL,HIGH --ignore-unfixed --no-progress "ci-scan:$GITHUB_SHA"

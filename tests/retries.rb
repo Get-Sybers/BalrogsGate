@@ -46,8 +46,8 @@ def attempts(file, job, name, tool, works_on, env: {}, each: 1, more: "")
   end
 end
 
-[["reusable-go.yml", "vuln", "Install govulncheck", "go", {}],
- *%w[molecule sanity unit integration].map { |job| ["reusable-ansible.yml", job, "Install pinned collections", "ansible-galaxy", { "COLLECTION" => "." }] }].each do |file, job, name, tool, env|
+[["reusable-gate-test-go.yml", "vuln", "Install govulncheck", "go", {}],
+ *%w[molecule sanity unit integration].map { |job| ["reusable-#{job == 'sanity' ? '' : 'gate-test-'}ansible.yml", job, "Install pinned collections", "ansible-galaxy", { "COLLECTION" => "." }] }].each do |file, job, name, tool, env|
   { 1 => [true, 1], 2 => [true, 2], 3 => [true, 3], 4 => [false, 3] }.each do |works_on, (good, tries)|
     ok, tried, out = attempts(file, job, name, tool, works_on, env: env)
     fail!("#{file}: #{name}: works on attempt #{works_on}: #{ok}, #{tried} tries: #{out}") unless ok == good && tried == tries
@@ -65,7 +65,7 @@ end
 
 # An image is built once more, and a build that fails for a reason of its own still fails.
 built = "while (($#)); do [[ \"$1\" == --metadata-file ]] && echo '{\"one\":{\"containerimage.digest\":\"sha256:1\"}}' > \"$2\"; shift; done"
-[["reusable-container.yml", "scan", "Build the image and load it", { "BAKE_FILE" => "b.hcl", "IMAGE" => "one" }],
+[["reusable-gate-test-container.yml", "scan", "Build the image and load it", { "BAKE_FILE" => "b.hcl", "IMAGE" => "one" }],
  ["reusable-release-image.yml", "candidate", WORKFLOWS["reusable-release-image.yml"]["candidate"]["steps"].find { |step| step["run"].to_s.include?("ci-candidate-") }["name"],
   { "BAKE_FILE" => "b.hcl", "BAKE_TARGET" => "one", "IMAGE" => "ghcr.io/owner/repo/one", "PLATFORMS" => "linux/amd64", "GITHUB_RUN_ID" => "1", "GITHUB_RUN_ATTEMPT" => "1" }]].each do |file, job, name, env|
   { 1 => [true, 1], 2 => [true, 2], 3 => [false, 2] }.each do |works_on, (good, tries)|

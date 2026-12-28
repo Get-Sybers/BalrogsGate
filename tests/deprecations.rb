@@ -34,9 +34,9 @@ hook = YAML.safe_load(read(".github/.pre-commit-config.yaml"))["repos"].flat_map
 fail!("the hook ansible-lint has an environment of its own, and does not hold cryptography below #{below}") unless Array(hook["additional_dependencies"]).include?("cryptography<#{below}")
 
 # Every job of the Ansible gate installs under the hold, and a caller's own pin stands.
-jobs = YAML.safe_load(read(".github/workflows/reusable-ansible.yml"))["jobs"].values
+jobs = %w[reusable-ansible.yml reusable-gate-test-ansible.yml].flat_map { |file| YAML.safe_load(read(".github/workflows/#{file}"))["jobs"].values }
 steps = jobs.flat_map { |job| job["steps"] || [] }.select { |step| step["run"].to_s.match?(/pip install -r/) }
-fail!("the Ansible gate installs its toolchain in #{steps.size} jobs, and not in 5") unless steps.size == 5
+fail!("the Ansible gate installs its toolchain in #{steps.size} jobs, and not in 6") unless steps.size == 6
 steps.each do |step|
   { "tox==1\n" => "cryptography<51\n", "cryptography-vectors==1\n" => "cryptography<51\n", "cryptography==51.0.1\n" => nil, "Cryptography >= 50\n" => nil }.each do |pinned, wanted|
     Dir.mktmpdir("hold-") do |dir|

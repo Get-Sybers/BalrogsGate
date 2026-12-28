@@ -8,7 +8,8 @@ require "yaml"
 
 ROOT = File.expand_path("..", __dir__)
 LEVEL = { "none" => 0, "read" => 1, "write" => 2 }.freeze
-CALL = %r{\A(?:\./|Get-Sybers/BalrogsGate/)\.github/workflows/(reusable-[a-z0-9-]+\.yml)(?:@REPLACE_WITH_BALROGSGATE_VERSION)?\z}
+# A release of BalrogsGate calls its own CI, and that calls what only a release needs.
+CALL = %r{\A(?:(?:\./|Get-Sybers/BalrogsGate/)\.github/workflows/(?=reusable-)|\./\.github/workflows/(?=(?:ci|release-checks)\.yml\z))([a-z0-9-]+\.yml)(?:@REPLACE_WITH_BALROGSGATE_VERSION)?\z}
 
 def load(path) = YAML.safe_load_file(File.join(ROOT, path))
 # GitHub reads `permissions: {}` as nothing granted; no key at all is no statement.
@@ -39,6 +40,9 @@ def misfits(caller_workflow, called)
       (passed.keys - secrets.keys).each { |key| problems << "#{id}: #{name} takes no secret #{key}" }
       secrets.each { |key, secret| problems << "#{id}: #{name} needs the secret #{key}" if secret && secret["required"] && !passed.key?(key) }
     end
+    # A reusable workflow that names no permission at all hands on what its own caller grants.
+    on = caller_workflow["on"] || caller_workflow[true]
+    next if !granted(job) && !granted(caller_workflow) && on.is_a?(Hash) && on.keys == ["workflow_call"]
     grant = granted(job) || granted(caller_workflow) or next problems << "#{id}: grants no permission in so many words"
     workflow.fetch("jobs").each do |inner, inner_job|
       asked = granted(inner_job) || granted(workflow) or next # inherits the caller's grant

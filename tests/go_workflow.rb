@@ -13,12 +13,21 @@ end
 
 def fail!(message) = raise(message)
 
-go_workflow = load_workflow(".github/workflows/reusable-go.yml")
-jobs = go_workflow.fetch("jobs")
+# reusable-go.yml lints and then calls the test gate, which stands by itself behind reusable-gate-lint.yml. They are read as one.
+GATE = "reusable-gate-test-go.yml".freeze
+older = load_workflow(".github/workflows/reusable-go.yml")
+go_workflow = load_workflow(".github/workflows/#{GATE}")
+called = older.dig("jobs", "test")
+handed = (go_workflow["on"] || go_workflow[true]).dig("workflow_call", "inputs").keys
+fail!("reusable-go.yml: it has to call the test gate with every input it takes, and hand on what its caller grants") unless
+  called["uses"] == "./.github/workflows/#{GATE}" && called["with"] == handed.to_h { |name| [name, "${{ inputs.#{name} }}"] } && !called.key?("permissions")
+find = ->(flow) { flow.dig("jobs", "modules", "steps").find { |item| item["id"] == "find" } }
+fail!("the two find the modules in different ways") unless find.call(older) == find.call(go_workflow)
+jobs = older.fetch("jobs").slice("modules", "lint").merge(go_workflow.fetch("jobs").except("modules"))
 step = ->(job, name) { jobs.dig(job, "steps").find { |item| item["name"].to_s.start_with?(name) } || fail!("#{job}: missing step #{name}") }
 
 # Native: the gate runs the Go toolchain itself; callers need no Makefile or go.work.
-text = File.read(File.join(ROOT, ".github/workflows/reusable-go.yml"))
+text = %W[reusable-go.yml #{GATE}].map { |file| File.read(File.join(ROOT, ".github/workflows", file)) }.join
 fail!("reusable-go.yml: the Go gate must not run make") if text.match?(/^\s*(run: |)make\b/) || text.include?("make conform")
 fail!("reusable-go.yml: the Go gate must not require go.work") if text.include?("hashFiles('go.work')")
 
@@ -104,7 +113,7 @@ Dir.mktmpdir("go-modules-") do |dir|
 end
 
 # What a caller asks for beside the defaults reaches a step as data, never as script text.
-inputs = (go_workflow["on"] || go_workflow[true]).dig("workflow_call", "inputs")
+inputs = (older["on"] || older[true]).dig("workflow_call", "inputs")
 { "vet-flags" => "string", "tags" => "string", "cross" => "string", "get-accessors" => "boolean" }.each do |name, type|
   fail!("reusable-go.yml: input #{name} must be a #{type} that is off by default") unless
     inputs.dig(name, "type") == type && [false, ""].include?(inputs.dig(name, "default"))
@@ -114,11 +123,11 @@ jobs.each do |id, job|
     fail!("reusable-go.yml: #{id}: an input must reach a script through env") if item["run"].to_s.include?("${{")
   end
 end
-fail!("reusable-go.yml: build-tag sets must be vetted, built and tested") unless
-  ["go vet", "go build -tags", "go test -count=1 -shuffle=on -cover -tags"].all? { |command| step.call("test", "Vet, build and test with each build-tag set")["run"].include?(command) }
+fail!("reusable-go.yml: build-tag sets must be built and tested") unless
+  ["go build -tags", "go test -count=1 -shuffle=on -cover -tags"].all? { |command| step.call("test", "Build and test with each build-tag set")["run"].include?(command) }
 fail!("reusable-go.yml: other platforms must be built with cgo off") unless
   step.call("test", "Build for each other platform")["run"].include?('CGO_ENABLED=0 GOOS="${pair%/*}" GOARCH="${pair#*/}" go build ./...')
-{ "Vet, build and test with each build-tag set" => "inputs.tags != ''", "Build for each other platform" => "inputs.cross != ''" }.each do |name, condition|
+{ "Build and test with each build-tag set" => "inputs.tags != ''", "Build for each other platform" => "inputs.cross != ''" }.each do |name, condition|
   fail!("reusable-go.yml: #{name} must run whenever the caller asked for it") unless step.call("test", name)["if"] == condition
 end
 

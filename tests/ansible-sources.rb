@@ -111,16 +111,17 @@ fail!("everything is told at once: #{found}") if ok || found.size != 2
 
 # The gate: Galaxy is out of reach before anything is installed, and the pinned collections are there before
 # tox-ansible looks for them.
-load("ansible").each do |name, job|
+ansible = load("ansible").except("test").merge(load("gate-test-ansible"))
+ansible.each do |name, job|
   names = job["steps"].map { |item| item["name"] }
   fail!("#{name}: Galaxy has to be out of reach right after the checkout") unless names[0, 2] == ["Checkout", "Keep Ansible Galaxy out of reach"]
-  next if %w[collection molecule].include?(name)
+  next if %w[collection environments molecule].include?(name)
   given = names.index("Give them to the environment")
   fail!("#{name}: the environment has to have the pinned collections before it runs") unless
     given && names[given - 1] == "Install pinned collections" && names[given + 1] == "Run tox-ansible #{name} environment"
 end
 %w[sanity unit integration].each do |name|
-  give = load("ansible").dig(name, "steps").find { |item| item["name"] == "Give them to the environment" }["run"]
+  give = ansible.dig(name, "steps").find { |item| item["name"] == "Give them to the environment" }["run"]
   Dir.mktmpdir("ansible-gate-") do |dir|
     FileUtils.mkdir_p([File.join(dir, "bin"), File.join(dir, "repo"), File.join(dir, "temp/collections/ansible_collections/ansible/posix")])
     site = ".tox/#{name}-py3.13-2.21/lib/python3.13/site-packages/ansible_collections"

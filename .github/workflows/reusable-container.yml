@@ -1,19 +1,8 @@
 ---
-# Container technology gate (handbook §3.5). Order: find the images in the
-# caller's Bake file -> hadolint -> build each one for linux/amd64, test it with
-# the caller's own script and scan it.
-# Nothing is published from here, and no job holds more than `contents: read`:
-# reusable-release-image.yml publishes.
-#
-# A repository that holds several images names a group of its Bake file: every
-# target of the group is an image that is linted, built, tested and scanned. The list
-# of images therefore lives in the Bake file and nowhere else.
-#
-# Every build starts without a cache, so the scan judges the base image and
-# the packages of the day, not those of an earlier run.
-#
-# The runner's own Docker builds. An action that sets up a builder would come
-# from outside, and fetch that builder by a tag that moves.
+# Images in one call, for a repository that has not moved to the gates of templates/ci.yml: hadolint over the Dockerfile
+# of each image of the caller's Bake file, and then reusable-gate-test-container.yml builds, tests and scans it. Behind
+# reusable-gate-lint.yml that gate is called by itself.
+# Nothing is published from here, and no job holds more than `contents: read`.
 name: Reusable | Container
 
 on:
@@ -48,8 +37,6 @@ permissions:
 env:
   HADOLINT_VERSION: "2.17.0"
   HADOLINT_SHA256: "f6b18723466c74b16396a3d9a7018a7822592978a7246ddb6f4e2de1357706b3"
-  TRIVY_VERSION: "0.77.0"
-  TRIVY_SHA256: "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"
 
 defaults:
   run:
@@ -169,71 +156,13 @@ jobs:
           exit "$status"
 
   scan:
-    # Builds and scans. No name of its own: GitHub lists a skipped matrix job
-    # under its name as written, expression and all. A job that runs is named
-    # after its image, and a skipped one is listed as `scan`.
     needs:
-      - images
       - hadolint
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    uses: ./.github/workflows/reusable-gate-test-container.yml
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        image: ${{ fromJSON(needs.images.outputs.names) }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Build the image and load it
-        env:
-          BAKE_FILE: ${{ inputs.bake-file }}
-          IMAGE: ${{ matrix.image }}
-        run: |
-          build() {
-            docker buildx bake \
-              --file "$BAKE_FILE" \
-              --set "$IMAGE.platform=linux/amd64" \
-              --set "$IMAGE.tags=ci-scan:$GITHUB_SHA" \
-              --set "$IMAGE.output=type=docker" \
-              --load \
-              "$IMAGE"
-          }
-          # A build fetches from many places, and each drops a connection now and
-          # then. It is tried once more, and starts at the step that failed.
-          if ! build; then
-            echo "::warning::The build failed and is tried once more."
-            sleep 30
-            build
-          fi
-      # Whether the image works. That it can be built, and that the scan finds no
-      # hole in it, says nothing about that.
-      - name: Test the image
-        env:
-          IMAGE: ci-scan:${{ github.sha }}
-          NAME: ${{ matrix.image }}
-          SCRIPT: ${{ inputs.test-script }}
-        run: |
-          if [[ -z "$SCRIPT" ]]; then
-            echo "::warning title=Not tested::$NAME is built and scanned, and nothing tests whether it works. The input test-script names its test."
-            exit 0
-          fi
-          script="${SCRIPT//\{image\}/$NAME}"
-          if [[ "$script" == /* || "/$script/" == */../* || ! -f "$script" ]]; then
-            echo "::error title=No test::$NAME has no test: $script is no file of this repository."
-            exit 1
-          fi
-          bash "$script"
-      - name: Install trivy (checksum pinned)
-        working-directory: ${{ runner.temp }}
-        run: |
-          tarball="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
-          curl -fsSLO --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/aquasecurity/trivy/releases/download/v$TRIVY_VERSION/$tarball"
-          echo "$TRIVY_SHA256  $tarball" | sha256sum -c -
-          tar xzf "$tarball" trivy
-          sudo install trivy /usr/local/bin/trivy
-      - name: Vulnerability gate (CRITICAL, HIGH; fixed only)
-        run: trivy image --exit-code 1 --severity CRITICAL,HIGH --ignore-unfixed --no-progress "ci-scan:$GITHUB_SHA"
+    with:
+      bake-file: ${{ inputs.bake-file }}
+      bake-target: ${{ inputs.bake-target }}
+      version-arg: ${{ inputs.version-arg }}
+      test-script: ${{ inputs.test-script }}

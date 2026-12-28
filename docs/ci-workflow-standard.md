@@ -17,15 +17,18 @@ template is named after the workflow file it becomes.
 | Plan | `reusable-changes.yml` | Plan whether the technology gate is needed | All `ci-*.yml` |
 | Gate 1 | `reusable-gate-screen.yml` | What refuses a change by itself: the policy of the repository, secrets, workflows. [One gate opens the next](#one-gate-opens-the-next) | `ci.yml` |
 | Gate 2 | `reusable-gate-lint.yml` | All linting, in one job that Ansible drives: find the languages -> install what lints them -> lint everything side by side | `ci.yml` |
+| Gate 3 Go | `reusable-gate-test-go.yml` | per module: build and test on each platform -> fetch it as Go's proxy would serve it; govulncheck; fuzz tests where the caller asks for them. It lints nothing | A job in `ci.yml`: [the tests behind the linting](#the-tests-behind-the-linting) |
+| Gate 3 Ansible | `reusable-gate-test-ansible.yml` | tox-ansible unit matrix -> Molecule, integration matrix. It lints nothing | The same |
+| Gate 3 Container | `reusable-gate-test-container.yml` | build each image of the caller's Bake target or group, test it and scan it (Trivy). It lints nothing and publishes nothing | The same |
 | 1 Lint | `reusable-lint.yml` | Structure, hooks (prek) and that [the common ones](#the-hooks-that-every-repository-runs) are there, [Ansible from GitHub alone](#ansible-comes-from-github), secrets (gitleaks over the history of the commit), comment budget (scc), PR title; run in parallel | All `ci-*.yml` |
 | 1 Lint | `reusable-latest-release.yml` | Every pin of BalrogsGate names its latest release, and Dependabot looks for the next one | The lint tier calls it. A job in the CI of a repository [without that tier](caller-implementation.md#a-repository-with-a-ci-of-its-own) |
 | 1 Lint | `reusable-openssf.yml` | A security policy by which a vulnerability can be reported, private reports switched on, the OpenSSF scan in place | The lint tier calls it. A job in the CI of a repository [without that tier](caller-implementation.md#a-repository-with-a-ci-of-its-own) |
 | 1 Lint and docs | `reusable-checks.yml` | Every check of the two tiers in one job, for a [private repository](caller-implementation.md#a-private-repository) | `private-ci.yml` |
 | 1 Docs | `reusable-docs.yml` | Markdown (markdownlint-cli2 at the caller's pin), offline links and anchors (lychee), spelling (typos), [documents that keep up](#documents-that-keep-up) with the files; run in parallel | All `ci-*.yml` |
-| 2 Go | `reusable-go.yml` | find every `go.mod` -> per module, natively: structure, gofmt, `go vet`, `go mod tidy -diff`, golangci-lint at the caller's pin -> build and test on each platform, then the build-tag sets and other platforms the caller asked for and the `go generate` check; every fuzz test for a while, where the caller asks for it; the module fetched as Go's proxy would serve it and built from outside; govulncheck | `ci-go.yml` |
+| 2 Go | `reusable-go.yml` | per module, natively: structure, gofmt, `go vet`, `go mod tidy -diff`, golangci-lint at the caller's pin -> the test gate of Go | `ci-go.yml` |
 | 2 Shell | `reusable-shell.yml` | `make conform` (shfmt, shellcheck, bats) | `ci-shell.yml` |
-| 2 Ansible | `reusable-ansible.yml` | caller-pinned ansible-lint over the repository, then in the collection's directory: pins, changelog, build -> tox-ansible sanity/unit matrices from `tox-ansible.ini` -> molecule, integration matrix | `ci-ansible.yml` |
-| 2 Container | `reusable-container.yml` | find the images of the caller's Bake target or group -> hadolint -> build each and scan it (Trivy); publishes nothing | `ci-container.yml` |
+| 2 Ansible | `reusable-ansible.yml` | caller-pinned ansible-lint over the repository, then in the collection's directory: pins, changelog, build -> tox-ansible sanity matrix from `tox-ansible.ini` -> the test gate of Ansible | `ci-ansible.yml` |
+| 2 Container | `reusable-container.yml` | find the images of the caller's Bake target or group -> hadolint -> the test gate of images | `ci-container.yml` |
 | 2 Container | `reusable-image-version.yml` | On a pull request, a changed Dockerfile that holds its image's version has to raise it | A job in `ci.yml`: [images with a version of their own](caller-implementation.md#images-with-a-version-of-their-own) |
 | 2 Other | `reusable-conform.yml` | install the Python and the collections the caller names -> `make conform` on chosen runners: stacks without a gate of their own (Swift, PowerShell, Python...), and the rules that are one repository's alone | `ci-conform.yml` |
 | Verdict | `reusable-all-green.yml` | Hold every job to what the plan asked of it; the caller's `all_green` passes the result on | All `ci-*.yml` |
@@ -88,12 +91,14 @@ another has failed. `templates/ci.yml` calls one workflow after the other, and e
 is the gate for the next:
 
 ```text
-screen ─> lint ─> all_green
+screen ─> lint ─> the tests ─> all_green
 ```
 
 - **A gate is a workflow.** The next job starts only when the gate that it `needs`
   has passed. The order stands in the caller and nowhere else, and a repository puts
   in a gate of its own by naming it under `needs` of what has to wait for it.
+- **A check stands in one gate.** The linting lints and the tests test, so nothing runs twice.
+  What only a release needs runs at the release, which calls the gates below it first.
 - **All linting is one gate and one job.** What differs between languages is no
   workflow but a role, and Ansible decides which of them run.
 - **No caller names a language.** The files that a language is managed with say that
@@ -162,17 +167,16 @@ stage has one of its own. The play has two steps:
 
 ### The tests behind the linting
 
-A gate for the tests of every language, driven by Ansible like the linting, is
-[still to come](https://github.com/Get-Sybers/BalrogsGate/issues/68). Until then a repository
-with tests has two ways:
+Go, Ansible and images have a test gate each. It lints nothing, for `lint` has done that before it
+starts. `ci.yml` [calls the ones that a repository needs](caller-implementation.md#test-gates-behind-the-lint-gate).
+One job that finds the languages by itself, as the linting does, is
+[still to come](https://github.com/Get-Sybers/BalrogsGate/issues/68).
 
-- It keeps the `ci-*.yml` of its stack.
-- It takes `ci.yml` and [puts its technology gates behind `lint`](caller-implementation.md#technology-gates-behind-the-lint-gate).
-  No test then starts before all linting has passed, in every language. The price is that a
-  technology gate lints its own language once more.
+`reusable-go.yml`, `reusable-ansible.yml` and `reusable-container.yml` are for a repository that has not
+moved to these gates. Each lints its own language and then calls the same test gate.
 
-[BalrogsFurnace](testing.md#in-balrogsfurnace) goes the second way, with Go, Ansible, shell
-and an image, and shows for each gate what it refuses.
+[BalrogsFurnace](testing.md#in-balrogsfurnace) calls the gates for Go, Ansible, shell and an image, and
+shows for each what it refuses.
 
 ## Running only when needed
 

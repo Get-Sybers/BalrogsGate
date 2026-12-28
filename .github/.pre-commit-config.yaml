@@ -111,6 +111,8 @@ repos:
     rev: v1.7.12
     hooks:
       - id: actionlint
+        # The templates are workflows as well.
+        files: ^(\.github/workflows|templates)/[^/]+\.ya?ml$
         # GitHub knows these and actionlint does not yet; .github/scripts/lint.sh leaves them out as well.
         args:
           - -ignore

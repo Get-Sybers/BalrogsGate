@@ -279,7 +279,7 @@ reads `.lycheeignore` from the working directory only, so with
 | Optional: `.sccignore` | The repository | `reusable-lint.yml` comment budget: files exempted, one per line, each with a comment saying why |
 | Stack files: for Go, each module's `go.mod` and `.golangci.yml` (with golangci-lint pinned in `.pre-commit-config.yaml`); for shell and other stacks, a `Makefile` with `conform` | Handbook stack template | The technology gate |
 | `docker-bake.hcl` and `.hadolint.yaml` | The repository | Container images: the Bake file lists every image, the other file says which hadolint rules the images break on purpose, and why |
-| `.github/workflows/ci.yml` | `templates/ci-<stack>.yml`; `templates/ci.yml` for [the gates that open one another](#technology-gates-behind-the-lint-gate); or [`templates/private-ci.yml`](#a-private-repository) | Every repository |
+| `.github/workflows/ci.yml` | `templates/ci-<stack>.yml`; `templates/ci.yml` for [the gates that open one another](#test-gates-behind-the-lint-gate); or [`templates/private-ci.yml`](#a-private-repository) | Every repository |
 | `.github/workflows/links.yml`, `update.yml` | `templates/` | Recommended for private and public callers |
 | `.github/workflows/rules.yml`, with the rules as `.github/rulesets/main.json` and `tags.json` and the [controller manifest](#ansible-deployment-controller) | `templates/rules.yml`; the rule files from the handbook template | Every repository that requires `all_green` |
 | `.github/workflows/scorecard.yml` | `templates/` | Every public repository: the [OpenSSF practices](ci-workflow-standard.md#openssf-practices) |
@@ -402,16 +402,16 @@ request how it was proven. The caller templates do not carry the job, since
 the list is the caller's to write: add the job together with the first entry
 in `not-run`.
 
-### Technology gates behind the lint gate
+### Test gates behind the lint gate
 
-`templates/ci.yml` ends with the linting. A repository with tests puts the gate of its stack
+`templates/ci.yml` ends with the linting. A repository with tests puts the test gate of its stack
 behind it, and names that gate in the `needs` of `all_green`:
 
 ```yaml
   go:
     needs:
       - lint
-    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-go.yml@vX.Y.Z
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-gate-test-go.yml@vX.Y.Z
     permissions:
       contents: read
 
@@ -422,7 +422,15 @@ behind it, and names that gate in the `needs` of `all_green`:
       - go
 ```
 
-A gate that is missing there is not judged at all. There is no plan in this file, so every gate
+| Stack | Test gate |
+| --- | --- |
+| Go | `reusable-gate-test-go.yml`, with the inputs [of the Go gate](#what-the-go-gate-can-be-asked-for) that do not concern linting |
+| Ansible | `reusable-gate-test-ansible.yml`, with `collection`, `requirements`, `ansible-core`, `python`, `tox`, `molecule` and `integration` |
+| Images | `reusable-gate-test-container.yml`, with the inputs of the container gate |
+| Shell | `reusable-shell.yml`, with a `target` that runs the tests and lints nothing |
+
+They lint nothing: `lint` has done that. What the linting of Go or of an image takes, such as `go-tags` or
+`version-arg`, is given to `lint`. A gate that is missing under `needs` is not judged at all. There is no plan in this file, so every gate
 runs on every change, a change of the documentation among them. Several gates stand beside one
 another and each needs `lint`. The
 [`ci.yml` of BalrogsFurnace](https://github.com/Get-Sybers/BalrogsFurnace/blob/main/.github/workflows/ci.yml)
@@ -486,7 +494,7 @@ already does, and say in the Makefile where the rest runs.
 ### What the Go gate can be asked for
 
 Without being asked, `reusable-go.yml` holds every module to the Go standard's
-structure, runs `go generate` where a module has a directive and fails when a
+structure, and its test gate runs `go generate` where a module has a directive and fails when a
 file changes, and fetches each module as Go's proxy would serve it and builds it
 from outside. Seven inputs add to that:
 
@@ -494,7 +502,7 @@ from outside. Seven inputs add to that:
 | --- | --- |
 | `platforms` | The runners every module is built and tested on, as a JSON list; `windows-2025` and `macos-15` beside the two for Linux |
 | `cross` | GOOS/GOARCH pairs, as in `windows/amd64 darwin/arm64`: every module is also built for each with cgo off, in the checkout and as Go's proxy would serve it |
-| `tags` | Build-tag sets, as in `fuse integration,slow`: every module is also linted, vetted, built and tested with each, and built with each as Go's proxy would serve it |
+| `tags` | Build-tag sets, as in `fuse integration,slow`: every module is also linted, built and tested with each, and built with each as Go's proxy would serve it |
 | `vet-flags` | Flags for `go vet`, as in `-unsafeptr=false` |
 | `get-accessors` | Accepts exported `Get` names, for a module that mirrors a foreign API |
 | `fuzz-seconds`, `fuzz-seconds-scheduled` | [Fuzzing](#fuzz-tests), which is off without it: how long each fuzz test runs, for a change (as in `30`) and on a schedule (300) |
