@@ -3,7 +3,7 @@
 Public `Get-Sybers/BalrogsGate` is the canonical source for validation and release
 workflows ([catalogue](ci-workflow-standard.md#catalogue)). Project repositories
 keep thin callers, their mandatory configuration files, and the release
-adapters `lint.sh`, `test.sh`, `build.sh` and `deploy.sh`. Use the same `staging` and
+adapters `lint`, `test`, `build` and `deploy`. Use the same `staging` and
 `production` environment names and promotion contract for both visibilities.
 
 ## How callers consume CI
@@ -87,8 +87,8 @@ been verified. A manual workflow dispatch is not equivalent to independent
 approval. If there is no independent approver, keep production disabled
 until one is available.
 
-Configure `.github/scripts/lint.sh`, `.github/scripts/test.sh`, `.github/scripts/build.sh` and
-`.github/scripts/deploy.sh`. `deploy.sh` receives `DEPLOY_ENV` and
+The repository that releases brings along four adapters, `lint`, `test`, `build` and `deploy`, each as
+`.github/scripts/<adapter>.sh`. `deploy.sh` receives `DEPLOY_ENV` and
 `RELEASE_ARTIFACT_PATH` (the checksum-verified directory holding the built
 file, or the built directory's contents); it must fail non-zero on any deploy
 or smoke-test failure. Use environment variables for non-secret project/provider IDs. Avoid
