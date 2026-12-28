@@ -67,7 +67,7 @@ jobs:
         .github/lychee.toml
         .github/pull_request_template.md
         .github/dependabot.yml
-        .github/rulesets/main.json
+        .github/rulesets/*
       # `not-run` would name here what this repository's own CI cannot run. Nothing is left. A template holds no steps:
       # tests/templates.rb holds each of its calls to the workflow it names, as GitHub does before it starts a run. And
       # four workflows that no job here calls are run by a test from their first step to their last, with a stand-in for
