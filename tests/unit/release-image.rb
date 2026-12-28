@@ -348,7 +348,12 @@ result = make.call({ "build/op-connect/#{FILE}" => "changed since it was sealed"
 fail!("template: a file that is not the sealed one was taken") if result[:ok] || !result[:written].empty? || result[:left].keys.any? { |path| path.include?("/blobs/") }
 bake = script("build", "Install what bakes a template")
 fail!("template: nothing is carried over from an earlier bake") if steps("build").any? { |item| item["uses"].to_s.include?("actions/cache") } || !bake.include?("ansible-galaxy collection install --offline -r")
-fail!("template: cryptography is not held") unless bake.include?('"ansible-core==$ANSIBLE_CORE_VERSION" "cryptography<$CRYPTOGRAPHY_BELOW"')
+# What bakes it comes from this very workflow's repository, each package with its checksum, and nothing beside the list.
+listed = step("build", "Checkout the list of what bakes a template")
+fail!("template: the list of what bakes it: #{listed}") unless listed["if"] == "needs.ready.outputs.kind == 'template'" && listed["with"] == {
+  "repository" => "${{ job.workflow_repository }}", "ref" => "${{ job.workflow_sha }}", "path" => "build/gate", "persist-credentials" => false, "sparse-checkout" => ".github/bake-template"
+}
+fail!("template: a package comes without its checksum") unless bake.scan(/pip" install[^\n]*|pip install[^\n]*/) == ["pip install --quiet --require-hashes -r build/gate/.github/bake-template/requirements.txt"]
 packages = ->(count) { (1..count).map { |number| { "Name" => "p#{number}" } } }
 hole = ->(severity, fixed) { { "VulnerabilityID" => "CVE-1", "PkgName" => "p1", "InstalledVersion" => "1", "Severity" => severity }.merge(fixed ? { "FixedVersion" => fixed } : {}) }
 checked = lambda do |count, holes, programs = []|

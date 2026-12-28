@@ -33,7 +33,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install pinned Ansible
-        run: pip install -r ansible_collections/get_sybers/pull_request/requirements.txt
+        run: pip install --require-hashes -r ansible_collections/get_sybers/pull_request/requirements.txt
       - name: Hold the pins against the latest releases
         env:
           ANSIBLE_COLLECTIONS_PATH: ${{ github.workspace }}

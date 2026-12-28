@@ -61,7 +61,3 @@ pins:
   - version: PREK_VERSION
     pypi: prek
     requirement: prek==$PREK_VERSION
-  # The bake of a template runs on Python 3.13.
-  - version: ANSIBLE_CORE_VERSION
-    pypi: ansible-core
-    python: "3.13"

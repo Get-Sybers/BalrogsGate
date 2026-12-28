@@ -73,7 +73,7 @@ jobs:
       - name: Install pinned Ansible
         if: inputs.ansible-preflight
         working-directory: .github/ci-deployment
-        run: pip install -r requirements.txt
+        run: pip install --require-hashes -r requirements.txt
       - name: Require GitHub pins in the Ansible manifest
         if: inputs.ansible-preflight
         working-directory: .github/ci-deployment

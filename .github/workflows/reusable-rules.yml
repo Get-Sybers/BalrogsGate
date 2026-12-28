@@ -50,7 +50,7 @@ jobs:
           python-version: "3.12"
       - name: Install pinned Ansible
         working-directory: ci-controller/.github/ci-deployment
-        run: pip install -r requirements.txt
+        run: pip install --require-hashes -r requirements.txt
       - name: Require GitHub pins in the Ansible manifest
         working-directory: ci-controller/.github/ci-deployment
         run: |

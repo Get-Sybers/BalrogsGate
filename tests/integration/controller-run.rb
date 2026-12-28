@@ -45,7 +45,7 @@ class Machine
     end
     commit(@caller)
     # What is pinned is what the machine of the tests has, so pip only has to be asked for the right file.
-    File.write(File.join(dir, "bin/pip"), "#!/bin/sh\n[ \"$1 $2\" = 'install -r' ] && [ -s \"$3\" ] && echo \"pip $3\" >> \"$CALLS\"\n", perm: 0o755)
+    File.write(File.join(dir, "bin/pip"), "#!/bin/sh\n[ \"$1 $2 $3\" = 'install --require-hashes -r' ] && [ -s \"$4\" ] && echo \"pip $4\" >> \"$CALLS\"\n", perm: 0o755)
   end
 
   def commit(folder)

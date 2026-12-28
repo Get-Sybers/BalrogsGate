@@ -124,7 +124,7 @@ jobs:
       - name: Install Ansible
         run: |
           python3.12 -m venv "$CI_WORK/ansible"
-          "$CI_WORK/ansible/bin/pip" install --quiet \
+          "$CI_WORK/ansible/bin/pip" install --quiet --require-hashes \
             -r controller/ansible_collections/get_sybers/pre_commit/requirements.txt
       - name: Find each language with Ansible
         id: find
@@ -200,7 +200,7 @@ jobs:
       - name: Install Ansible
         run: |
           python3.12 -m venv "$CI_WORK/ansible"
-          "$CI_WORK/ansible/bin/pip" install --quiet \
+          "$CI_WORK/ansible/bin/pip" install --quiet --require-hashes \
             -r controller/ansible_collections/get_sybers/pre_commit/requirements.txt
       - name: Lint with Ansible
         id: lint

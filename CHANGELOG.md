@@ -25,6 +25,7 @@ The versions up to v0.9.0 are described in their [releases](https://github.com/G
 - The check of a pull request's title reads the title as it is now, so it can be started again once the title is put right. The templates no longer start on an edit.
 - The templates `rules.yml`, `update.yml` and `scorecard.yml` start on their schedule and by hand, and no longer on a pull request or a push.
 - An image or a template is built and scanned by a job that may only read, and published by one that runs nothing of the repository's and starts no container. **In a public repository GitHub asks the owner once it is scanned, and no longer before it is built.** No `ci-candidate-*` tag gets into the registry any more.
+- What pip installs for a controller comes with its checksums, and nothing is taken without one. **A manifest in `.github/ci-deployment/` takes `requirements.txt` from the template.** What bakes an LXC template is held in the same way.
 - What writes is a job of its own, which runs nothing of the repository's. **Four callers change something:**
   - `reusable-release-version.yml` and `reusable-release-go.yml` always publish and have no `publish`. To look and publish nothing, call `reusable-version.yml` or `reusable-go-archives.yml`.
   - `reusable-go.yml` has no `fuzz-seconds`. A job beside it calls `reusable-fuzz.yml`.
@@ -35,7 +36,7 @@ The versions up to v0.9.0 are described in their [releases](https://github.com/G
 
 - The search for secrets reads the history of the commit that it runs on, and no longer that of every branch.
 - A job that takes over what an earlier one has made no longer prints a deprecation warning of Node.js.
-- Ansible is installed with `cryptography` below 51, because it warns with a newer one. **A manifest in `.github/ci-deployment/` takes `cryptography==50.0.2` from the template.**
+- Ansible is installed with `cryptography` below 51, because it warns with a newer one.
 
 ### Removed
 

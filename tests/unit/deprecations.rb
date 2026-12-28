@@ -26,9 +26,9 @@ end
 pins = tracked.grep(/requirements\.txt\z/).to_h { |path| [path, read(path)[/^cryptography==(\d+)/, 1]] }.compact
 fail!("no file pins cryptography") if pins.empty?
 pins.each { |path, major| fail!("#{path}: cryptography #{major} is not below #{below}") unless major.to_i < below }
-pip = YAML.safe_load(read(".github/dependabot.yml"))["updates"].find { |entry| entry["package-ecosystem"] == "pip" }
-held = pip["ignore"].find { |entry| entry["dependency-name"] == "cryptography" }
-fail!("Dependabot would raise cryptography to #{below}") unless held && held["versions"] == [">=#{below}"]
+pip = YAML.safe_load(read(".github/dependabot.yml"))["updates"].select { |entry| entry["package-ecosystem"] == "pip" }
+held = pip.map { |entry| entry["ignore"].to_a.find { |ignored| ignored["dependency-name"] == "cryptography" }&.fetch("versions") }
+fail!("Dependabot would raise cryptography to #{below}: #{held}") unless held.any? && held.all?([">=#{below}"])
 
 hook = YAML.safe_load(read(".github/.pre-commit-config.yaml"))["repos"].flat_map { |repo| repo["hooks"] }.find { |entry| entry["id"] == "ansible-lint" }
 fail!("the hook ansible-lint has an environment of its own, and does not hold cryptography below #{below}") unless Array(hook["additional_dependencies"]).include?("cryptography<#{below}")

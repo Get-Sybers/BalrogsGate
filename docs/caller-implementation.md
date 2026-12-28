@@ -308,7 +308,7 @@ needs none: it takes `get_sybers.pre_commit` from the commit of BalrogsGate that
 
 | File | Contents |
 | --- | --- |
-| `requirements.txt` | Exact pip pins for the Ansible runtime (`ansible-core` and its dependencies) |
+| `requirements.txt` | Exact pip pins for the Ansible runtime (`ansible-core` and its dependencies), each with its checksums. pip installs nothing that is not listed, and nothing without one |
 | `requirements.yml` | The collections of BalrogsGate in one entry, plus any other collections or roles, pulled from GitHub |
 
 Replace `REPLACE_WITH_BALROGSGATE_VERSION` in `requirements.yml` with the same

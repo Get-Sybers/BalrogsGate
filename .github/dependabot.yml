@@ -44,3 +44,19 @@ updates:
         update-types:
           - version-update:semver-major
           - version-update:semver-minor
+
+  # What bakes an LXC template. Unlike the controllers it follows each new ansible-core.
+  - package-ecosystem: pip
+    directory: /.github/bake-template
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      bake:
+        patterns:
+          - "*"
+    ignore:
+      - dependency-name: cryptography
+        versions:
+          - ">=51"
