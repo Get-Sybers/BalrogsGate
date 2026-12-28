@@ -21,7 +21,7 @@ configures no environment of GitHub, asks for no credential, runs none of the sc
 | | |
 | --- | --- |
 | Outcome | The release may go on, or a failure that says what is missing. |
-| Fails for | Anything but the push of a protected `v` tag, a tag of another commit, a commit that is not on `main`, and a missing, linked or unreadable `lint.sh`, `test.sh`, `build.sh` or `deploy.sh`. |
+| Fails for | Anything but the push of a protected `v` tag, a tag of another commit, a commit that is not on `main`, and an adapter of the repository, for `lint`, `test`, `build` or `deploy`, that is missing, a link or unreadable. |
 | Idempotent | Yes: it only reads. |
 | Dry run | The same as a run. |
 | Rollback | None is needed. |

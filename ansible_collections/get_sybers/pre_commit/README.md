@@ -1,9 +1,14 @@
 # get_sybers.pre_commit
 
-All linting of a repository. The play finds the languages by the files they are managed
-with, such as `go.mod` or `galaxy.yml`, and lints each with the role of its name,
-`pre_commit_<language>`, side by side. `reusable-gate-lint.yml`, the lint gate of BalrogsGate,
-runs it from its own commit, so a repository that calls the gate installs nothing.
+All linting of a repository. The languages are found by the files they are managed with, such
+as `go.mod` or `galaxy.yml`, and each is linted with the role of its name,
+`pre_commit_<language>`. `reusable-gate-lint.yml`, the gate Lint of BalrogsGate, runs the
+plays from its own commit, so a repository that calls the gate installs nothing.
+
+| Playbook | Does |
+| --- | --- |
+| `find_languages` | Finds the languages and hands them to a workflow, as the jobs of a matrix |
+| `lint_repository` | Lints everything that is found, side by side, or with `LINT_ONLY` one part of it alone |
 
 | Role | Does |
 | --- | --- |
@@ -41,7 +46,8 @@ CI_SOURCE=/path/to/checkout CI_WORK=/path/to/work \
 ```
 
 The inventory reads the `LINT_*` variables that `reusable-gate-lint.yml` sets, one to
-each of its inputs. `--check` finds the languages, names every file that is missing and
+each of its inputs, and `LINT_ONLY`, the `unit` of a job that `find_languages` has listed,
+such as `pre_commit_go/tools/one`. `--check` finds the languages, names every file that is missing and
 writes nothing. `--skip-tags install` lints with what an earlier run has installed.
 
 What the lint roles share is set once, as a variable of the collection, and each role

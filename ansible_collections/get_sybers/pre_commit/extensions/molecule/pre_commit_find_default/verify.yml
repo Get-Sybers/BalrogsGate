@@ -14,6 +14,11 @@
         that: __pre_commit_find_written['files'] | map(attribute='path') | map('basename') | sort == __pre_commit_find_expected
         fail_msg: "Found {{ __pre_commit_find_written['files'] | map(attribute='path') | map('basename') | sort | join(', ') }}."
 
+    - name: Require a job to each of them, by its technology and its task
+      ansible.builtin.assert:
+        that: __pre_commit_find_jobs == __pre_commit_find_wanted
+        fail_msg: "The jobs are {{ __pre_commit_find_jobs }}."
+
     - name: Require what a lint role needs to know
       ansible.builtin.assert:
         that:

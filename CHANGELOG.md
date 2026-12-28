@@ -9,24 +9,25 @@ The versions up to v0.9.0 are described in their [releases](https://github.com/G
 
 ### Added
 
-- `templates/ci.yml`, a CI in which one gate opens the next: `reusable-gate-screen.yml`, then `reusable-gate-lint.yml`. The
-  second finds the languages of a repository by itself and does all its linting.
+- Seven stages, each a gate for the next: Screen, Lint, Build, Unit, Vuln and Integration for a pull request, and Release. `templates/ci.yml` calls the first six as `reusable-gate-<stage>.yml` and is the same file in every repository. Each stage finds what it has to do by itself, and shows its checks as `Stage / technology / task`.
+- `templates/vuln.yml`, which searches for new vulnerabilities on a schedule, and `templates/release-version.yml`, an action that runs every stage and then releases the version that the changelog names.
+- `reusable-fuzz.yml`, the fuzzing of Go modules. It stands outside the stages, because it blocks nothing.
 - The collections `pre_commit`, `pull_request`, `merge` and `release` in `ansible_collections/get_sybers/`.
-- A check that the documents keep up with the files, in `reusable-docs.yml`, `reusable-checks.yml` and the lint gate. Every
-  reusable workflow, role, Go command and page of `docs/` has to be named in a document, and nothing that a pull request
-  takes away. **It can turn a repository red that was green:** name what it lists, or set `current: false`.
-- A check of `CHANGELOG.md` in the lint gate, so that a release can read it: `## [Unreleased]` first, with its entries under
-  Added, Changed, Deprecated, Removed, Fixed or Security, and below it `## [X.Y.Z] - YYYY-MM-DD`, the newest first.
-  `changelog: false` switches it off.
+- A check that the documents keep up with the files, in `reusable-docs.yml`, `reusable-checks.yml` and the lint gate. Every reusable workflow, role, Go command and page of `docs/` has to be named in a document, and nothing that a pull request takes away. **It can turn a repository red that was green:** name what it lists, or set `current: false`.
+- A check of `CHANGELOG.md` in the lint gate, so that a release can read it: `## [Unreleased]` first, with its entries under Added, Changed, Deprecated, Removed, Fixed or Security, and below it `## [X.Y.Z] - YYYY-MM-DD`, the newest first. `changelog: false` switches it off.
+- The outputs `version` and `made` of `reusable-release-version.yml`, and the input `task` of `reusable-conform.yml`.
+
+### Changed
+
+- `reusable-go.yml`, `reusable-ansible.yml` and `reusable-container.yml` lint and then call the stages behind Lint for their technology alone, one after the other. **Their checks have other names: a ruleset has to require `all_green` and no single check.** An image is kept as an artifact of the run for a day.
+- The check of a pull request's title reads the title as it is now, so it can be started again once the title is put right. The templates no longer start on an edit.
+- The templates `rules.yml`, `update.yml` and `scorecard.yml` start on their schedule and by hand, and no longer on a pull request or a push.
 
 ### Fixed
 
 - The search for secrets reads the history of the commit that it runs on, and no longer that of every branch.
-- Ansible is installed with `cryptography` below 51, because it warns with a newer one. **A manifest in
-  `.github/ci-deployment/` takes `cryptography==50.0.2` from the template.**
+- Ansible is installed with `cryptography` below 51, because it warns with a newer one. **A manifest in `.github/ci-deployment/` takes `cryptography==50.0.2` from the template.**
 
 ### Removed
 
-- The collection `get_sybers.ci_deployment`. **A repository with a manifest in `.github/ci-deployment/` changes one line of
-  its `requirements.yml`:** the entry of BalrogsGate is now
-  `git+https://github.com/Get-Sybers/BalrogsGate.git#/ansible_collections/get_sybers/`. Until then the run fails and says so.
+- The collection `get_sybers.ci_deployment`. **A repository with a manifest in `.github/ci-deployment/` changes one line of its `requirements.yml`:** the entry of BalrogsGate is now `git+https://github.com/Get-Sybers/BalrogsGate.git#/ansible_collections/get_sybers/`. Until then the run fails and says so.

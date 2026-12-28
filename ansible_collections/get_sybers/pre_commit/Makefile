@@ -22,8 +22,8 @@ build:
 sanity: ## ansible-test on the newest ansible-core of tox-ansible.ini
 	tox --ansible --conf tox-ansible.ini -e sanity-py3.13-2.21
 
-unit:
-	tox --ansible --conf tox-ansible.ini -e unit-py3.13-2.21
+unit: ## where there are any; get_sybers.pre_commit tests the scripts that all four collections share
+	test ! -d tests/unit || tox --ansible --conf tox-ansible.ini -e unit-py3.13-2.21
 
 molecule: ## the scenarios, where there are any; they make the account that lints, with sudo
 	test ! -d extensions/molecule || $(MAKE) -C ../../.. molecule

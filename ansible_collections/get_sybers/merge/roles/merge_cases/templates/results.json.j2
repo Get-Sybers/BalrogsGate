@@ -1,5 +1,5 @@
 {# What is wrong with each run. The default branch has to be green. A case has to be refused by the gate in its name, by no other, with
-    nothing started behind that gate, and with its reason in the log. The name of a job begins with that of its gate. #}
+    nothing started behind that gate, and with its reason in the log. The name of a job begins with that of its gate, in any case. #}
 {% set found = namespace(results=[]) %}
 {% for run in __merge_cases_runs %}
 {%   set jobs = __merge_cases_jobs | selectattr('run_id', 'equalto', run['id']) | list %}
@@ -11,7 +11,7 @@
 {%     endif %}
 {%   else %}
 {%     set case = __merge_cases_wanted | selectattr('branch', 'equalto', run['head_branch']) | first %}
-{%     set gate = '^' ~ case['gate'] ~ '( / |$)' %}
+{%     set gate = '(?i)^' ~ case['gate'] ~ '( / |$)' %}
 {%     set open = merge_cases_order[:merge_cases_order.index(case['gate']) + 1] if case['gate'] in merge_cases_order else [] %}
 {%     set mine = failed | selectattr('name', 'match', gate) | list %}
 {%     set others = failed | rejectattr('name', 'match', gate) | map(attribute='name') | list %}
@@ -26,7 +26,7 @@
 {%       set wrong.problems = wrong.problems + [merge_cases_required ~ ' did not fail'] %}
 {%     endif %}
 {%     if open %}
-{%       set behind = jobs | rejectattr('name', 'match', '^(' ~ (open + [merge_cases_required]) | join('|') ~ ')( / |$)') | rejectattr('conclusion', 'equalto', 'skipped') | map(attribute='name') | list %}
+{%       set behind = jobs | rejectattr('name', 'match', '(?i)^(' ~ (open + [merge_cases_required]) | join('|') ~ ')( / |$)') | rejectattr('conclusion', 'equalto', 'skipped') | map(attribute='name') | list %}
 {%       if behind %}
 {%         set wrong.problems = wrong.problems + ['this started behind the gate ' ~ case['gate'] ~ ': ' ~ behind | join(', ')] %}
 {%       endif %}

@@ -1,0 +1,21 @@
+---
+# What there is to lint, for a workflow that gives each folder of each language a job of its own.
+- name: Find what is here to lint
+  hosts: localhost
+  gather_facts: true
+  gather_subset:
+    - "!all"
+    - "!min"
+    - user
+  any_errors_fatal: true
+  tags:
+    - always
+  tasks:
+    - name: Find the languages
+      ansible.builtin.import_role:
+        name: get_sybers.pre_commit.pre_commit_find
+
+    - name: Hand them to the workflow
+      ansible.builtin.import_role:
+        name: get_sybers.pre_commit.pre_commit_find
+        tasks_from: jobs

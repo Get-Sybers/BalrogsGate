@@ -1,11 +1,10 @@
 ---
-# Ansible collection technology gate (handbook §3.4), proven in LXC and
-# proxmaxxing. Order: collection checks -> tox-ansible sanity and unit matrices
-# -> molecule / integration.
+# An Ansible collection in one call, for a repository that has not moved to the gates of templates/ci.yml: its lint, pins,
+# changelog and sanity matrix, and then the gates Build, Unit and Integration take this collection alone.
 #
 # The collection sits in the directory `collection`, the repository's root
 # unless the caller says otherwise. Read there: galaxy.yml, requirements.yml,
-# tox-ansible.ini, changelogs/, extensions/molecule and scripts/check_pins.py.
+# tox-ansible.ini, changelogs/ and scripts/check_pins.py.
 # ansible-lint runs at the repository's root, over every play and role the
 # repository holds, with .ansible-lint from .github/ or the root.
 #
@@ -59,7 +58,7 @@ permissions:
 
 env:
   # ansible-core imports DSA, which cryptography deprecates from this version on. No ansible-core leaves it out yet:
-  # ansible/ansible issue 88014. tests/deprecations.rb says when this can go.
+  # ansible/ansible issue 88014. tests/unit/deprecations.rb says when this can go.
   CRYPTOGRAPHY_BELOW: "51"
 
 defaults:
@@ -68,11 +67,9 @@ defaults:
 
 jobs:
   collection:
-    name: Lint, pins, changelog and build
+    name: Lint, pins and changelog
     outputs:
       sanity-envs: ${{ steps.matrices.outputs.sanity }}
-      unit-envs: ${{ steps.matrices.outputs.unit }}
-      integration-envs: ${{ steps.matrices.outputs.integration }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -90,6 +87,7 @@ jobs:
           CHANGELOG: ${{ inputs.changelog }}
           COLLECTION: ${{ inputs.collection }}
           INTEGRATION: ${{ inputs.integration }}
+          MOLECULE: ${{ inputs.molecule }}
           PINS: ${{ inputs.pins }}
           TOX: ${{ inputs.tox }}
         run: |
@@ -101,6 +99,13 @@ jobs:
           [[ -f "$COLLECTION/galaxy.yml" ]] || bad "collection has to be the directory of a collection: it holds no galaxy.yml"
           if [[ "$INTEGRATION" == true && "$TOX" != true ]]; then
             bad "integration is on and tox is off: tox-ansible runs the integration tests"
+          fi
+          # A part that is asked for and not there would be tried by nobody, and nothing would say so.
+          if [[ "$INTEGRATION" == true && ! -d "$COLLECTION/tests/integration" ]]; then
+            bad "integration is on, and the collection has no tests/integration: add tests there, or call with integration: false"
+          fi
+          if [[ "$MOLECULE" == true ]] && ! compgen -G "$COLLECTION/extensions/molecule/*/molecule.yml" > /dev/null; then
+            bad "molecule is on, and the collection has no scenario below extensions/molecule: add one, or call with molecule: false"
           fi
           # A part that is there and switched off is one nobody would miss when it breaks.
           part() {
@@ -170,32 +175,16 @@ jobs:
         if: inputs.changelog
         working-directory: ${{ inputs.collection }}
         run: antsibull-changelog lint
-      - name: Build artifact
-        working-directory: ${{ inputs.collection }}
-        run: ansible-galaxy collection build --force --output-path "$RUNNER_TEMP/dist"
       - name: Generate supported sanity environments
         id: sanity-matrix
         if: inputs.tox
         working-directory: ${{ inputs.collection }}
         run: tox --ansible --conf tox-ansible.ini --gh-matrix --matrix-scope sanity
-      - name: Generate supported unit environments
-        id: unit-matrix
-        if: inputs.tox
-        working-directory: ${{ inputs.collection }}
-        run: tox --ansible --conf tox-ansible.ini --gh-matrix --matrix-scope unit
-      - name: Generate supported integration environments
-        id: integration-matrix
-        if: inputs.integration
-        working-directory: ${{ inputs.collection }}
-        run: tox --ansible --conf tox-ansible.ini --gh-matrix --matrix-scope integration
-      - name: Name each environment and its Python for the matrices
+      - name: Name each environment and its Python for the matrix
         id: matrices
         if: inputs.tox
         env:
           SANITY: ${{ steps.sanity-matrix.outputs.envlist }}
-          UNIT: ${{ steps.unit-matrix.outputs.envlist }}
-          INTEGRATION: ${{ steps.integration-matrix.outputs.envlist }}
-          WANT_INTEGRATION: ${{ inputs.integration }}
         run: |
           # Scalars only, so a job that runs is named after its environment. A
           # scope the caller asked for that holds no environment fails here: a
@@ -209,16 +198,7 @@ jobs:
             return 1
           }
           sanity="$(shape sanity "$SANITY" "")"
-          unit="$(shape unit "$UNIT" "")"
-          integration='[]'
-          if [[ "$WANT_INTEGRATION" == true ]]; then
-            integration="$(shape integration "$INTEGRATION" " integration is on: add tests under tests/integration, or call with integration: false.")"
-          fi
-          {
-            echo "sanity=$sanity"
-            echo "unit=$unit"
-            echo "integration=$integration"
-          } >> "$GITHUB_OUTPUT"
+          echo "sanity=$sanity" >> "$GITHUB_OUTPUT"
 
   sanity:
     # No name of its own: GitHub lists a skipped matrix job under its name as
@@ -302,208 +282,51 @@ jobs:
         working-directory: ${{ inputs.collection }}
         run: tox --ansible -e "$TOX_ENV" --conf tox-ansible.ini
 
-  unit:
-    # No name of its own, as for `sanity`.
+  # With tox off `sanity` is skipped, and what waits for a skipped job is skipped with it unless it says otherwise.
+  build:
+    name: Build
     needs:
       - collection
       - sanity
-    if: inputs.tox
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.collection.outputs.unit-envs) }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    if: ${{ !failure() && !cancelled() }}
+    uses: ./.github/workflows/reusable-gate-build.yml
     permissions:
       contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Keep Ansible Galaxy out of reach
-        # What a list forgets fails here by its name, instead of coming from Galaxy unseen.
-        run: echo '127.0.0.1 galaxy.ansible.com' | sudo tee -a /etc/hosts
-      - name: Set up Python
-        id: python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: |
-            ${{ matrix.python }}
-            ${{ inputs.python }}
-          cache: pip
-          cache-dependency-path: ${{ inputs.requirements }}
-      - name: Install toolchain
-        env:
-          CORE: ${{ inputs.ansible-core }}
-          REQUIREMENTS: ${{ inputs.requirements }}
-        run: |
-          # What the caller pins itself stands. pip reads the variable in the environments of tox as well.
-          if ! grep -qiE '^cryptography([^A-Za-z0-9._-]|$)' "$REQUIREMENTS"; then
-            echo "cryptography<$CRYPTOGRAPHY_BELOW" > "$RUNNER_TEMP/constraints.txt"
-            export PIP_CONSTRAINT="$RUNNER_TEMP/constraints.txt"
-            echo "PIP_CONSTRAINT=$PIP_CONSTRAINT" >> "$GITHUB_ENV"
-          fi
-          python3 -m pip install -r "$REQUIREMENTS" ${CORE:+"ansible-core==$CORE"}
-      - name: Cache tox-ansible environments
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ inputs.collection }}/.tox
-          key: unit-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ matrix.env }}-${{ hashFiles(inputs.requirements, format('{0}/tox-ansible.ini', inputs.collection)) }}-${{ env.CRYPTOGRAPHY_BELOW }}
-      - name: Install pinned collections
-        env:
-          # Only what is there counts as installed, and not a collection beside this one in the repository.
-          ANSIBLE_COLLECTIONS_PATH: ${{ runner.temp }}/collections
-          COLLECTION: ${{ inputs.collection }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/collections/ansible_collections"
-          for attempt in 1 2 3; do
-            if ansible-galaxy collection install --offline -r "$COLLECTION/requirements.yml" -p "$RUNNER_TEMP/collections"; then exit 0; fi
-            echo "Attempt $attempt failed."
-            if ((attempt < 3)); then sleep $((attempt * 15)); fi
-          done
-          echo "::error::The collections could not be installed in three attempts."
-          exit 1
-      - name: Give them to the environment
-        # tox-ansible installs what galaxy.yml names, and asks Galaxy for what is not there yet.
-        env:
-          TOX_ENV: ${{ matrix.env }}
-        working-directory: ${{ inputs.collection }}
-        run: |
-          tox --ansible -e "$TOX_ENV" --conf tox-ansible.ini --notest
-          for site in ".tox/$TOX_ENV"/lib/python3*/site-packages; do
-            rm -rf "$site/ansible_collections"
-            cp -R "$RUNNER_TEMP/collections/ansible_collections" "$site/"
-          done
-      - name: Run tox-ansible unit environment
-        env:
-          TOX_ENV: ${{ matrix.env }}
-        working-directory: ${{ inputs.collection }}
-        run: tox --ansible -e "$TOX_ENV" --conf tox-ansible.ini
+    with:
+      technology: Ansible
+      ansible-collection: ${{ inputs.collection }}
+      ansible-requirements: ${{ inputs.requirements }}
+      ansible-core: ${{ inputs.ansible-core }}
+      ansible-python: ${{ inputs.python }}
 
-  molecule:
-    # Runs whenever the caller asked for it: with tox off, `unit` is skipped and
-    # must not take this with it. Only a failure before it holds it back.
-    name: Molecule
+  unit:
+    name: Unit
     needs:
-      - collection
-      - unit
-    if: ${{ !failure() && !cancelled() && inputs.molecule }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
+      - build
+    if: ${{ !failure() && !cancelled() && inputs.tox }}
+    uses: ./.github/workflows/reusable-gate-unit.yml
     permissions:
       contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Keep Ansible Galaxy out of reach
-        # What a list forgets fails here by its name, instead of coming from Galaxy unseen.
-        run: echo '127.0.0.1 galaxy.ansible.com' | sudo tee -a /etc/hosts
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ inputs.python }}
-          cache: pip
-          cache-dependency-path: ${{ inputs.requirements }}
-      - name: Install toolchain
-        env:
-          CORE: ${{ inputs.ansible-core }}
-          REQUIREMENTS: ${{ inputs.requirements }}
-        run: |
-          # What the caller pins itself stands. pip reads the variable in the environments of tox as well.
-          if ! grep -qiE '^cryptography([^A-Za-z0-9._-]|$)' "$REQUIREMENTS"; then
-            echo "cryptography<$CRYPTOGRAPHY_BELOW" > "$RUNNER_TEMP/constraints.txt"
-            export PIP_CONSTRAINT="$RUNNER_TEMP/constraints.txt"
-            echo "PIP_CONSTRAINT=$PIP_CONSTRAINT" >> "$GITHUB_ENV"
-          fi
-          python3 -m pip install -r "$REQUIREMENTS" ${CORE:+"ansible-core==$CORE"}
-      - name: Install pinned collections
-        env:
-          COLLECTION: ${{ inputs.collection }}
-        run: |
-          for attempt in 1 2 3; do
-            if ansible-galaxy collection install --offline -r "$COLLECTION/requirements.yml"; then exit 0; fi
-            echo "Attempt $attempt failed."
-            if ((attempt < 3)); then sleep $((attempt * 15)); fi
-          done
-          echo "::error::The collections could not be installed in three attempts."
-          exit 1
-      - name: Every Molecule scenario
-        working-directory: ${{ inputs.collection }}
-        run: molecule test --all
+    with:
+      technology: Ansible
+      ansible-collection: ${{ inputs.collection }}
+      ansible-requirements: ${{ inputs.requirements }}
+      ansible-core: ${{ inputs.ansible-core }}
+      ansible-python: ${{ inputs.python }}
 
   integration:
-    # No name of its own, as for `sanity`. Skipped only when the caller switched
-    # integration off: with it on, `collection` fails when there is nothing to run.
+    name: Integration
     needs:
-      - collection
       - unit
-    if: inputs.integration
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.collection.outputs.integration-envs) }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    if: ${{ !failure() && !cancelled() && (inputs.molecule || inputs.integration) }}
+    uses: ./.github/workflows/reusable-gate-integration.yml
     permissions:
       contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Keep Ansible Galaxy out of reach
-        # What a list forgets fails here by its name, instead of coming from Galaxy unseen.
-        run: echo '127.0.0.1 galaxy.ansible.com' | sudo tee -a /etc/hosts
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: |
-            ${{ matrix.python }}
-            ${{ inputs.python }}
-          cache: pip
-          cache-dependency-path: ${{ inputs.requirements }}
-      - name: Install toolchain
-        env:
-          CORE: ${{ inputs.ansible-core }}
-          REQUIREMENTS: ${{ inputs.requirements }}
-        run: |
-          # What the caller pins itself stands. pip reads the variable in the environments of tox as well.
-          if ! grep -qiE '^cryptography([^A-Za-z0-9._-]|$)' "$REQUIREMENTS"; then
-            echo "cryptography<$CRYPTOGRAPHY_BELOW" > "$RUNNER_TEMP/constraints.txt"
-            export PIP_CONSTRAINT="$RUNNER_TEMP/constraints.txt"
-            echo "PIP_CONSTRAINT=$PIP_CONSTRAINT" >> "$GITHUB_ENV"
-          fi
-          python3 -m pip install -r "$REQUIREMENTS" ${CORE:+"ansible-core==$CORE"}
-      - name: Install pinned collections
-        env:
-          # Only what is there counts as installed, and not a collection beside this one in the repository.
-          ANSIBLE_COLLECTIONS_PATH: ${{ runner.temp }}/collections
-          COLLECTION: ${{ inputs.collection }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/collections/ansible_collections"
-          for attempt in 1 2 3; do
-            if ansible-galaxy collection install --offline -r "$COLLECTION/requirements.yml" -p "$RUNNER_TEMP/collections"; then exit 0; fi
-            echo "Attempt $attempt failed."
-            if ((attempt < 3)); then sleep $((attempt * 15)); fi
-          done
-          echo "::error::The collections could not be installed in three attempts."
-          exit 1
-      - name: Give them to the environment
-        # tox-ansible installs what galaxy.yml names, and asks Galaxy for what is not there yet.
-        env:
-          TOX_ENV: ${{ matrix.env }}
-        working-directory: ${{ inputs.collection }}
-        run: |
-          tox --ansible -e "$TOX_ENV" --conf tox-ansible.ini --notest
-          for site in ".tox/$TOX_ENV"/lib/python3*/site-packages; do
-            rm -rf "$site/ansible_collections"
-            cp -R "$RUNNER_TEMP/collections/ansible_collections" "$site/"
-          done
-      - name: Run tox-ansible integration environment
-        env:
-          TOX_ENV: ${{ matrix.env }}
-        working-directory: ${{ inputs.collection }}
-        run: tox --ansible -e "$TOX_ENV" --conf tox-ansible.ini
+    with:
+      technology: Ansible
+      ansible-collection: ${{ inputs.collection }}
+      ansible-requirements: ${{ inputs.requirements }}
+      ansible-core: ${{ inputs.ansible-core }}
+      ansible-python: ${{ inputs.python }}
+      ansible-molecule: ${{ inputs.molecule }}
+      ansible-tox: ${{ inputs.integration }}

@@ -1,0 +1,74 @@
+---
+# Releases the version that CHANGELOG.md names, by hand and as in the other repositories. It reads that version, runs every
+# stage of ci.yml, and then what only a release needs. Without `publish` it ends there, and nothing is published. With it, on
+# main, it makes the tag and the release once all of that has passed, and starts the test cases.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the newest version in CHANGELOG.md as a tag and a release (from main only)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: none
+
+# A name of its own: ci.yml, which this calls, takes the name of the workflow.
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Version
+    uses: ./.github/workflows/reusable-release-version.yml
+    permissions:
+      contents: read
+    with:
+      publish: false
+
+  # Every stage below this one.
+  stages:
+    name: Stages
+    needs:
+      - version
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  release:
+    name: Release
+    needs:
+      - stages
+    uses: ./.github/workflows/release-checks.yml
+    permissions:
+      contents: read
+
+  publish:
+    name: Publish
+    needs:
+      - release
+    if: ${{ inputs.publish }}
+    uses: ./.github/workflows/reusable-release-version.yml
+    permissions:
+      contents: write
+
+  # A release that a workflow makes starts no other, so this starts the one of the test cases, from the new tag.
+  cases:
+    name: Cases / Repository / start them
+    needs:
+      - publish
+    if: ${{ needs.publish.outputs.made == 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    timeout-minutes: 5
+    steps:
+      - name: Start cases.yml from the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.publish.outputs.version }}
+        run: gh workflow run cases.yml --repo "$GITHUB_REPOSITORY" --ref "v$VERSION"

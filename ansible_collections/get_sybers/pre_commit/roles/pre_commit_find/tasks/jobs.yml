@@ -1,0 +1,15 @@
+---
+# After the role has run: what it has found, as the jobs of a matrix. GitHub shows each by its technology and its task.
+- name: jobs | Require a file to write to
+  ansible.builtin.assert:
+    that: pre_commit_find_output is match('^/')
+    fail_msg: pre_commit_find_output has to be the absolute path of the file that a step gives its outputs in.
+    quiet: true
+
+- name: jobs | Write one to each folder of each language
+  ansible.builtin.template:
+    src: jobs.j2
+    dest: "{{ pre_commit_find_output }}"
+    owner: "{{ pre_commit_find_owner }}"
+    group: "{{ pre_commit_find_owner_group }}"
+    mode: "0600"

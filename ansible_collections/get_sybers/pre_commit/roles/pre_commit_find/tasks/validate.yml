@@ -5,5 +5,8 @@
       - pre_commit_find_source is match('^/')
       - pre_commit_find_source is directory
       - pre_commit_find_group is match('^[A-Za-z_][A-Za-z0-9_]*\Z')
-    fail_msg: pre_commit_find_source has to be the absolute path of a checkout, and pre_commit_find_group the name of a group.
+      - pre_commit_find_only is match('^(pre_commit_[a-z]+/[A-Za-z0-9._/-]+)?\Z')
+    fail_msg: >-
+      pre_commit_find_source has to be the absolute path of a checkout, pre_commit_find_group the name of a group, and
+      pre_commit_find_only a role with a folder, or nothing.
     quiet: true

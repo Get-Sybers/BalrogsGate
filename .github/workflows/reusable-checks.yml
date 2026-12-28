@@ -642,8 +642,18 @@ jobs:
       - name: Conventional Commit title
         if: ${{ !cancelled() && (github.event_name == 'pull_request') }}
         env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
           TITLE: ${{ github.event.pull_request.title }}
         run: |
+          # The title as it is now, so that a run that is started again reads the one that was put right. The event keeps the
+          # old one, and counts only where the token may not read the pull request.
+          if now="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq .title 2> /dev/null)"; then
+            TITLE="$now"
+            echo "This is the title as it is now."
+          else
+            echo "The token may not read the pull request, so this is the title that it had when the run was started."
+          fi
           pattern='^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([a-z0-9._/-]+\))?!?: [^ ].*'
           if [[ ! "$TITLE" =~ $pattern ]]; then
             echo "::error::PR title is not 'type(scope): summary' (it becomes the squash commit message)"

@@ -9,3 +9,21 @@ argument_specs:
       pre_commit_find_group:
         type: str
         description: The inventory group that everything found is added to.
+      pre_commit_find_only:
+        type: str
+        description: One folder of one language alone, as the name of its host. Empty, everything that is found.
+  jobs:
+    short_description: Write down what was found as the jobs of a matrix.
+    options:
+      pre_commit_find_output:
+        type: path
+        description: Absolute path of the file that a step of a workflow gives its outputs in.
+      pre_commit_find_owner:
+        type: str
+        description: Owner of that file.
+      pre_commit_find_owner_group:
+        type: str
+        description: Group of that file.
+      pre_commit_find_repository:
+        type: str
+        description: Name of the repository, which what lies at its root is called by.

@@ -22,6 +22,26 @@ provisioner:
         pre_commit_source: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/run/source"
         # Outside the home of the user of the run, which the account that lints cannot enter.
         pre_commit_work: /var/tmp/molecule-pre_commit_find-default
+        pre_commit_find_output: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/run/output"
+        pre_commit_find_repository: fixture
+        __pre_commit_find_jobs: >-
+          {{ lookup('ansible.builtin.file', pre_commit_find_output) | ansible.builtin.regex_replace('^jobs=', '') | ansible.builtin.from_json }}
+        __pre_commit_find_wanted:
+          - technology: Repository
+            task: hooks and documents
+            unit: pre_commit_common/.
+          - technology: Go
+            task: one
+            unit: pre_commit_go/tools/one
+          - technology: Go
+            task: two
+            unit: pre_commit_go/two
+          - technology: Ansible
+            task: fixture
+            unit: pre_commit_ansible/.
+          - technology: Container
+            task: Dockerfiles
+            unit: pre_commit_container/.
         __pre_commit_find_known: "{{ lookup('ansible.builtin.file', pre_commit_source ~ '/../pre_commit_go__tools__one.json') | ansible.builtin.from_json }}"
         __pre_commit_find_expected:
           - pre_commit_ansible__..json

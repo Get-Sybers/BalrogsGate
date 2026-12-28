@@ -1,0 +1,195 @@
+---
+# The gate Vuln: does it contain known vulnerabilities? It stands behind Build and takes up the images from there.
+#
+#   Go         every module, with govulncheck
+#   Container  every image that Build has made, with Trivy: CRITICAL and HIGH, where a fix is out
+#
+# New vulnerabilities become known while the code stands still, so a schedule runs this gate too, behind Build alone:
+# templates/vuln.yml.
+name: Reusable | Gate | Vuln
+
+on:
+  workflow_call:
+    inputs:
+      technology:
+        description: One technology alone, by its name in the checks, such as Go; empty, every one that is here
+        type: string
+        default: ""
+      bake-file:
+        description: The bake-file that Build was given
+        type: string
+        default: ""
+      bake-target:
+        description: The bake-target that Build was given
+        type: string
+        default: default
+
+permissions:
+  contents: none
+
+env:
+  TRIVY_VERSION: "0.77.0"
+  TRIVY_SHA256: "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  find:
+    name: Repository / what is here
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      jobs: ${{ steps.jobs.outputs.jobs }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Are there images here
+        id: list
+        env:
+          TECHNOLOGY: ${{ inputs.technology }}
+          BAKE_FILE: ${{ inputs.bake-file }}
+          BAKE_TARGET: ${{ inputs.bake-target }}
+        run: |
+          set -euo pipefail
+          files="$BAKE_FILE"
+          [[ -n "$files" ]] || files="$(git ls-files -- ':(glob)**/docker-bake.hcl' | { grep -vE '(^|/)(testdata|vendor|third_party|node_modules)/' || true; })"
+          [[ -z "$TECHNOLOGY" || "$TECHNOLOGY" == Container ]] || files=""
+          echo '[]' > "$RUNNER_TEMP/images.json"
+          [[ -n "$files" ]] || exit 0
+          # The name that Build gives it.
+          list=images
+          [[ -z "$BAKE_FILE" ]] || list="images-$(tr -c 'A-Za-z0-9._\n-' _ <<< "$BAKE_FILE $BAKE_TARGET")"
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+      - name: Take the list of what Build has made
+        # Without it there is nothing to take up: Build has to stand in front of this gate.
+        if: steps.list.outputs.list != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ steps.list.outputs.list }}
+          path: ${{ runner.temp }}
+      - name: What there is to search
+        id: jobs
+        env:
+          TECHNOLOGY: ${{ inputs.technology }}
+        run: |
+          set -euo pipefail
+          # Every folder with a file of this name, and the name that its job is shown by. Test data and other people's code are
+          # not the repository's own.
+          folders() {
+            git ls-files -z -- ":(glob)**/$1" | jq -Rsc --arg repository "${GITHUB_REPOSITORY#*/}" '
+              [split("\u0000")[] | select(length > 0) | select(test("(^|/)(testdata|vendor|third_party|node_modules)/") | not)
+                | if contains("/") then sub("/[^/]*\\z"; "") else "." end] | unique
+              | if all(.[]; test("\\A[A-Za-z0-9._/-]+\\z")) then . else error("a name that is none") end
+              | map({folder: ., name: (if . == "." then $repository else split("/")[-1] end)})
+              | group_by(.name) | map(if length > 1 then map(.name = .folder) else . end) | add // []' 2> /dev/null && return
+            echo "::error::A folder with a $1 may use letters, digits, '.', '_', '-' and '/' alone." >&2
+            return 1
+          }
+          wanted() { [[ -z "$TECHNOLOGY" || "$TECHNOLOGY" == "$1" ]]; }
+          go='[]'
+          if wanted Go; then go="$(folders go.mod)"; fi
+          jobs="$(jq -c --argjson go "$go" '
+            [$go[] | {technology: "Go", task: .name, folder}]
+            + [.[] | {technology: "Container", task, artifact}]' "$RUNNER_TEMP/images.json")"
+          # One technology that was asked for has to be here. Of all of them none may be, and then the stage says so by name.
+          if [[ -n "$TECHNOLOGY" && "$jobs" == '[]' ]]; then
+            echo "::error::technology is $TECHNOLOGY, and nothing of it is here to search."
+            exit 1
+          fi
+          jobs="$(jq -c 'if . == [] then [{technology: "Repository", task: "nothing here to search"}] else . end | map({os: "ubuntu-24.04"} + .)' <<< "$jobs")"
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
+          jq -r '.[] | "- \(.technology): \(.task)"' <<< "$jobs" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+
+  vuln:
+    name: ${{ matrix.technology }} / ${{ matrix.task }}
+    needs:
+      - find
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.find.outputs.jobs) }}
+    env:
+      GOTOOLCHAIN: local
+      GOWORK: "off"
+    steps:
+      - name: Nothing to do
+        if: matrix.technology == 'Repository'
+        env:
+          TASK: ${{ matrix.task }}
+        run: echo "$TASK"
+      - name: Checkout
+        if: matrix.technology != 'Repository'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # ---- Go
+      - name: Set up Go
+        if: matrix.technology == 'Go'
+        id: go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ matrix.folder }}/go.mod
+          cache: false
+      - name: Take up the modules and builds that Build has left
+        if: matrix.technology == 'Go'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/Library/Caches/go-build
+            ~/AppData/Local/go-build
+          key: go-${{ matrix.os }}-${{ matrix.folder }}-${{ steps.go.outputs.go-version }}-${{ hashFiles(format('{0}/go.mod', matrix.folder), format('{0}/go.sum', matrix.folder)) }}
+          restore-keys: |
+            go-${{ matrix.os }}-${{ matrix.folder }}-${{ steps.go.outputs.go-version }}-
+      - name: Install govulncheck
+        if: matrix.technology == 'Go'
+        # Deliberately @latest: a vulnerability checker's value is the freshness
+        # of its database (handbook build-and-test §8.6). `go install` verifies
+        # it against the Go checksum database.
+        env:
+          GOTOOLCHAIN: auto
+        run: |
+          for attempt in 1 2 3; do
+            if go install golang.org/x/vuln/cmd/govulncheck@latest; then exit 0; fi
+            echo "Attempt $attempt failed."
+            if ((attempt < 3)); then sleep $((attempt * 15)); fi
+          done
+          echo "::error::govulncheck could not be installed in three attempts."
+          exit 1
+      - name: Search the module
+        if: matrix.technology == 'Go'
+        working-directory: ${{ matrix.folder }}
+        run: govulncheck ./...
+      # ---- images
+      - name: Take the image that Build has made
+        if: matrix.technology == 'Container'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ runner.temp }}
+      - name: Load it
+        if: matrix.technology == 'Container'
+        run: docker load --input "$RUNNER_TEMP/image.tar"
+      - name: Install trivy (checksum pinned)
+        if: matrix.technology == 'Container'
+        working-directory: ${{ runner.temp }}
+        run: |
+          tarball="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -fsSLO --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/aquasecurity/trivy/releases/download/v$TRIVY_VERSION/$tarball"
+          echo "$TRIVY_SHA256  $tarball" | sha256sum -c -
+          tar xzf "$tarball" trivy
+          sudo install trivy /usr/local/bin/trivy
+      - name: Search the image (CRITICAL, HIGH; fixed only)
+        if: matrix.technology == 'Container'
+        run: trivy image --exit-code 1 --severity CRITICAL,HIGH --ignore-unfixed --no-progress "ci-scan:$GITHUB_SHA"

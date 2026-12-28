@@ -5,8 +5,6 @@
 # The pull request is opened with a fine-grained personal access token of the
 # repository's owner, kept as the secret UPDATE_PINS_TOKEN of the environment
 # `update-pins`, which only the default branch may use (docs/caller-implementation.md).
-# A pull request that changes this file runs the updaters as it has them and
-# opens nothing.
 # Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
 name: Update pins
 
@@ -14,11 +12,6 @@ on:
   schedule:
     - cron: "15 19 * * 1"
   workflow_dispatch:
-  pull_request:
-    branches:
-      - main
-    paths:
-      - .github/workflows/update.yml
 
 permissions:
   contents: none

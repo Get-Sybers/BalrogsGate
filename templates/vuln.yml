@@ -1,0 +1,28 @@
+---
+# The stage Vuln on a schedule. New vulnerabilities become known while the code stands still, so once a week the images are
+# built anew and searched, and every Go module is. What is deployed deserves a run every day.
+# Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
+name: Schedule
+
+on:
+  schedule:
+    - cron: "55 18 * * 3"
+  workflow_dispatch:
+
+permissions:
+  contents: none
+
+jobs:
+  build:
+    name: Build
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-gate-build.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      contents: read
+
+  vuln:
+    name: Vuln
+    needs:
+      - build
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-gate-vuln.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      contents: read

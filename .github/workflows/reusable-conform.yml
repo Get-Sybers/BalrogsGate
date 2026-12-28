@@ -17,6 +17,10 @@ on:
         description: Make target that is the gate
         type: string
         default: conform
+      task:
+        description: "What the check is called by, as in Swift / unit tests; empty, Make / <target>"
+        type: string
+        default: ""
       python:
         description: Python version to set up, as in 3.13; empty, the runner's own is used
         type: string
@@ -46,7 +50,7 @@ defaults:
 
 jobs:
   conform:
-    name: make ${{ inputs.target }} (${{ matrix.os }})
+    name: ${{ inputs.task || format('Make / {0}', inputs.target) }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:

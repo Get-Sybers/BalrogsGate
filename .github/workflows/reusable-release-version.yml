@@ -34,6 +34,13 @@ on:
         description: Make the tag and the release; off, the run reads and checks and makes nothing
         type: boolean
         default: true
+    outputs:
+      version:
+        description: The version that the changelog names, without the v
+        value: ${{ jobs.release.outputs.version }}
+      made:
+        description: Whether this run has made a tag, as true or false
+        value: ${{ jobs.release.outputs.made }}
 
 defaults:
   run:
@@ -149,7 +156,8 @@ jobs:
             say "$tag is already there: nothing to release."
             commit=""
           elif [[ "$PUBLISH" != "true" ]]; then
-            say "$tag is not there yet: a run that publishes releases it."
+            say "$tag is not there yet: a run that publishes releases it, with these notes."
+            tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}" < "$RUNNER_TEMP/release-notes.md"
           else
             # GitHub's list of what was merged follows the section's text.
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$tag" \

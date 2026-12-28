@@ -2,11 +2,8 @@
 # The hooks that reusable-gate-screen.yml has run before this. gitleaks is there as the search through the whole history:
 # its hook reads staged files, and here none is.
 pre_commit_common_screened_hooks:
-  - actionlint
   - check-added-large-files
   - check-case-conflict
-  - check-dependabot
-  - check-github-workflows
   - check-illegal-windows-names
   - check-merge-conflict
   - check-symlinks
@@ -15,7 +12,6 @@ pre_commit_common_screened_hooks:
   - forbid-submodules
   - gitleaks
   - pinact
-  - zizmor
 # The hooks of a language that has a role of its own, which runs its linter over what it finds.
 pre_commit_common_language_hooks:
   pre_commit_ansible:

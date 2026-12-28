@@ -1,8 +1,9 @@
 ---
 # Written by .github/scripts/gates.rb; do not edit.
-# The first gate: what refuses a change by itself. The policy of the repository, secrets in the whole history,
-# and the hooks for workflows, private keys, merge conflicts, large files, symlinks and file names. The checks
-# are those of reusable-lint.yml, in one job, because most of so short a job is its setup. All of them report.
+# The gate Screen, the first one: may this change come in at all? The policy of the repository, secrets in the whole
+# history, pins, and the hooks for private keys, merge conflicts, large files, symlinks and file names. Whether it is
+# written correctly is for the gate Lint to say. The checks are those of reusable-lint.yml, in one job, because most of
+# so short a job is its setup. All of them report.
 name: Reusable | Gate | Screen
 
 on:
@@ -49,8 +50,8 @@ defaults:
     shell: bash
 
 jobs:
-  gate:
-    name: Screen
+  screen:
+    name: Repository / secrets and policy
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -181,8 +182,18 @@ jobs:
       - name: Conventional Commit title
         if: ${{ !cancelled() && (github.event_name == 'pull_request') }}
         env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
           TITLE: ${{ github.event.pull_request.title }}
         run: |
+          # The title as it is now, so that a run that is started again reads the one that was put right. The event keeps the
+          # old one, and counts only where the token may not read the pull request.
+          if now="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq .title 2> /dev/null)"; then
+            TITLE="$now"
+            echo "This is the title as it is now."
+          else
+            echo "The token may not read the pull request, so this is the title that it had when the run was started."
+          fi
           pattern='^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([a-z0-9._/-]+\))?!?: [^ ].*'
           if [[ ! "$TITLE" =~ $pattern ]]; then
             echo "::error::PR title is not 'type(scope): summary' (it becomes the squash commit message)"
@@ -364,10 +375,9 @@ jobs:
         id: hooks
         env:
           EARLY: >-
-            actionlint check-added-large-files check-case-conflict check-dependabot
-            check-github-workflows check-illegal-windows-names check-merge-conflict check-symlinks
-            destroyed-symlinks detect-private-key forbid-submodules pinact
-            zizmor
+            check-added-large-files check-case-conflict check-illegal-windows-names check-merge-conflict
+            check-symlinks destroyed-symlinks detect-private-key forbid-submodules
+            pinact
           LEFT_OUT: ${{ inputs.skip-hooks }}
         run: |
           set -euo pipefail

@@ -2,7 +2,7 @@
 
 BalrogsGate's own CI runs `reusable-container.yml` and
 `reusable-image-version.yml` on these two images, so a change to either is run
-by the pull request that makes it. `tests/release-image-registry.rb` publishes
+by the pull request that makes it. `tests/integration/release-image-registry.rb` publishes
 them to a registry on the runner itself, with the steps of
 `reusable-release-image.yml`. Nothing here reaches GHCR.
 

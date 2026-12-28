@@ -111,7 +111,9 @@ repos:
     rev: v1.7.12
     hooks:
       - id: actionlint
-        # GitHub knows these and actionlint does not yet; .github/scripts/lint.sh leaves them out as well.
+        # The templates are workflows as well.
+        files: ^(\.github/workflows|templates)/[^/]+\.ya?ml$
+        # GitHub knows these and actionlint does not yet.
         args:
           - -ignore
           - unexpected key "queue" for "concurrency" section
@@ -170,7 +172,7 @@ repos:
     rev: v26.11.1
     hooks:
       - id: ansible-lint
-        # From 51 on it deprecates DSA, which ansible-core imports. tests/deprecations.rb says when this can go.
+        # From 51 on it deprecates DSA, which ansible-core imports. tests/unit/deprecations.rb says when this can go.
         additional_dependencies:
           - cryptography<51
         args:

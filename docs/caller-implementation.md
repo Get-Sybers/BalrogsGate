@@ -62,7 +62,7 @@ which action it was.
 
 | Workflow | Actions from elsewhere |
 | --- | --- |
-| Every check: the gates `screen` and `lint`, the tiers lint and docs, Ansible, Go, shell, conform, container | none |
+| Every check: the six stages, fuzzing, the tiers lint and docs, Ansible, Go, shell, conform, container | none |
 | `scorecard.yml` of a public repository | `ossf/scorecard-action` |
 | `reusable-release-image.yml` | `docker/login-action`, `docker/setup-buildx-action`, `docker/setup-qemu-action`, `sigstore/cosign-installer` |
 
@@ -79,8 +79,12 @@ or import them through the UI.
 
 | Ruleset | Target | Rules |
 | --- | --- | --- |
-| `protect main` | `~DEFAULT_BRANCH`, nobody is exempt | Every change through a pull request, merged in any of the three ways. Required status check **`all_green`** from GitHub Actions (integration 15368). No deletion, no force-push. |
+| `protect main` | `~DEFAULT_BRANCH`, nobody is exempt | Every change through a pull request, merged in any of the three ways. Required status check **`all_green`** from GitHub Actions (integration 15368), and **Require branches to be up to date before merging**. No deletion, no force-push. |
 | `tags: immutable` | `refs/tags/v*`, `refs/tags/*/v*` | No update and no deletion. If releases are cut by pushing a tag, also restrict creation to the maintainer. |
+
+**An up-to-date branch** is what lets nothing run after a merge: what was tested is then exactly what
+is on `main`. When `main` has moved on in the meantime, GitHub offers *Update branch*, and the stages run
+once more.
 
 **Exempt nobody**, the owner neither. An agent or a script that works with the
 owner's login is then held to the same rules.
@@ -91,7 +95,7 @@ protection rule beside the ruleset (*Settings → Branches*) asks for one approv
 and leaves administrators out.
 
 Nothing applies a ruleset for a repository, so `rules.yml` checks that it was
-done. Every night, and when a rule file changes, it reads the rules GitHub
+done. Every night it reads the rules GitHub
 enforces and fails when the default branch does not require `all_green` from
 GitHub Actions, or when a file under `.github/rulesets/` differs from the
 ruleset of its name on GitHub or names one that does not exist. Only what a
@@ -100,22 +104,23 @@ difference. Bypass actors are compared when the run's token is shown them,
 which the token of a workflow is not: check those by hand when a ruleset
 changes.
 
-**Apply first, merge second.** On a pull request that changes a rule file the
-check fails until the owner has applied the new rules on GitHub, so the file
-on the default branch is never ahead of the rules in force. The check reads
-and changes nothing.
+**Apply first, merge second.** The owner applies the new rules on GitHub before a rule
+file that changes is merged, or the check fails the next night. The check reads and
+changes nothing.
 
 Never require `tested / Every changed file is tested`. It fails by design on
 a pull request that changes a file no CI job can run, and names it, so that
 the pull request says how the file was proven. A required check that such a
 change could never meet would only teach people to route around it.
 
-Require only `all_green`; never require individual jobs, which are skipped
-when the change planner finds nothing to run. `all_green` passes on the
-result of `verdict`, which is BalrogsGate's `reusable-all-green.yml`: a caller
-that adds a job of its own adds it to `verdict`'s `needs`, and to its
-`not-needed` expression if the plan decides whether that job runs. Merge
-queue is optional; every CI template also runs on `merge_group`.
+Require only `all_green`, and never a single check: which ones there are depends on
+what is in the repository. In `ci.yml` it waits for every stage, and a caller that adds
+a job of its own adds it to the `needs` of `all_green`.
+
+In a `ci-*.yml` it passes on the result of `verdict`, which is BalrogsGate's
+`reusable-all-green.yml`: there a job of the caller's own goes into `verdict`'s
+`needs`, and into its `not-needed` expression if the plan decides whether that job
+runs. These templates also run on `merge_group`, for a merge queue.
 
 ### Environments `staging` and `production` (only for staged releases)
 
@@ -279,7 +284,8 @@ reads `.lycheeignore` from the working directory only, so with
 | Optional: `.sccignore` | The repository | `reusable-lint.yml` comment budget: files exempted, one per line, each with a comment saying why |
 | Stack files: for Go, each module's `go.mod` and `.golangci.yml` (with golangci-lint pinned in `.pre-commit-config.yaml`); for shell and other stacks, a `Makefile` with `conform` | Handbook stack template | The technology gate |
 | `docker-bake.hcl` and `.hadolint.yaml` | The repository | Container images: the Bake file lists every image, the other file says which hadolint rules the images break on purpose, and why |
-| `.github/workflows/ci.yml` | `templates/ci-<stack>.yml`; `templates/ci.yml` for [the gates that open one another](#technology-gates-behind-the-lint-gate); or [`templates/private-ci.yml`](#a-private-repository) | Every repository |
+| `.github/workflows/ci.yml` | `templates/ci.yml`, with [the stages](#the-stages); or [`templates/private-ci.yml`](#a-private-repository). `templates/ci-<stack>.yml` is for a repository that has not moved | Every repository |
+| `.github/workflows/vuln.yml` | `templates/vuln.yml`: Build and Vuln once a week, or more often for what is deployed | Every repository with Go modules or images |
 | `.github/workflows/links.yml`, `update.yml` | `templates/` | Recommended for private and public callers |
 | `.github/workflows/rules.yml`, with the rules as `.github/rulesets/main.json` and `tags.json` and the [controller manifest](#ansible-deployment-controller) | `templates/rules.yml`; the rule files from the handbook template | Every repository that requires `all_green` |
 | `.github/workflows/scorecard.yml` | `templates/` | Every public repository: the [OpenSSF practices](ci-workflow-standard.md#openssf-practices) |
@@ -287,7 +293,7 @@ reads `.lycheeignore` from the working directory only, so with
 | `.github/workflows/release.yml` with `.github/scripts/{lint,test,build,deploy}.sh` | `templates/release.yml` | Staged releases |
 | `.github/workflows/release.yml` with `.goreleaser.yaml` | `templates/release-go.yml` | Go releases |
 | `.github/workflows/release.yml` | `templates/release-image.yml` or `templates/release-template.yml` | [Images and LXC templates](#images-and-lxc-templates) |
-| A `release` job in `ci.yml` | [Releasing the version the changelog names](#releasing-the-version-the-changelog-names) | Repositories that release by raising a version |
+| `.github/workflows/release.yml` | `templates/release-version.yml`: [releasing the version the changelog names](#releasing-the-version-the-changelog-names) | Repositories that release by raising a version |
 
 Every caller replaces `REPLACE_WITH_BALROGSGATE_VERSION` with an exact,
 published `vX.Y.Z` release tag; see [How callers consume CI](secure-release.md#how-callers-consume-ci).
@@ -402,31 +408,65 @@ request how it was proven. The caller templates do not carry the job, since
 the list is the caller's to write: add the job together with the first entry
 in `not-run`.
 
-### Technology gates behind the lint gate
+### The stages
 
-`templates/ci.yml` ends with the linting. A repository with tests puts the gate of its stack
-behind it, and names that gate in the `needs` of `all_green`:
+`templates/ci.yml` is the same file in every repository. It calls
+[the stages](ci-workflow-standard.md#the-seven-stages) one behind the other, and each finds what it has to do by itself. It
+works as it is. What a repository wants otherwise it tells the stage with `with`:
+
+| Input | Of | For |
+| --- | --- | --- |
+| `go-platforms` | Build, Unit | The runners of every Go module, as a JSON list: `'["ubuntu-24.04", "macos-15"]'`. Without it, Linux on x64 and Arm |
+| `go-tags` | Lint, Build, Unit | Sets of build tags, separated by spaces. A comma joins the tags of one set |
+| `go-cross` | Build | Other platforms, such as `windows/amd64`, that every module also has to build for with cgo off |
+| `go-vet-flags`, `go-get-accessors` | Lint | Extra flags for `go vet`, and Get names for a module that mirrors a foreign API |
+| `ansible-core`, `ansible-python` | Lint, Build, Unit, Integration | The versions for a collection whose requirements file pins no ansible-core |
+| `version-arg` | Lint, Build | [Images with a version of their own](#images-with-a-version-of-their-own) |
+| `bake-target` | Build, Vuln, Integration | Another group or target of `docker-bake.hcl` than `default` |
+| `test-script` | Integration | The script that tests an image, with `{image}` for its name, as in `{image}/test/contract_test.sh`. Without it Integration warns that nothing tests whether the image works |
+| `ansible-molecule`, `ansible-tox` | Integration | `false` leaves the scenarios out, or the integration environments |
+| `ansible-token` | Integration | `true` gives the scenarios the token of the run in `CI_GITHUB_TOKEN`. It may read contents and nothing more |
 
 ```yaml
-  go:
+  build:
+    name: Build
     needs:
       - lint
-    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-go.yml@vX.Y.Z
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-gate-build.yml@vX.Y.Z
     permissions:
       contents: read
-
-  all_green:
-    needs:
-      - screen
-      - lint
-      - go
+    with:
+      go-platforms: '["ubuntu-24.04", "macos-15"]'
 ```
 
-A gate that is missing there is not judged at all. There is no plan in this file, so every gate
-runs on every change, a change of the documentation among them. Several gates stand beside one
-another and each needs `lint`. The
-[`ci.yml` of BalrogsFurnace](https://github.com/Get-Sybers/BalrogsFurnace/blob/main/.github/workflows/ci.yml)
-has one each for Go, Ansible, shell and an image. It names BalrogsGate at `main`, which is for
+**A stack that no stage knows**, such as Swift or Python, runs a target of its Makefile in the stage that it belongs to. The
+job has the name of the stage, and `task` says what the check is shown by. It stands under `needs` of the next stage and of
+`all_green`:
+
+```yaml
+  unit-swift:
+    name: Unit
+    needs:
+      - build
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-conform.yml@vX.Y.Z
+    permissions:
+      contents: read
+    with:
+      task: Swift / unit tests
+      target: unit
+      runners: '["macos-15"]'
+```
+
+**An image goes from Build to Vuln and Integration as an artifact of the run**, which is deleted after a day. In a private
+repository it counts towards the storage of the account for that day.
+
+**To move from a `ci-<stack>.yml`:** copy `templates/ci.yml`, and `templates/vuln.yml` in place of its schedule. Give the
+inputs of the old gate to the stages by the names above, drop the ones that are true by themselves, such as `molecule: true`,
+and [let `main` take up-to-date branches alone](#rules--rulesets). A `release` job in the old file becomes
+[an action of its own](#releasing-the-version-the-changelog-names).
+
+The [`ci.yml` of BalrogsFurnace](https://github.com/Get-Sybers/BalrogsFurnace/blob/main/.github/workflows/ci.yml) is this
+template in a repository with Go, Ansible, shell and an image. It names BalrogsGate at `main`, which is for
 [trying BalrogsGate out](testing.md#in-balrogsfurnace) alone: yours names a release.
 
 ### More than one gate
@@ -469,8 +509,9 @@ those they depend on included: see [Ansible comes from GitHub](ci-workflow-stand
 
 ### Rules that are one repository's alone
 
-What no gate knows stays with the repository, as the `conform` target of its
-Makefile, and `reusable-conform.yml` runs it beside the other gates:
+What no gate knows stays with the repository, as a target of its Makefile, and
+`reusable-conform.yml` runs it: in the stage that it belongs to, [as above](#the-stages), or
+beside the other gates of a `ci-<stack>.yml`:
 
 ```yaml
     with:
@@ -486,15 +527,15 @@ already does, and say in the Makefile where the rest runs.
 ### What the Go gate can be asked for
 
 Without being asked, `reusable-go.yml` holds every module to the Go standard's
-structure, runs `go generate` where a module has a directive and fails when a
-file changes, and fetches each module as Go's proxy would serve it and builds it
-from outside. Seven inputs add to that:
+structure. Behind that Build runs `go generate` where a module has a directive and fails when a
+file changes, and it fetches each module as Go's proxy would serve it and builds it
+from outside. Seven inputs add to that. [The stages](#the-stages) have the same under other names:
 
 | Input | Adds |
 | --- | --- |
 | `platforms` | The runners every module is built and tested on, as a JSON list; `windows-2025` and `macos-15` beside the two for Linux |
-| `cross` | GOOS/GOARCH pairs, as in `windows/amd64 darwin/arm64`: every module is also built for each with cgo off, in the checkout and as Go's proxy would serve it |
-| `tags` | Build-tag sets, as in `fuse integration,slow`: every module is also linted, vetted, built and tested with each, and built with each as Go's proxy would serve it |
+| `cross` | GOOS/GOARCH pairs, as in `windows/amd64 darwin/arm64`: every module is also built for each with cgo off, as Go's proxy would serve it |
+| `tags` | Build-tag sets, as in `fuse integration,slow`: every module is also linted, built and tested with each, and built with each as Go's proxy would serve it |
 | `vet-flags` | Flags for `go vet`, as in `-unsafeptr=false` |
 | `get-accessors` | Accepts exported `Get` names, for a module that mirrors a foreign API |
 | `fuzz-seconds`, `fuzz-seconds-scheduled` | [Fuzzing](#fuzz-tests), which is off without it: how long each fuzz test runs, for a change (as in `30`) and on a schedule (300) |
@@ -510,11 +551,11 @@ What reads a file, a message or an answer from outside can have a
 every input: the parser returns and does not panic, it stays within its limits,
 it gives the same answer twice. Go makes up the rest.
 
-Without being asked, the gate makes up nothing: `go test` runs each fuzz test on
-its first inputs and on those below `testdata/fuzz/`, like any other test. With
-`fuzz-seconds: 30`:
+Without being asked, nothing makes up inputs: in Unit, `go test` runs each fuzz test on
+its first inputs and on those below `testdata/fuzz/`, like any other test. Fuzzing is a
+workflow of its own and stands outside the stages, because it blocks nothing:
 
-- **For a change** each runs half a minute, beside the other checks. **On a
+- **For a change** each test runs half a minute. **On a
   schedule** it runs five minutes, and takes up the inputs that earlier runs
   found interesting, so it gets further from night to night.
 - **When an input breaks one**, the run logs an issue and stays green. The issue
@@ -527,22 +568,28 @@ its first inputs and on those below `testdata/fuzz/`, like any other test. With
 - A module without a fuzz test gets a warning, and so does a test that tried
   fewer than ten inputs. Tests that do not build fail the run.
 
-The job that calls the gate asks for it, and grants the permission to log the
-issue:
+It is a job in `ci.yml` that `all_green` does not wait for, or in `vuln.yml` for a
+schedule, and it is granted the permission to log the issue:
 
 ```yaml
+  fuzz:
+    name: Fuzz
+    needs:
+      - unit
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-fuzz.yml@vX.Y.Z
     permissions:
       contents: read
       issues: write
-    with:
-      fuzz-seconds: 30
 ```
+
+`seconds` and `seconds-scheduled` change how long it runs. A repository that calls
+`reusable-go.yml` asks for it there with `fuzz-seconds: 30` and the same permission.
 
 What a fuzz test finds is a lead and no proof, and neither is a repair that only
 the test itself confirms: hold it against a real file or another program.
 
-Without the permission, and for a pull request from a fork, the summary of the job `fuzz`
-holds the text of the issue, and a warning says so.
+Without the permission, and for a pull request from a fork, the summary of the job that
+fuzzes holds the text of the issue, and a warning says so.
 
 #### Writing one that finds something
 
@@ -567,9 +614,19 @@ the same Go fuzz tests on its own machines.
 
 ### Releasing the version the changelog names
 
-A repository that releases by raising its version adds this job to `ci.yml`.
-It waits for `all_green` and is no part of the gate, so `verdict` does not
-need it:
+A repository that releases by raising its version copies `templates/release-version.yml` as
+`release.yml`. It is an action that somebody starts by hand. It reads the version and its notes, calls every
+stage of `ci.yml` on the commit that is released, and then makes the tag and the release:
+
+| Started | It |
+| --- | --- |
+| Without `publish` | Shows the version and its notes, runs every stage, and publishes nothing |
+| With `publish`, on `main` | Does the same, and publishes once all of it has passed |
+
+What only a release needs is a job between `stages` and `publish`, and `publish` waits for it.
+
+A repository with a `ci-<stack>.yml` may have a job in that file instead. It waits for `all_green` and is no
+part of the gate, so `verdict` does not need it. Then every merge that raises the version releases it:
 
 ```yaml
   release:
@@ -586,8 +643,7 @@ need it:
 The newest `## [X.Y.Z] - date` section of `CHANGELOG.md` is the version. When
 the tag `vX.Y.Z` is not there yet, the job makes it and the GitHub release on
 the commit the run is for, with the section as the notes and GitHub's list of
-what was merged after it. Adding the section in a pull request is therefore
-what makes a release, and a run for a version whose tag is there does
+what was merged after it. A run for a version whose tag is there does
 nothing. `names` lists files that have to carry the same version, one to a
 line, such as the Go file that holds a `Version` constant: the job fails when
 one does not, whichever of the two was raised alone. `changelog` names
@@ -611,8 +667,8 @@ release; it says at once what the next user would find out.
 The job declares no permission of its own, so it holds what the caller
 grants. With `contents: write` it releases, and only from the default branch:
 a run for another ref fails. With `publish: false` and `contents: read` it
-reads, checks and says what it would release, which is how BalrogsGate's own
-CI runs it. A release made with the workflow's token starts no other
+reads, checks and says what it would release. The outputs `version` and `made`
+say which version it is and whether this run has made it. A release made with the workflow's token starts no other
 workflow, so a repository that builds archives on a published release keeps
 `release.yml` and publishes by hand.
 
@@ -622,40 +678,31 @@ A repository that holds several images can give each its own version, held in
 its Dockerfile as a build argument, `ARG MY_RELEASE=v1.2.3`. Three things
 go together.
 
-**The gate builds and scans them all.** `docker-bake.hcl` lists each image as a
-target of one group, and `ci.yml` calls the container gate with that group:
+**Every image is built, searched and tested.** `docker-bake.hcl` lists each image as a
+target of the group `default`. Build makes each, Vuln searches it, and Integration runs its
+test. Two inputs say what is particular to the repository:
 
-```yaml
-  image:
-    needs:
-      - changes
-      - lint
-      - docs
-    if: needs.changes.outputs.run != 'false'
-    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-container.yml@vX.Y.Z
-    permissions:
-      contents: read
-    with:
-      bake-target: default
-      version-arg: MY_RELEASE
-      test-script: "{image}/test/contract_test.sh"
-```
+| Stage | `with` |
+| --- | --- |
+| Lint and Build | `version-arg: MY_RELEASE` |
+| Integration | `test-script: "{image}/test/contract_test.sh"` |
 
-**Every image is tested, not only built.** `test-script` names a Bash script in
-the repository, with `{image}` for the name of the image. The gate runs it on
-the image it has just built, whose reference is in `IMAGE`, and before the scan.
-An image without its script fails the gate. A caller that names no script gets a
-warning for each image, because a build and a scan say nothing about whether it
-works.
+`test-script` names a Bash script in the repository, with `{image}` for the name of the
+image. It gets the reference of the image in `IMAGE`. An image without its script fails. A
+caller that names no script gets a warning for each image, because that it can be built and
+has no known hole says nothing about whether it works.
+
+A repository with a `ci-container.yml` gives both to `reusable-container.yml`, with its
+group as `bake-target`.
 
 A Dockerfile that holds `MY_RELEASE` and is no image of the group fails the
 gate, so a new image cannot be left out of the Bake file unnoticed. An empty
 default, as in `ARG MY_RELEASE=""`, holds no version: a test's stand-in image
 takes the argument that way and is left alone.
 
-**A changed Dockerfile raises its version.** `ci.yml` has this job beside
-`lint` and `docs`, waiting for nothing. On a pull request it fails for a
-Dockerfile that changed and kept its version, or went back:
+**A changed Dockerfile raises its version.** On a pull request a Dockerfile that changed and
+kept its version, or went back, fails. Lint does that with `version-arg`. In a
+`ci-container.yml` it is a job beside `lint` and `docs`, waiting for nothing:
 
 ```yaml
   image-version:
@@ -690,8 +737,8 @@ the two tiers in one job. That job and `all_green` come to about three.
   gate is long, call `reusable-changes.yml` and the verdict as the other templates
   do: the two jobs are worth it there.
 
-A public repository pays nothing for its jobs. It calls the tiers themselves,
-which run side by side and show each result under its own name.
+A public repository pays nothing for its jobs. It calls [the stages](#the-stages),
+which show each result under its own name.
 
 ### A repository with a CI of its own
 
@@ -771,12 +818,13 @@ of what is in a template is attached to its image.
 
 These show that the settings of *your* repository work. What a gate refuses, and that nothing
 behind it starts, is shown by the [test cases in BalrogsFurnace](testing.md#a-test-case-is-a-branch).
-`ci.yml` and `private-ci.yml` have no plan: leave out steps 1 and 4 with them.
+Steps 1 and 4 are for a `ci-<stack>.yml`: the others have no plan.
 
 1. Open a documentation-only PR. Expected: lint and docs pass, the technology gate is
    skipped and `all_green` passes.
-2. Open a code PR. Expected: the gate starts only after lint and docs pass.
-3. Open a PR that fails lint. Expected: the gate never starts and `all_green`
+2. Open a PR. Expected: each stage starts only after the one in front of it has passed, and
+   finds what is in the repository.
+3. Open a PR that fails lint. Expected: nothing behind it starts and `all_green`
    fails.
 4. On a throwaway branch, give the technology gate `if: false` and change a
    file it depends on. Expected: `verdict` names the gate as skipped and
@@ -784,8 +832,6 @@ behind it starts, is shown by the [test cases in BalrogsFurnace](testing.md#a-te
 5. In a public repository, open a fork PR. Expected: it waits for approval and
    has a read-only token.
 6. `update.yml` only:
-   - Open a PR that changes `update.yml`. Expected: the job that runs the
-     updaters runs, and the job that opens the pull request is skipped.
    - Start the workflow by hand from a branch other than the default one.
      Expected: the job that opens the pull request is refused the environment
      before any of its steps runs.

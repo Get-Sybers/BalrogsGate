@@ -6,8 +6,15 @@
     - "!all"
     - "!min"
     - user
-  roles:
-    - role: get_sybers.pre_commit.pre_commit_find
+  tasks:
+    - name: Find the languages
+      ansible.builtin.import_role:
+        name: get_sybers.pre_commit.pre_commit_find
+
+    - name: Write them down for a workflow
+      ansible.builtin.import_role:
+        name: get_sybers.pre_commit.pre_commit_find
+        tasks_from: jobs
 
 # The inventory is in the memory of this run, so what is in it is written down for the verification.
 - name: Write down what was found

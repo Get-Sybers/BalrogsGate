@@ -1,18 +1,16 @@
 ---
-# CI in gates. Each job calls one workflow, and that workflow is the gate for the
-# next: a job starts only when every job it needs has passed, so nothing
-# expensive runs on a change that something cheap refuses.
+# CI in stages. Each job calls one workflow, and that workflow is the gate for the next: a stage starts only when the one in
+# front of it has passed, so nothing expensive runs on a change that something cheap refuses.
 #
-#   screen ─> lint ─> all_green
+#   Screen ─> Lint ─> Build ─> Unit ─> Vuln ─> Integration ─> all_green
 #
-# The order stands here and nowhere else, and this file is the same in every
-# repository. The lint gate finds the languages by their own files, such as go.mod
-# or galaxy.yml, and lints what is there. A gate of the repository's own is a job
-# that is put in, with its name under `needs` of what has to wait for it.
+# The order stands here and nowhere else, and this file is the same in every repository. Each stage finds what it has to do by
+# the files that are here, such as go.mod, galaxy.yml, docker-bake.hcl or *.bats, and says so where there is nothing. What a
+# stage can be told besides is in docs/caller-implementation.md of BalrogsGate. A stage of the repository's own is a job that
+# is put in, with its name under `needs` of what has to wait for it.
 #
-# It holds the linting. The gate of the tests is to follow: until it does, a
-# repository with tests keeps the ci-*.yml of its stack, or puts its technology gates
-# behind `lint` as docs/caller-implementation.md shows.
+# Nothing runs after a merge. The ruleset of the default branch has to take only a branch that is up to date with it, and then
+# what is on it has passed as it is. templates/vuln.yml searches for new vulnerabilities on a schedule.
 # Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
 name: CI
 
@@ -20,16 +18,9 @@ on:
   pull_request:
     branches:
       - main
-    types:
-      - opened
-      - synchronize
-      - reopened
-      - edited
-  push:
-    branches:
-      - main
-  merge_group:
   workflow_dispatch:
+  # For templates/release-version.yml, which runs every stage before it publishes.
+  workflow_call:
 
 permissions:
   contents: none
@@ -39,15 +30,55 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # May this change come in at all?
   screen:
+    name: Screen
     uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-gate-screen.yml@REPLACE_WITH_BALROGSGATE_VERSION
     permissions:
       contents: read
 
+  # Is it written correctly?
   lint:
+    name: Lint
     needs:
       - screen
     uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-gate-lint.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      contents: read
+
+  # Can it be made?
+  build:
+    name: Build
+    needs:
+      - lint
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-gate-build.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      contents: read
+
+  # Does each part work alone?
+  unit:
+    name: Unit
+    needs:
+      - build
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-gate-unit.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      contents: read
+
+  # Does it contain known vulnerabilities?
+  vuln:
+    name: Vuln
+    needs:
+      - unit
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-gate-vuln.yml@REPLACE_WITH_BALROGSGATE_VERSION
+    permissions:
+      contents: read
+
+  # Do the parts work together?
+  integration:
+    name: Integration
+    needs:
+      - vuln
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-gate-integration.yml@REPLACE_WITH_BALROGSGATE_VERSION
     permissions:
       contents: read
 
@@ -58,6 +89,10 @@ jobs:
     needs:
       - screen
       - lint
+      - build
+      - unit
+      - vuln
+      - integration
     runs-on: ubuntu-24.04
     permissions:
       contents: none

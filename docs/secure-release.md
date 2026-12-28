@@ -3,7 +3,7 @@
 Public `Get-Sybers/BalrogsGate` is the canonical source for validation and release
 workflows ([catalogue](ci-workflow-standard.md#catalogue)). Project repositories
 keep thin callers, their mandatory configuration files, and the release
-adapters `lint.sh`, `test.sh`, `build.sh` and `deploy.sh`. Use the same `staging` and
+adapters `lint`, `test`, `build` and `deploy`. Use the same `staging` and
 `production` environment names and promotion contract for both visibilities.
 
 ## How callers consume CI
@@ -22,12 +22,19 @@ The Ansible CI and staged release templates also need
 reviewed PRs; review all transitive actions and dependencies for public
 availability.
 
-Before publishing the first BalrogsGate release, enable **Release immutability**
-in its settings. Publish each exact version from a reviewed commit on `main`
-after the CI run for that commit, which every push to `main` starts, has passed, and after
-[every test case in BalrogsFurnace](testing.md#running-the-cases) was refused by its gate: they
-call that very `main`. Never move or reuse a published version; publish a new patch
-release for fixes.
+### How BalrogsGate is released
+
+By its changelog, [as every repository can be](caller-implementation.md#releasing-the-version-the-changelog-names):
+
+1. Run [every test case in BalrogsFurnace](testing.md#running-the-cases). They call the `main` that is released.
+2. In a pull request, rename `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD` and put an empty one above it.
+3. Merge it.
+4. Start the action **Release** with `publish` ticked. It shows the version and its notes, calls every stage of `ci.yml`, and
+   then what only a release needs. Once all of it has passed, it makes the tag and the release, with that section as the notes.
+   Without the tick it does the same and publishes nothing.
+
+**Release immutability** is on, and a ruleset lets nobody move or delete a tag `v*`. So a published version stays as it is:
+release a new patch version for a fix.
 
 [GitHub reusable workflow access rules](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#access-to-reusable-workflows)
 
@@ -80,8 +87,8 @@ been verified. A manual workflow dispatch is not equivalent to independent
 approval. If there is no independent approver, keep production disabled
 until one is available.
 
-Configure `.github/scripts/lint.sh`, `.github/scripts/test.sh`, `.github/scripts/build.sh` and
-`.github/scripts/deploy.sh`. `deploy.sh` receives `DEPLOY_ENV` and
+The repository that releases brings along four adapters, `lint`, `test`, `build` and `deploy`, each as
+`.github/scripts/<adapter>.sh`. `deploy.sh` receives `DEPLOY_ENV` and
 `RELEASE_ARTIFACT_PATH` (the checksum-verified directory holding the built
 file, or the built directory's contents); it must fail non-zero on any deploy
 or smoke-test failure. Use environment variables for non-secret project/provider IDs. Avoid

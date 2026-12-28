@@ -1,8 +1,8 @@
 ---
-# The lint gate: all linting of a repository, in one job that Ansible drives. The
-# play get_sybers.pre_commit.lint_repository finds the languages by the files
-# they are managed with, such as go.mod or galaxy.yml, installs what lints them, and lints
-# everything side by side. No caller names a language.
+# The gate Lint: is it written correctly? All linting of a repository, and nothing of it is built or tested here. Ansible
+# drives it. The play get_sybers.pre_commit.find_languages finds the languages by the files they are managed with, such as
+# go.mod or galaxy.yml, and each folder of one gets a job of its own, in which get_sybers.pre_commit.lint_repository installs
+# what lints it and runs every check. No caller names a language.
 #
 # A language is a role of that collection, pre_commit_<language>, and a row in the
 # table of pre_commit_find. What every repository has is one of them, pre_commit_common: the hooks,
@@ -12,7 +12,7 @@
 # What a repository brings along, its hooks, packages and linters, runs as an account
 # that has no rights beyond its own folder. The play makes it.
 #
-# The play comes from the commit of BalrogsGate that this workflow is of, so a
+# The plays come from the commit of BalrogsGate that this workflow is of, so a
 # caller has nothing to install and no second pin to raise.
 name: Reusable | Gate | Lint
 
@@ -90,8 +90,63 @@ defaults:
     shell: bash
 
 jobs:
+  find:
+    name: Repository / what is here
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      jobs: ${{ steps.find.outputs.jobs }}
+    env:
+      CI_SOURCE: ${{ github.workspace }}/source
+      CI_WORK: ${{ github.workspace }}/work
+    steps:
+      - name: Checkout the change
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: source
+          persist-credentials: false
+      - name: Checkout the plays of this very workflow
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: controller
+          persist-credentials: false
+          sparse-checkout: |
+            ansible_collections/get_sybers/pre_commit
+            inventory
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install Ansible
+        run: |
+          python3.12 -m venv "$CI_WORK/ansible"
+          "$CI_WORK/ansible/bin/pip" install --quiet \
+            -r controller/ansible_collections/get_sybers/pre_commit/requirements.txt
+      - name: Find each language with Ansible
+        id: find
+        # The project of the plays: its ansible.cfg and its inventory, and nothing of the change's.
+        working-directory: controller
+        env:
+          ANSIBLE_COLLECTIONS_SCAN_SYS_PATH: "false"
+        # The play may quote the change, so nothing in its log is a command to the runner.
+        run: |
+          token="$(< /proc/sys/kernel/random/uuid)"
+          trap 'echo "::$token::"' EXIT
+          echo "::stop-commands::$token"
+          "$CI_WORK/ansible/bin/ansible-playbook" get_sybers.pre_commit.find_languages
+
   lint:
-    name: Lint
+    name: ${{ matrix.technology }} / ${{ matrix.task }}
+    needs:
+      - find
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.find.outputs.jobs) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -107,7 +162,7 @@ jobs:
           path: source
           persist-credentials: false
           fetch-depth: 2
-      - name: Checkout the play of this very workflow
+      - name: Checkout the plays of this very workflow
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ job.workflow_repository }}
@@ -136,9 +191,9 @@ jobs:
             /var/tmp/balrogsgate-lint/account/cache/prek/hooks
             /var/tmp/balrogsgate-lint/account/cache/prek/repos
             /var/tmp/balrogsgate-lint/account/cache/prek/tools
-          key: gate-lint-${{ runner.os }}-${{ hashFiles('source/.github/.pre-commit-config.yaml', 'source/.pre-commit-config.yaml', 'source/**/go.sum', 'source/**/*requirements*.txt') }}
+          key: gate-lint-${{ runner.os }}-${{ matrix.unit }}-${{ hashFiles('source/.github/.pre-commit-config.yaml', 'source/.pre-commit-config.yaml', 'source/**/go.sum', 'source/**/*requirements*.txt') }}
           restore-keys: |
-            gate-lint-${{ runner.os }}-
+            gate-lint-${{ runner.os }}-${{ matrix.unit }}-
       - name: Keep Ansible Galaxy out of reach
         # What a list forgets fails here by its name, instead of coming from Galaxy unseen.
         run: echo '127.0.0.1 galaxy.ansible.com' | sudo tee -a /etc/hosts
@@ -155,6 +210,8 @@ jobs:
           # Reads who built golangci-lint, and may read contents and nothing more. No linter is given it.
           CI_GITHUB_TOKEN: ${{ github.token }}
           ANSIBLE_COLLECTIONS_SCAN_SYS_PATH: "false"
+          # What this job is for. The play finds everything, and lints this alone.
+          LINT_ONLY: ${{ matrix.unit }}
           LINT_SKIP_HOOKS: ${{ inputs.skip-hooks }}
           LINT_MARKDOWN: ${{ inputs.markdown }}
           LINT_LINKS: ${{ inputs.links }}
