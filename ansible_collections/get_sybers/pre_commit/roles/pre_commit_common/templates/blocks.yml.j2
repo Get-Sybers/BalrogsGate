@@ -17,8 +17,8 @@
 {%         else %}
 {%           if run.lines > pre_commit_common_comment_block %}
 {%             set found.problems = found.problems + [{'file': path, 'line': run.start, 'text':
-                 'A comment of ' ~ run.lines ~ ' lines, and at most ' ~ pre_commit_common_comment_block
-                 ~ ' stand in a row. It gives a reason that the code cannot, and nothing else.'}] %}
+                  'A comment of ' ~ run.lines ~ ' lines, and at most ' ~ pre_commit_common_comment_block
+                  ~ ' stand in a row. It gives a reason that the code cannot, and nothing else.'}] %}
 {%           endif %}
 {%           set run.start, run.lines = 0, 0 %}
 {%         endif %}
