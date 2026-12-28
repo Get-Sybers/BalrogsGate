@@ -1,0 +1,10 @@
+---
+- name: digests | Judge every image that a Dockerfile takes
+  ansible.builtin.include_role:
+    name: get_sybers.pre_commit.pre_commit_unit
+    tasks_from: judge
+  loop:
+    - "{{ pre_commit_container_digests_finding }}"
+  loop_control:
+    loop_var: pre_commit_unit_finding
+    label: "{{ pre_commit_unit_finding['name'] }}"

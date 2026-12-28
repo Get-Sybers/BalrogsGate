@@ -1,14 +1,7 @@
 ---
-# Release a Go module on a published GitHub release (handbook template
-# 101-github-go/release.yml). reusable-go-archives.yml builds the archives in a
-# job that may only read. The job that publishes builds nothing: it takes them,
-# holds them to their checksums again, gives them a GitHub build-provenance
-# attestation, and only then uploads the very files that checksums.txt names.
-# goreleaser publishes nothing itself, so a tap or another publisher in
-# .goreleaser.yaml has no effect.
-#
-# The caller grants the three of templates/release-go.yml. To build the archives
-# and publish nothing, call reusable-go-archives.yml.
+# Releases a Go module on a published GitHub release. The job that publishes builds nothing: it holds the archives of
+# reusable-go-archives.yml to their checksums again, attests them, and uploads the files that checksums.txt names.
+# goreleaser publishes nothing itself, so a tap in .goreleaser.yaml has no effect.
 name: Reusable | Release (Go)
 
 on:

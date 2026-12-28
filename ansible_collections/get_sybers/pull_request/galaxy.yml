@@ -19,6 +19,7 @@ build_ignore:
   - changelogs/.plugin-cache.yaml
   - extensions/molecule
   - scripts
+  - test-requirements.in
   - test-requirements.txt
   - tests
   - tox-ansible.ini

@@ -18,6 +18,10 @@
     label: "{{ pre_commit_unit_check['name'] }}"
   when: not ansible_check_mode
 
+- name: Hold every image from outside to its digest
+  ansible.builtin.import_tasks: digests.yml
+  when: not ansible_check_mode
+
 - name: Hold every image to its version
   ansible.builtin.import_tasks: version.yml
   when: pre_commit_container_version_argument | length > 0 and not ansible_check_mode

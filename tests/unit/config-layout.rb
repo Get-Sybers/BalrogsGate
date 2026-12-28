@@ -50,7 +50,6 @@ end
 
 MARKDOWN = "https://github.com/DavidAnson/markdownlint-cli2"
 GOLANGCI = "https://github.com/golangci/golangci-lint"
-ANSIBLE_LINT = "https://github.com/ansible/ansible-lint"
 
 # Structure: tool configuration may sit under .github/; git, editor and GitHub files may not move.
 BASE = %w[.editorconfig .gitattributes .gitignore LICENSE README.md .github/CODEOWNERS .github/dependabot.yml]
@@ -147,10 +146,7 @@ fail!("go: golangci-lint must use .github/.golangci.yml: #{calls}") unless
 calls = lint.call(".golangci.yml" => "version: \"2\"\n")
 fail!("go: a root .golangci.yml is found by golangci-lint itself: #{calls}") unless calls == ["golangci-lint config verify", "golangci-lint run ./..."]
 
-# Ansible collection gate and weekly update: the pin source and the updated file follow the same rule.
-ok, calls = run_step("reusable-ansible.yml", "collection", "Install toolchain", { ".github/.pre-commit-config.yaml" => pins([ANSIBLE_LINT, "v26.9.0"]) },
-                     env: { "CORE" => "2.21.5" })
-fail!("ansible: pin under .github/: #{calls}") unless ok && calls.first.to_s.end_with?("ansible-lint==26.9.0")
+# The weekly update writes the file that counts.
 _, calls = run_step("reusable-update.yml", "find", "Raise pre-commit hook revisions", { ".github/.pre-commit-config.yaml" => "repos: []\n" })
 fail!("update: must raise the .github/ configuration: #{calls}") unless calls == ["prek update --config .github/.pre-commit-config.yaml --cooldown-days 7"]
 _, calls = run_step("reusable-update.yml", "find", "Raise pre-commit hook revisions", { ".pre-commit-config.yaml" => "repos: []\n" })

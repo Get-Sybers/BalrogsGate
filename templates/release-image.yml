@@ -1,12 +1,6 @@
 ---
-# Release one container image of this repository, at the version its Dockerfile
-# holds. Started by hand from the default branch. It is built and scanned, and
-# then GitHub asks the owner, in the environment `release`, before anything is
-# published. Nobody else can answer: the workflow stops at once if that is not so.
-#
-# For a public repository. A private one adds what
-# templates/release-template.yml has beyond this: the trigger `issue_comment`
-# and the job `owner`.
+# Releases one container image of a public repository, at the version that its Dockerfile holds, once GitHub has asked the owner
+# in the environment `release`. A private repository adds what templates/release-template.yml marks "private".
 # Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
 name: Release an image
 # The name under which GitHub asks for the approval.

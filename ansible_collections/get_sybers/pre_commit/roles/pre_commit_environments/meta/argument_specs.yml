@@ -1,0 +1,38 @@
+---
+argument_specs:
+  main:
+    short_description: Make the environments of tox-ansible from lists with checksums.
+    options:
+      pre_commit_environments_names:
+        type: list
+        elements: str
+        required: true
+        description: The environments as tox-ansible names them, such as unit-py3.13-2.21.
+      pre_commit_environments_target:
+        type: str
+        description: Absolute path of the folder that gets what the environments are made of.
+      pre_commit_environments_source:
+        type: str
+        description: Absolute path of the checkout.
+      pre_commit_environments_folder:
+        type: str
+        description: The folder of the collection in the checkout.
+      pre_commit_environments_installer:
+        type: str
+        description: Address of the repository of pip's installer.
+      pre_commit_environments_delay:
+        type: int
+        description: Seconds before a request that failed is made again.
+      pre_commit_environments_owner:
+        type: str
+        description: Owner of what is written.
+      pre_commit_environments_group:
+        type: str
+        description: Group of what is written.
+  workflow:
+    short_description: Tell the steps of a workflow what tox has to be told.
+    options:
+      pre_commit_environments_output:
+        type: str
+        required: true
+        description: Absolute path of the file that a step gives its environment in.

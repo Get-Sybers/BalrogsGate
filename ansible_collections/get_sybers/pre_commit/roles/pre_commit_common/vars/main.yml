@@ -72,7 +72,7 @@ pre_commit_common_checks:
     argv: "{{ ['scc', '--by-file', '--format', 'json', '--no-cocomo', '--no-min-gen', '--output', pre_commit_unit_temp ~ '/scc.json', '.'] }}"
     environment: {}
 
-# ---- the documents, against the files of the repository. __pre_commit_common_base is what tasks/documents.yml has read.
+# The documents, against the files of the repository. __pre_commit_common_base is what tasks/documents.yml has read.
 pre_commit_common_history: '(^|/)CHANGELOG[^/]*$'
 pre_commit_common_elsewhere: '(^|/)(testdata|vendor|third_party|node_modules)/'
 pre_commit_common_separator: "\0"
@@ -94,7 +94,16 @@ __pre_commit_common_before: >-
      | reject('search', pre_commit_common_elsewhere) | list }}
 pre_commit_common_documents_finding: "{{ lookup('ansible.builtin.template', 'documents.yml.j2') | ansible.builtin.from_yaml }}"
 
-# ---- the changelogs. One that antsibull-changelog writes from fragments has a form of its own, which pre_commit_ansible checks.
+# The lists that pip installs, and the short ones that they are compiled from. A package is held by its checksums, or by the commit
+# that Git takes it from.
+__pre_commit_common_python_lists: >-
+  {{ pre_commit_common_tracked | select('search', '(^|/)[^/]*requirements[^/]*\.txt$') | reject('search', pre_commit_common_elsewhere) | list }}
+__pre_commit_common_python_sources: >-
+  {{ pre_commit_common_tracked | select('search', '(^|/)[^/]*requirements[^/]*\.in$') | reject('search', pre_commit_common_elsewhere) | list }}
+pre_commit_common_package_held: '--hash=sha(256|384|512):[0-9a-f]{64}|@ *git\+https:[^ ;#]+@([0-9a-f]{40}|[0-9a-f]{64})(#[^ ;]*)?\s*(;.*)?$'
+pre_commit_common_checksums_finding: "{{ lookup('ansible.builtin.template', 'checksums.yml.j2') | ansible.builtin.from_yaml }}"
+
+# The changelogs. One that antsibull-changelog writes from fragments has a form of its own, which pre_commit_ansible checks.
 __pre_commit_common_changelog_files: >-
   {{ pre_commit_common_tracked | select('search', '(^|/)CHANGELOG\.md$') | reject('search', pre_commit_common_elsewhere)
      | reject('in', pre_commit_common_tracked | select('search', '(^|/)changelogs/config\.ya?ml$')
@@ -105,7 +114,7 @@ __pre_commit_common_changelogs: >-
      | zip(query('ansible.builtin.file', *__pre_commit_common_changelog_files))) }}
 pre_commit_common_changelog_finding: "{{ lookup('ansible.builtin.template', 'changelog.yml.j2') | ansible.builtin.from_yaml }}"
 
-# ---- the comments. __pre_commit_common_counted is what scc has counted.
+# The comments. __pre_commit_common_counted is what scc has counted.
 # Prose and data have no comments to budget, and counting them would hide the share of the others.
 pre_commit_common_uncounted:
   - AsciiDoc
@@ -122,3 +131,16 @@ pre_commit_common_uncounted:
   - Textile
 __pre_commit_common_counts: "{{ __pre_commit_common_counted['content'] | ansible.builtin.b64decode | ansible.builtin.from_json }}"
 pre_commit_common_comments_finding: "{{ lookup('ansible.builtin.template', 'comments.yml.j2') | ansible.builtin.from_yaml }}"
+
+# By the names of the files, how a line begins that is a comment and nothing else, and which of those instruct a tool.
+pre_commit_common_comment_kinds:
+  - files: '\.(go|swift)$'
+    comment: '[ \t]*//'
+    instruction: '[ \t]*//(go:|nolint|line |export |[ \t]*swift-tools-version|[ \t]*swiftlint:)'
+  - files: '(\.(sh|bash|bats|ya?ml|rb|py|mk)|(^|/)(Makefile|Dockerfile|Containerfile)(\.[^/]+)?|\.(Dockerfile|Containerfile))$'
+    comment: '[ \t]*#'
+    instruction: '[ \t]*#(!|[ \t]*(shellcheck|yamllint|hadolint|syntax=|escape=|noqa|type:|pylint:|frozen_string_literal))'
+pre_commit_common_banner: '[ \t]*[-=#*~_]{3}'
+# What a program has written, it writes again.
+pre_commit_common_generated: '(?m)^// Code generated .* DO NOT EDIT\.$'
+pre_commit_common_blocks_finding: "{{ lookup('ansible.builtin.template', 'blocks.yml.j2') | ansible.builtin.from_yaml }}"

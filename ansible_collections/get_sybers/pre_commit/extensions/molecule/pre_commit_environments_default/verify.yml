@@ -1,0 +1,82 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  vars:
+    __pre_commit_environments_unit: "{{ lookup('ansible.builtin.file', pre_commit_environments_target ~ '/lists/unit-py3.13-2.19.txt') }}"
+    __pre_commit_environments_lint: "{{ lookup('ansible.builtin.file', pre_commit_environments_target ~ '/lists/sanity-py3.13-2.21.txt') }}"
+    __pre_commit_environments_told: "{{ lookup('ansible.builtin.file', pre_commit_work ~ '/override') | ansible.builtin.split(';') }}"
+  tasks:
+    - name: Require the ansible-core that each environment is named after
+      ansible.builtin.assert:
+        that:
+          - __pre_commit_environments_unit is search('(?m)^ansible-core==2\.19\.')
+          - __pre_commit_environments_lint is search('(?m)^ansible-core==2\.21\.')
+        fail_msg: An environment has the list of another ansible-core.
+
+    - name: Require the collection's own packages beside the tests, where no list of BalrogsGate has them
+      ansible.builtin.assert:
+        that:
+          - "'six==1.17.0' in __pre_commit_environments_unit"
+          - "'six==1.17.0' not in __pre_commit_environments_lint"
+          - __pre_commit_environments_unit | ansible.builtin.regex_findall('(?mi)^markupsafe==') | length == 1
+          - "'markupsafe==1.0.0' not in __pre_commit_environments_unit | lower"
+        fail_msg: "The list of the unit tests is {{ __pre_commit_environments_unit }}"
+
+    - name: Require two settings to each environment, and nothing that installs by itself
+      ansible.builtin.assert:
+        that:
+          - __pre_commit_environments_told | length == 4
+          - __pre_commit_environments_told | select('match', 'testenv:(sanity-py3\.13-2\.21|unit-py3\.13-2\.19)\.(deps|commands_pre)=') | length == 4
+          - "'example/greeting' in __pre_commit_environments_told | last"
+          - "'ade ' not in __pre_commit_environments_told | join(' ')"
+        fail_msg: "tox is told {{ __pre_commit_environments_told }}."
+
+    # The machine says that nothing is compiled, as some do. That made the sanity tests fail once and then pass.
+    - name: Ask pip for its settings on such a machine
+      ansible.builtin.command:
+        argv:
+          - python3.13
+          - -m
+          - pip
+          - config
+          - get
+          - "{{ item['key'] }}"
+      environment:
+        XDG_CONFIG_HOME: "{{ pre_commit_work }}/home"
+        XDG_CONFIG_DIRS: "{{ pre_commit_source }}/machine"
+        PIP_CONFIG_FILE: ""
+      register: __pre_commit_environments_settings
+      changed_when: false
+      failed_when: __pre_commit_environments_settings['stdout'] != 'true'
+      loop:
+        - key: install.compile
+        - key: global.no-index
+
+    - name: Require what ansible-test installs to be there without an index
+      ansible.builtin.command:
+        argv:
+          - python3.13
+          - -m
+          - pip
+          - download
+          - --no-deps
+          - --dest
+          - "{{ pre_commit_work }}/again"
+          - --requirement
+          - "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}/roles/pre_commit_environments/files/2.21-sanity.txt"
+      environment:
+        PIP_CONFIG_FILE: "{{ pre_commit_environments_target }}/pip.conf"
+      changed_when: false
+
+    - name: Look for the installer of pip, under the name that ansible-test looks for
+      ansible.builtin.find:
+        paths: "{{ pre_commit_environments_target }}"
+        patterns: 'get_pip_[0-9]+_[0-9]+\.py'
+        use_regex: true
+      register: __pre_commit_environments_installer_found
+
+    - name: Require one
+      ansible.builtin.assert:
+        that: __pre_commit_environments_installer_found['matched'] == 1
+        fail_msg: ansible-test would fetch the installer of pip by itself.

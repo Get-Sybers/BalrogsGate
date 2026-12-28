@@ -31,9 +31,11 @@ pre_commit_unit_group: "{{ ansible_facts['user_gid'] }}"
 pre_commit_unit_command: []
 # What check.yml runs, what judge.yml reports, and what tool.yml, download.yml and program.yml install. There is no safe
 # default: the lint role passes each as the variable of a loop, and meta/argument_specs.yml describes them.
+
 # pre_commit_unit_check:
 # pre_commit_unit_finding:
 # pre_commit_unit_tool:
+
 # What the account is told of the environment of the run, where it is set. It also sees what the machine tells every account
 # in /etc/environment.
 pre_commit_unit_passed_on:

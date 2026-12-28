@@ -144,18 +144,24 @@ Dir.mktmpdir("ci-manifest-") do |dir|
   end
   good = caller_manifest
   raise "workflow rejected the caller template" unless check.call(good)
+  # One entry more in the list of collections.
+  beside = ->(entry) { good.sub("version: #{release_tag}\n", "version: #{release_tag}\n#{entry}") }
   role = "\n  - name: demo\n    src: git+https://github.com/example/demo.git\n    version: #{'b' * 40}\n"
   raise "workflow rejected a GitHub role" unless check.call(good.sub("roles: []\n", "roles:#{role}"))
   {
     "controller branch" => good.sub("version: #{release_tag}", "version: main"),
     "controller rolling tag" => good.sub("version: #{release_tag}", "version: v1"),
     "controller commit pin" => good.sub("version: #{release_tag}", "version: #{'a' * 64}"),
-    "third-party tag" => good.sub("# Roles", "  - name: git+https://github.com/example/demo.git\n    type: git\n    version: #{release_tag}\n# Roles"),
-    "Galaxy collection" => good.sub("# Roles", "  - name: community.general\n    version: 10.0.0\n# Roles"),
-    "non-GitHub collection" => good.sub("# Roles", "  - name: git+https://gitlab.com/a/b.git\n    type: git\n    version: #{'a' * 40}\n# Roles"),
+    "third-party tag" => beside.call("  - name: git+https://github.com/example/demo.git\n    type: git\n    version: #{release_tag}\n"),
+    "Galaxy collection" => beside.call("  - name: community.general\n    version: 10.0.0\n"),
+    "non-GitHub collection" => beside.call("  - name: git+https://gitlab.com/a/b.git\n    type: git\n    version: #{'a' * 40}\n"),
     "Galaxy role" => good.sub("roles: []\n", "roles:\n  - name: geerlingguy.docker\n    version: 7.0.0\n"),
     "missing BalrogsGate collection" => "---\ncollections: []\nroles: []\n",
-  }.each { |name, text| raise "workflow accepted #{name}" if check.call(text) }
+  }.each do |name, text|
+    raise "the test changes nothing about #{name}" if text == good
+    raise "workflow accepted #{name}" if check.call(text)
+  end
+  raise "workflow rejected a collection at its commit" unless check.call(beside.call("  - name: git+https://github.com/example/demo.git\n    type: git\n    version: #{'a' * 40}\n"))
 end
 
 workflow = load_yaml(".github/workflows/reusable-changes.yml").dig("jobs", "plan")
@@ -339,23 +345,23 @@ begin
   end
 
   # Sensitive inputs: vault-encrypted, never logged, and a plaintext file is refused.
-  secret = "s3cret-#{SecureRandom.hex(8)}"
+  planted = "s3cret-#{SecureRandom.hex(8)}"
   password = File.join(work, "vault-pass")
   File.write(password, SecureRandom.hex(16), perm: 0o600)
   vault = File.join(work, "vault.yml")
-  File.write(vault, "---\ndeploy_token: #{secret}\n")
+  File.write(vault, "---\ndeploy_token: #{planted}\n")
   plain = docs.merge("CI_VAULT_FILE" => vault)
   play(work, "plan", common.merge(plain).merge("GITHUB_OUTPUT" => File.join(work, "plain-output")),
        failure: "must be a regular file encrypted with ansible-vault")
   run!(galaxy_env, "ansible-vault", "encrypt", "--vault-password-file", password, vault, chdir: work)
-  raise "vault file was not encrypted" if File.read(vault).include?(secret)
+  raise "vault file was not encrypted" if File.read(vault).include?(planted)
   git(candidate, "checkout", "--detach", docs.fetch("GITHUB_SHA"))
   out = play(work, "plan", common.merge(plain).merge("GITHUB_OUTPUT" => File.join(work, "vault-output")), args: ["-vvv"])
-  raise "a vault secret reached the log" if out.include?(secret)
+  raise "a vault secret reached the log" if out.include?(planted)
   raise "vault run changed the decision" unless File.read(File.join(work, "vault-output")) == "run=false\nuntested=[]\n"
   trusted = push.merge("CI_BEFORE" => base, "CI_VAULT_FILE" => vault, "GITHUB_OUTPUT" => File.join(work, "trusted-output"))
   out = play(work, "plan", trusted, args: ["-vvv", "--vault-password-file", password])
-  raise "a vault secret reached the log" if out.include?(secret)
+  raise "a vault secret reached the log" if out.include?(planted)
   play(work, "plan", trusted, failure: "could not be decrypted or parsed")
   File.write(password, "wrong")
   play(work, "plan", trusted,

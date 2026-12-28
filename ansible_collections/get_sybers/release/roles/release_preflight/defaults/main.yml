@@ -6,5 +6,6 @@ release_preflight_ref: "{{ pull_request_ref }}"
 release_preflight_sha: "{{ pull_request_sha }}"
 # Whether GitHub protects the tag, and what the build makes, as a path below the checkout. Without a safe default for
 # them, the play has to give both.
+
 # release_preflight_protected:
 # release_preflight_artifact:

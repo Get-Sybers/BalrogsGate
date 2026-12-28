@@ -1,0 +1,33 @@
+{# Comments that are whole lines: how many stand in a row, and banners. An instruction to a tool neither counts nor ends a row. #}
+{% set found = namespace(problems=[], files=0) %}
+{% for kind in pre_commit_common_comment_kinds %}
+{%   for path in pre_commit_common_tracked | select('search', kind['files']) | reject('search', pre_commit_common_elsewhere) %}
+{%     set text = lookup('ansible.builtin.file', pre_commit_common_source ~ '/' ~ path, errors='ignore') or '' %}
+{%     set found.files = found.files + 1 %}
+{%     if text is search('(?m)' ~ kind['comment']) and text is not search(pre_commit_common_generated) %}
+{%       set run = namespace(start=0, lines=0) %}
+{%       for line in text.splitlines() + [''] %}
+{%         if line is match(kind['instruction']) %}
+{%         elif line is match(kind['comment']) %}
+{%           set run.start = run.start or loop.index %}
+{%           set run.lines = run.lines + 1 %}
+{%           if line is match(kind['comment'] ~ pre_commit_common_banner) %}
+{%             set found.problems = found.problems + [{'file': path, 'line': loop.index, 'text': 'A banner. The names of the parts say enough.'}] %}
+{%           endif %}
+{%         else %}
+{%           if run.lines > pre_commit_common_comment_block %}
+{%             set found.problems = found.problems + [{'file': path, 'line': run.start, 'text':
+                  'A comment of ' ~ run.lines ~ ' lines, and at most ' ~ pre_commit_common_comment_block
+                  ~ ' stand in a row. It gives a reason that the code cannot, and nothing else.'}] %}
+{%           endif %}
+{%           set run.start, run.lines = 0, 0 %}
+{%         endif %}
+{%       endfor %}
+{%     endif %}
+{%   endfor %}
+{% endfor %}
+name: comment blocks
+title: Comment blocks
+problems: {{ found.problems | ansible.builtin.to_json }}
+notes:
+  - {{ (found.files ~ ' files were read. At most ' ~ pre_commit_common_comment_block ~ ' comment lines stand in a row, and no banner.') | ansible.builtin.to_json }}

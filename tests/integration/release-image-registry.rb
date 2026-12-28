@@ -1,7 +1,5 @@
-# The steps of reusable-release-image.yml run against a real registry on this machine, with the stand-in images and a
-# stand-in template: what buildx, oras and the scanner make of an image in a folder is the point here. Only the
-# scanner's list of known holes, a large download, is left out. What needs GitHub is not run: its question to the
-# owner, the login, the signature and the attestation.
+# The steps of reusable-release-image.yml against a real registry on this machine: what buildx, oras and the scanner make of an
+# image in a folder is the point here. Left out is what needs GitHub, and the scanner's list of known holes, a large download.
 REGISTRY_IMAGE = "docker.io/library/registry:3.0.0@sha256:6c5666b861f3505b116bb9aa9b25175e71210414bd010d92035ff64018f9457e".freeze
 require "fileutils"
 require "json"
@@ -20,6 +18,8 @@ ROOT = File.expand_path("../..", __dir__)
 WORKFLOW = YAML.safe_load_file(File.join(ROOT, ".github/workflows/reusable-release-image.yml"))
 JOBS = WORKFLOW.fetch("jobs")
 BUILDER = "release-image-test-#{Process.pid}".freeze
+# What the workflow builds with, and hands from its first job to the one that builds.
+TOOLS = File.readlines(File.join(ROOT, ".github/release-images/Dockerfile")).grep(/\AFROM /).to_h { |line| line.split.values_at(3, 1) }.freeze
 
 def fail!(message) = raise(message)
 def docker(*args)
@@ -31,7 +31,7 @@ end
 registry = docker("run", "--detach", "--rm", "--publish", "127.0.0.1::5000", REGISTRY_IMAGE)
 begin
   host = "localhost:#{docker('port', registry, '5000/tcp')[/:(\d+)\s*\z/, 1]}"
-  docker("buildx", "create", "--name", BUILDER, "--driver", "docker-container", "--driver-opt", "network=host")
+  docker("buildx", "create", "--name", BUILDER, "--driver", "docker-container", "--driver-opt", "network=host,image=#{TOOLS.fetch('buildkit')}")
   Dir.mktmpdir("release-image-registry-") do |dir|
     bin, builds, publishes = %w[bin builds publishes].map { |name| File.join(dir, name).tap { |path| FileUtils.mkdir_p(path) } }
     # The job that builds has a machine of its own, and so has the job that publishes: it gets the one file and nothing else,
@@ -43,7 +43,7 @@ begin
       full = { "PATH" => "#{bin}:#{ENV.fetch('PATH')}", "GITHUB_OUTPUT" => output, "GITHUB_STEP_SUMMARY" => File::NULL, "RUNNER_TEMP" => job == "publish" ? publishes : builds,
                "REGISTRY" => host, "GITHUB_REPOSITORY" => "Owner/Repo", "GITHUB_REF" => "refs/heads/main", "GITHUB_SHA" => "0" * 40, "GITHUB_RUN_ID" => "1", "GITHUB_RUN_ATTEMPT" => "1",
                "GITHUB_REPOSITORY_OWNER" => "Owner", "GITHUB_SERVER_URL" => "https://github.com", "KIND" => "image",
-               "BAKE_FILE" => "tests/images/docker-bake.hcl", "VERSION_ARG" => "IMAGE_VERSION", "PLATFORMS" => "linux/amd64,linux/arm64" }
+               "BAKE_FILE" => "tests/images/docker-bake.hcl", "VERSION_ARG" => "IMAGE_VERSION", "PLATFORMS" => "linux/amd64,linux/arm64", "SBOM" => TOOLS.fetch("sbom") }
       full["BUILDX_BUILDER"] = BUILDER unless job == "publish"
       out, err, status = Open3.capture3(full.merge(env), "bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", body, chdir: chdir)
       [status.success?, File.read(output).lines.to_h { |line| line.chomp.split("=", 2) }, out + err]
@@ -89,7 +89,7 @@ begin
 
     { "base" => "false", "greeting" => "true" }.each do |target, latest|
       ok, named, out = step.call("ready", "Name the image and read its version", { "NEXT" => "release", "NAMES" => target })
-      fail!("#{target}: name: #{out}") unless ok && named["image"] == "#{host}/owner/repo/#{target}" && named["version"].match?(/\Av0\.\d\.0\z/) && named["tag"] == "#{target}/#{named['version']}"
+      fail!("#{target}: name: #{out}") unless ok && named["image"] == "#{host}/owner/repo/#{target}" && named["version"].match?(/\Av0\.\d\.\d\z/) && named["tag"] == "#{target}/#{named['version']}"
       env = { "BAKE_TARGET" => target, "IMAGE" => named["image"], "VERSION" => named["version"], "LATEST" => latest, "FILE" => "release-#{target}.tar" }
       # Nothing is there yet: the registry has never heard of the image, let alone the version.
       ok, _, out = step.call("ready", "Refuse a version that is published already", env)

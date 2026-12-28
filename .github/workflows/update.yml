@@ -1,13 +1,7 @@
 ---
-# BalrogsGate's own caller of its update workflow: every week the hook
-# revisions move to the newest release at least 7 days old and the stand-in Go
-# module to the newest Go, in one pull request. A raise never changes a
-# workflow: tools.yml says every week which tool pinned in one is behind, and
-# Dependabot raises the actions.
-#
-# Its second job needs the environment `update-pins`, which lets in the default
-# branch alone. To run both before a change is merged, the owner lets the branch
-# in for the time of the proof, and the workflow is started there by hand.
+# BalrogsGate's own caller of its update workflow. A raise never changes a workflow: tools.yml says which tool pinned in one is
+# behind, and Dependabot raises the actions. The environment `update-pins` lets in the default branch alone; to prove a change
+# before it is merged, the owner lets its branch in for that time and starts the workflow there by hand.
 name: Update pins
 
 on:
@@ -26,10 +20,22 @@ jobs:
     with:
       command: |
         set -e
+        python3 -m venv "$RUNNER_TEMP/pins"
+        "$RUNNER_TEMP/pins/bin/pip" install --quiet --require-hashes --only-binary :all: -r .github/scripts/requirements.txt
+        export PATH="$RUNNER_TEMP/pins/bin:$PATH"
+        ruby .github/scripts/environments.rb
+        python3 ansible_collections/get_sybers/pre_commit/scripts/upgrade_pins.py --root tests/collections/ansible_collections/get_sybers/standin
         cd tests/gomodule
         go get go@latest toolchain@none
         go mod tidy
       files: |
+        ansible_collections/get_sybers/pre_commit/roles/pre_commit_environments/files/2.19.txt
+        ansible_collections/get_sybers/pre_commit/roles/pre_commit_environments/files/2.19-sanity.txt
+        ansible_collections/get_sybers/pre_commit/roles/pre_commit_environments/files/2.20.txt
+        ansible_collections/get_sybers/pre_commit/roles/pre_commit_environments/files/2.20-sanity.txt
+        ansible_collections/get_sybers/pre_commit/roles/pre_commit_environments/files/2.21.txt
+        ansible_collections/get_sybers/pre_commit/roles/pre_commit_environments/files/2.21-sanity.txt
+        tests/collections/ansible_collections/get_sybers/standin/requirements.yml
         tests/gomodule/go.mod
         tests/gomodule/go.sum
     secrets:

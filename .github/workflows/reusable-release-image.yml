@@ -1,33 +1,7 @@
 ---
-# Release one image to GHCR: a container image from the caller's Bake file, or
-# an LXC template from its manifest, which is published as an image as well.
-# Both go the same way: refuse what may not be released, build and scan, ask the
-# owner, and publish the very digest that was scanned, with its version, a
-# signature and a Git tag. Only the building differs.
-#
-# What builds may only read: it runs the repository's own code, and leaves the
-# image in a file. What publishes holds the rights, and runs nothing of the
-# repository's. So a build that somebody has tampered with cannot reach another
-# image, a signature or the repository.
-#
-# The version is never an input. It stands in the image's Dockerfile, as in
-# `ARG MY_RELEASE=v1.2.3`, or in the template's manifest, is raised in the pull
-# request that changes the image, and is published once, from the default
-# branch.
-#
-# The owner of the repository is asked every time, and nobody else can answer.
-# Everything that can be refused without writing is refused before that.
-#   - In a public repository GitHub asks, in the environment `release`. The
-#     first job stops unless the owner is its one reviewer, administrators
-#     cannot skip the question, and only the default branch may use it.
-#   - GitHub has no required reviewers for a private repository on a personal
-#     plan. There the caller has a second job, reusable-release-ask.yml, which
-#     opens an issue that asks the owner, and the run ends. The owner's comment
-#     `approve` on it starts the run that releases.
-# A run that is repeated asks again.
-#
-# On a pull request that changes the caller, the first job checks all that the
-# caller offers and how the owner would be asked. It releases nothing.
+# Releases one image to GHCR, from the caller's Bake file or from the manifest of an LXC template. What builds may only read,
+# and leaves the image in a file. What publishes holds the rights and runs nothing of the repository's, so a build that
+# somebody has tampered with cannot reach another image, a signature or the repository.
 name: Reusable | Release (image or template)
 
 on:
@@ -97,10 +71,6 @@ env:
   TRIVY_SHA256: "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"
   ORAS_VERSION: "1.5.0"
   ORAS_SHA256: "a3f9600ede822fa0eacc1160cb27243c1253f62cf2ddada7bebe203c551e6bb6"
-  ANSIBLE_CORE_VERSION: "2.22.1"
-  # ansible-core imports DSA, which cryptography deprecates from this version on. No ansible-core leaves it out yet:
-  # ansible/ansible issue 88014. tests/unit/deprecations.rb says when this can go.
-  CRYPTOGRAPHY_BELOW: "51"
 
 defaults:
   run:
@@ -130,6 +100,9 @@ jobs:
       image: ${{ steps.image.outputs.image }}
       version: ${{ steps.image.outputs.version }}
       tag: ${{ steps.image.outputs.tag }}
+      buildkit: ${{ steps.tools.outputs.buildkit }}
+      binfmt: ${{ steps.tools.outputs.binfmt }}
+      sbom: ${{ steps.tools.outputs.sbom }}
     steps:
       - name: What may start a release
         env:
@@ -292,6 +265,23 @@ jobs:
             echo "version=$version"
             echo "tag=$name/$version"
           } >> "$GITHUB_OUTPUT"
+      - name: Checkout the list of images that this workflow builds with
+        if: steps.what.outputs.kind == 'image'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: build/gate
+          persist-credentials: false
+          sparse-checkout: .github/release-images
+      - name: Read that list
+        # Here and not in the job that builds: a folder of ours beside the repository could get into the image.
+        id: tools
+        if: steps.what.outputs.kind == 'image'
+        run: |
+          while read -r _ image _ name; do
+            echo "$name=$image" >> "$GITHUB_OUTPUT"
+          done < <(grep '^FROM ' build/gate/.github/release-images/Dockerfile)
       - name: Nobody but the owner can approve
         # GitHub makes an environment that is not there, and it asks nobody. So its settings are read before the question.
         if: (steps.what.outputs.next == 'release' || steps.what.outputs.next == 'rehearsal') && !github.event.repository.private
@@ -393,9 +383,14 @@ jobs:
       - name: Set up QEMU
         if: needs.ready.outputs.kind == 'image' && inputs.platforms != 'linux/amd64'
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          image: ${{ needs.ready.outputs.binfmt }}
+          cache-image: false
       - name: Set up Buildx
         if: needs.ready.outputs.kind == 'image'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=${{ needs.ready.outputs.buildkit }}
       - name: Build the image from the caller's Bake target
         id: image
         if: needs.ready.outputs.kind == 'image'
@@ -405,6 +400,7 @@ jobs:
           IMAGE: ${{ needs.ready.outputs.image }}
           VERSION: ${{ needs.ready.outputs.version }}
           PLATFORMS: ${{ inputs.platforms }}
+          SBOM: ${{ needs.ready.outputs.sbom }}
         run: |
           set -euo pipefail
           # The image goes into a folder of this runner and to no registry. Bake may write there and nowhere else.
@@ -424,7 +420,7 @@ jobs:
               --set "$BAKE_TARGET.output=type=oci,tar=false,dest=$release/layout" \
               --allow "fs.write=$release" \
               --provenance=mode=max \
-              --sbom=true \
+              --sbom="generator=$SBOM" \
               --metadata-file "$metadata_file" \
               "$BAKE_TARGET"
           }
@@ -523,6 +519,15 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
+      - name: Checkout the list of what bakes a template
+        if: needs.ready.outputs.kind == 'template'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: build/gate
+          persist-credentials: false
+          sparse-checkout: .github/bake-template
       - name: Install what bakes a template
         if: needs.ready.outputs.kind == 'template'
         run: |
@@ -530,7 +535,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -yqq zstd > /dev/null
           python3 -m venv build/venv
-          build/venv/bin/pip install --quiet "ansible-core==$ANSIBLE_CORE_VERSION" "cryptography<$CRYPTOGRAPHY_BELOW"
+          build/venv/bin/pip install --quiet --require-hashes -r build/gate/.github/bake-template/requirements.txt
           # Each collection from its GitHub repository. GitHub drops a connection now and then: three attempts.
           for attempt in 1 2 3; do
             if build/venv/bin/ansible-galaxy collection install --offline -r requirements.yml -p build/collections; then break; fi

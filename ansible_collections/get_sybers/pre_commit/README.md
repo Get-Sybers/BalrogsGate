@@ -9,6 +9,7 @@ plays from its own commit, so a repository that calls the gate installs nothing.
 | --- | --- |
 | `find_languages` | Finds the languages and hands them to a workflow, as the jobs of a matrix |
 | `lint_repository` | Lints everything that is found, side by side, or with `LINT_ONLY` one part of it alone |
+| `install_environments` | Settles what the environments of tox-ansible are installed from, before Unit and Integration run them |
 | `install_tools` | Gives a machine the `jq` and the `yq` of GitHub's runner, in the versions that the runner has |
 
 | Role | Does |
@@ -19,6 +20,7 @@ plays from its own commit, so a repository that calls the gate installs nothing.
 | `pre_commit_go` | Lints one Go module |
 | `pre_commit_ansible` | Lints one Ansible collection |
 | `pre_commit_container` | Lints the Dockerfiles |
+| `pre_commit_environments` | Makes the environments of tox-ansible from lists with checksums |
 | `pre_commit_tools` | Reads from GitHub's list which versions the runner has, and installs the ones that a machine has not |
 
 ## Installing it

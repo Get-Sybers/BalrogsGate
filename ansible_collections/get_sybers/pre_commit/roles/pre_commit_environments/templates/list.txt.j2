@@ -1,0 +1,12 @@
+# {{ ansible_managed }}. Do not edit by hand.
+{% set core = item.split('-') | last %}
+{% set list = lookup('ansible.builtin.file', core ~ '.txt') %}
+{% set held = list | ansible.builtin.regex_findall('(?m)^([A-Za-z0-9._-]+)==') %}
+{{ list }}
+{% if item is not match('sanity-') %}
+{% for entry in __pre_commit_environments_given %}
+{%   if entry | ansible.builtin.regex_search('^[A-Za-z0-9._-]+') | lower | ansible.builtin.regex_replace('[-_.]+', '-') not in held %}
+{{ entry }}
+{%   endif %}
+{% endfor %}
+{% endif %}

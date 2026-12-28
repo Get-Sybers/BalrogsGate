@@ -1,14 +1,7 @@
 ---
-# The common lint tier (handbook 20-ci-pipelines §3.1). Every job is fast and
-# reads its configuration from the caller's mandatory files, so a linter change
-# is a reviewed diff in the repository rather than an edit to CI.
-#
-# Third-party tools are installed from release archives verified against the
-# SHA-256 pinned here: no check runs an action from outside Get-Sybers and
-# GitHub. Raise a version and its checksum together.
-# Documentation (Markdown, links, spelling) is linted by reusable-docs.yml.
-# A caller keeps each tool's configuration under .github/ or, as the handbook
-# lays it out, at the root, with the same file name; .github/ wins.
+# The common lint tier. Every tool reads its settings from the caller's files, so a change of a linter is reviewed there and is
+# no edit to CI. No check runs an action from outside Get-Sybers and GitHub: the tools come from their releases, held to the
+# checksums pinned here.
 name: Reusable | Lint
 
 on:
@@ -146,9 +139,12 @@ jobs:
                 [[ "$kind" == collections && "$type" != git ]]; then
                 entry='src: https://github.com/<owner>/<repository>'
                 [[ "$kind" == collections ]] && entry='name: https://github.com/<owner>/<repository>.git, type: git'
-                bad "$list" "$line" "$source does not come from GitHub. Name its repository: $entry, version: <tag of a release, or full commit>."
-              elif [[ ! "$version" =~ ^(v?[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?|[0-9a-f]{40}|[0-9a-f]{64}|REPLACE_WITH_[A-Z_]+)$ ]]; then
-                bad "$list" "$line" "$source is at $version. Pin it to the tag of a release (1.2.3 or v1.2.3) or to a full commit."
+                bad "$list" "$line" "$source does not come from GitHub. Name its repository: $entry, version: <full commit> # <its release>."
+              elif [[ "$source" =~ ^(git\+)?https://github\.com/Get-Sybers/BalrogsGate(\.git)?(#|$) && "$version" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+|REPLACE_WITH_[A-Z_]+)$ ]]; then
+                # The tags of BalrogsGate's releases cannot be moved, and the lines with `uses:` name the same one.
+                continue
+              elif [[ ! "$version" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
+                bad "$list" "$line" "$source is at $version, which can be moved. Pin it to the full commit: version: <full commit> # <its release>."
               fi
             done <<< "$rows"
           done < <(git ls-files -z -- '*requirements*.y*ml' '*collections.y*ml' '*execution-environment*.y*ml')

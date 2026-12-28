@@ -1,3 +1,0 @@
----
-changed:
-  - pre_commit_ansible - installs cryptography below 51, where the collection does not pin it.

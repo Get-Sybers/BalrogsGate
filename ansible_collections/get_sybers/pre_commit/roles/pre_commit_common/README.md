@@ -3,7 +3,7 @@
 Lint what every repository has, whatever its languages.
 
 Runs the hooks of `.pre-commit-config.yaml` and checks links and anchors inside the repository, the spelling of the
-documentation, whether it keeps up with the files, the form of the changelog, and the share of comments. The linters for
+documentation, whether it keeps up with the files, that Python packages and the images of workflows are held to a checksum, the form of the changelog, and the length and the share of comments. The linters for
 workflows are among the hooks. It leaves out the hooks that Screen, the stage before this one, has run, and the linter of a
 language that has a role of its own.
 
@@ -23,6 +23,7 @@ language that has a role of its own.
 | `pre_commit_common_current_enabled` | bool | `true` | Check that the documents keep up with the files. |
 | `pre_commit_common_changelog_enabled` | bool | `true` | Check that the changelog has the form that a release reads. |
 | `pre_commit_common_event` | str | `push` | The GitHub event. Only a pull request has a base that says what it takes away. |
+| `pre_commit_common_comment_block` | int | `3` | Most comment lines that stand in a row. 0 turns the check off, and that for banners with it. |
 | `pre_commit_common_comment_budget` | int | `40` | Most comment lines of a file, in per cent. 0 turns the check off. |
 | `pre_commit_common_comment_budget_total` | int | `25` | Most comment lines of the repository, in per cent. |
 | `pre_commit_common_comment_budget_min_lines` | int | `50` | Lines that a file needs before its own share is judged. |

@@ -36,6 +36,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
+      security-events: write # what CodeQL finds, and nothing else
 
   release:
     name: Release

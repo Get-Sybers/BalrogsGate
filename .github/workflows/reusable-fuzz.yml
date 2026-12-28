@@ -1,11 +1,7 @@
 ---
-# Fuzzing: every fuzz test of every Go module, with inputs nobody thought of. It is no gate and stands outside their order,
-# because it blocks nothing: an input that breaks a test is logged as an issue. Once it is committed below testdata/fuzz/,
-# Unit runs it every time, and there it counts.
-#
-# It runs briefly for a change and longer on a schedule, and what a run learns is kept for the next one.
-#
-# The caller grants `issues: write`, and one job alone holds it, which runs nothing of the caller's.
+# Fuzzing is no gate and stands outside their order, because it blocks nothing: an input that breaks a test is logged as an
+# issue, and counts in Unit once it is committed below testdata/fuzz/. One job alone may write issues, and it runs nothing
+# of the caller's.
 name: Reusable | Fuzz
 
 on:

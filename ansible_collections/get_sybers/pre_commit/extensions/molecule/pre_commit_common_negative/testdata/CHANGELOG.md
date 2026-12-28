@@ -7,3 +7,7 @@
 ## [Unreleased]
 
 - A greeting without a heading.
+
+### {{ lookup('ansible.builtin.pipe', 'echo carried out') }}
+
+- An entry under a heading that is a command.

@@ -32,6 +32,8 @@ provisioner:
           - README.md
           - docs/guide.md
           - main.py
+          - requirements.txt
+          - run.sh
         pre_commit_hooks_file: .pre-commit-config.yaml
         pre_commit_hook_ids:
           - no-tabs

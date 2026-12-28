@@ -1,13 +1,40 @@
 ---
-# tox-ansible installs what galaxy.yml names, and asks Galaxy for what is not there yet. So the pinned collections, which
-# tasks/install.yml has put into the home, are given to each environment before it runs.
+# ansible-test hands no setting of pip on, so both are where they look by themselves.
+- name: environments | Let pip in this home find those packages and nothing else
+  ansible.builtin.file:
+    src: "{{ pre_commit_environments_target }}/pip.conf"
+    dest: "{{ pre_commit_ansible_home }}/.config/pip/pip.conf"
+    state: link
+    owner: "{{ pre_commit_unit_account }}"
+    group: "{{ pre_commit_unit_account_group }}"
+    follow: false
+  become: true
+  become_user: "{{ pre_commit_unit_account }}"
+  environment: "{{ pre_commit_ansible_surroundings }}"
+
+- name: environments | Give ansible-test the installer of pip that it would fetch
+  ansible.builtin.file:
+    src: "{{ item }}"
+    dest: "{{ pre_commit_ansible_home }}/.ansible/test/cache/{{ item | basename }}"
+    state: link
+    owner: "{{ pre_commit_unit_account }}"
+    group: "{{ pre_commit_unit_account_group }}"
+    follow: false
+  become: true
+  become_user: "{{ pre_commit_unit_account }}"
+  environment: "{{ pre_commit_ansible_surroundings }}"
+  loop: "{{ query('ansible.builtin.fileglob', pre_commit_environments_target ~ '/get_pip_*.py') }}"
+  loop_control:
+    label: "{{ item | basename }}"
+
+# A collection that this one needs is put into each environment before it runs, because the tests look for it there.
 - name: environments | Make the environments
   ansible.builtin.command:
     argv: "{{ pre_commit_unit_command + ['tox', '--ansible', '--conf', 'tox-ansible.ini', '--notest', '-e', __pre_commit_ansible_environments | join(',')] }}"
     chdir: "{{ pre_commit_unit_checkout }}/{{ pre_commit_ansible_folder }}"
   become: true
   become_user: "{{ pre_commit_unit_account }}"
-  environment: "{{ pre_commit_ansible_surroundings }}"
+  environment: "{{ pre_commit_unit_surroundings | combine(__pre_commit_ansible_tox) }}"
   register: __pre_commit_ansible_made
   until: __pre_commit_ansible_made['rc'] == 0
   retries: 3

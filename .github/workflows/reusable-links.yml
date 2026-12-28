@@ -1,11 +1,6 @@
 ---
-# Nightly external link check (handbook §7, from LXC). Broken links open or
-# update one "Link checker report" issue; the run stays green when lychee found
-# broken links so a transient outage is not a red run, and turns red only when
-# lychee itself fails.
-#
-# The job that opens a link reads the repository and nothing more. The one that
-# writes the issue has none of its files.
+# The nightly check of external links. A broken one is reported in an issue and leaves the run green, because an outage
+# elsewhere is no fault here. The job that opens links may only read, and the one that writes the issue has none of the files.
 name: Reusable | Links
 
 on:

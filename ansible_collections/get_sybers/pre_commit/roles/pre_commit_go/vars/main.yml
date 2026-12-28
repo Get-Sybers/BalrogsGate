@@ -83,7 +83,7 @@ pre_commit_go_checks:
 # What lies behind a build tag is seen only with that tag: one more check to each set.
 pre_commit_go_tag_checks: "{{ lookup('ansible.builtin.template', 'tag-checks.yml.j2') | ansible.builtin.from_yaml }}"
 
-# ---- the structure of the module. __pre_commit_go_module and __pre_commit_go_listed are what tasks/structure.yml has read.
+# The structure of the module. __pre_commit_go_module and __pre_commit_go_listed are what tasks/structure.yml has read.
 pre_commit_go_separator: "\0"
 pre_commit_go_elsewhere: '(^|/)(testdata|vendor|third_party)/'
 # A third-party library to compare with: tests do so with the standard testing package.

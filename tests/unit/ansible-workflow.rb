@@ -9,7 +9,7 @@ workflow = YAML.safe_load_file(File.join(root, ".github/workflows/reusable-ansib
 gates = %w[build unit integration].to_h { |stage| [stage, YAML.safe_load_file(File.join(root, ".github/workflows/reusable-gate-#{stage}.yml"))] }
 # The older one hands every stage its collection, and with tox off `sanity` is skipped and takes nothing with it.
 handed = { "technology" => "Ansible", "ansible-collection" => "${{ inputs.collection }}", "ansible-requirements" => "${{ inputs.requirements }}",
-           "ansible-core" => "${{ inputs.ansible-core }}", "ansible-python" => "${{ inputs.python }}" }
+           "ansible-python" => "${{ inputs.python }}" }
 { "build" => [%w[collection sanity], "", {}], "unit" => [%w[build], " && inputs.tox", {}],
   "integration" => [%w[unit], " && (inputs.molecule || inputs.integration)", { "ansible-molecule" => "${{ inputs.molecule }}", "ansible-tox" => "${{ inputs.integration }}" }] }.each do |stage, (before, more, also)|
   raise "the older one has to call #{stage} for its collection: #{workflow.dig('jobs', stage)}" unless workflow.dig("jobs", stage) ==
@@ -20,7 +20,7 @@ jobs = workflow.fetch("jobs").slice("collection", "sanity").merge(gates.transfor
 collection = jobs.fetch("collection")
 named = ->(job, name) { jobs.fetch(job).fetch("steps").find { |item| item["name"] == name } or raise "#{job}: no step #{name}" }
 
-# ---- sanity, in a matrix of the older one
+# Sanity, in a matrix of the older one
 raise "sanity: output must come from the shaped tox matrix" unless collection.dig("outputs", "sanity-envs") == "${{ steps.matrices.outputs.sanity }}"
 raise "sanity: matrix must use caller tox configuration" unless named.call("collection", "Generate supported sanity environments")["run"].include?("--conf tox-ansible.ini --gh-matrix --matrix-scope sanity")
 raise "sanity: must run every generated tox environment" unless jobs.dig("sanity", "strategy", "matrix") == { "include" => "${{ fromJSON(needs.collection.outputs.sanity-envs) }}" }
@@ -28,7 +28,7 @@ versions = ->(step) { step.dig("with", "python-version").lines.map(&:strip) }
 raise "sanity: install matrix Python before activating toolchain Python" unless versions.call(named.call("sanity", "Set up Python")) == ["${{ matrix.python }}", "${{ inputs.python }}"]
 raise "sanity: must execute the matrix environment" unless named.call("sanity", "Run tox-ansible sanity environment").slice("run", "env") == { "run" => 'tox --ansible -e "$TOX_ENV" --conf tox-ansible.ini', "env" => { "TOX_ENV" => "${{ matrix.env }}" } }
 
-# ---- unit and integration: tox-ansible is asked for the environments, and all of them run, each on the Python that it needs
+# Unit and integration: tox-ansible is asked for the environments, and all of them run, each on the Python that it needs
 def run_script(body, env, dir) = Open3.capture2e(env, "bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", body, chdir: dir)
 { "unit" => "matrix.technology == 'Ansible'", "integration" => "matrix.how == 'tox'" }.each do |scope, condition|
   ask, take, pythons, run = ["Ask tox-ansible for the environments", "Take their names, and the Pythons that they need", "Set up those Pythons", "Run the #{scope} tests in each environment"].map { |name| named.call(scope, name) }
@@ -69,14 +69,6 @@ ok, written, out = matrices(collection, sanity: "[]")
 raise "an empty sanity matrix passed" if ok || !written.empty? || !out.include?("::error::tox-ansible found no sanity environment.")
 ok, = matrices(collection, sanity: JSON.generate([{ "name" => "sanity", "python" => 3.13 }]))
 raise "a matrix entry without a name and a Python as text passed" if ok
-
-install = collection.fetch("steps").find { |step| step["name"] == "Install toolchain" }
-script = install.fetch("run")
-raise "ansible-lint must come from the caller pre-commit pin" unless
-  script.include?('select(.repo == "https://github.com/ansible/ansible-lint")') &&
-  script.include?('ansible-lint==${rev#v}') &&
-  script.include?("must pin ansible-lint")
-raise "ansible-lint version must not be a workflow input" if (workflow["on"] || workflow[true]).dig("workflow_call", "inputs")&.key?("ansible-lint")
 
 # A collection that is not the whole repository, and one without every part of the standard layout.
 inputs = (workflow["on"] || workflow[true]).dig("workflow_call", "inputs")
@@ -141,11 +133,12 @@ end
   raise "inputs: #{what} was accepted" if ok || !out.include?("::error::") || !out.include?(message)
 end
 
-pin = { ".github/.pre-commit-config.yaml" => "repos:\n  - repo: https://github.com/ansible/ansible-lint\n    rev: v26.11.1\n" }
-{ "2.21.5" => 'python3 -m pip install -r ci/lock.txt ansible-core==2.21.5 ansible-lint==26.11.1', "" => 'python3 -m pip install -r ci/lock.txt ansible-lint==26.11.1' }.each do |core, call|
-  ok, calls, out = step_run(body.call("Install toolchain"), env: { "CORE" => core, "REQUIREMENTS" => "ci/lock.txt", "CRYPTOGRAPHY_BELOW" => "51", "RUNNER_TEMP" => ".", "GITHUB_ENV" => "env" },
-                                                            files: pin.merge("ci/lock.txt" => "tox==1\n"), tools: { "python3" => "" })
-  raise "toolchain with ansible-core #{core.inspect}: #{calls}\n#{out}" unless ok && calls == [call]
+# A toolchain comes with its checksums, or not at all, and nothing of it is built here.
+CHECKED = "python3 -m pip install --require-hashes --only-binary :all: -r a/pins.txt".freeze
+{ { "python3" => "", "ansible-lint" => "" } => true, { "python3" => "" } => false }.each do |tools, wanted|
+  ok, calls, out = step_run(body.call("Install toolchain"), env: { "REQUIREMENTS" => "a/pins.txt", "PATH" => nil }.compact, files: { "a/pins.txt" => "" }, tools: tools)
+  ok = !out.include?("::error::a/pins.txt pins no ansible-lint") if ok && !wanted
+  raise "the toolchain with #{tools.keys}: #{calls}\n#{out}" unless calls == [CHECKED] && (ok == wanted || ENV.fetch("PATH").split(":").any? { |dir| File.exist?(File.join(dir, "ansible-lint")) })
 end
 { {} => "ansible-lint --profile production", { ".github/.ansible-lint" => "" } => "ansible-lint --profile production -c .github/.ansible-lint" }.each do |files, call|
   ok, calls, = step_run(body.call("ansible-lint (production profile)"), files: files, tools: { "ansible-lint" => "" })
@@ -157,13 +150,18 @@ end
 end
 ok, calls, out = step_run(body.call("Install pinned collections"), env: { "COLLECTION" => "." }, tools: { "ansible-galaxy" => "exit 1", "sleep" => "" })
 raise "collections: three failures passed: #{calls}" if ok || calls.grep(/^ansible-galaxy/).size != 3 || !out.include?("in three attempts")
-# In the stages an ansible-core that the repository pins itself counts, and what is given stands in for a missing pin.
-{ "tox==1\nansible-core==2.21.7\n" => "python3 -m pip install -r a/pins.txt", "tox==1\n" => "python3 -m pip install -r a/pins.txt ansible-core==2.21.5" }.each do |pins, call|
-  gates.each_key do |stage|
-    ok, calls, out = step_run(named.call(stage, "Install the toolchain of the collection")["run"], env: { "CORE" => "2.21.5", "REQUIREMENTS" => "a/pins.txt", "CRYPTOGRAPHY_BELOW" => "51", "RUNNER_TEMP" => ".", "GITHUB_ENV" => "env" },
-                                                                                                    files: { "a/pins.txt" => pins }, tools: { "python3" => "" })
-    raise "#{stage}: the toolchain with #{pins.inspect}: #{calls}\n#{out}" unless ok && calls == [call]
-  end
+{ "sanity" => "Install toolchain" }.merge(gates.keys.to_h { |stage| [stage, "Install the toolchain of the collection"] }).each do |job, step|
+  ok, calls, out = step_run(named.call(job, step)["run"], env: { "REQUIREMENTS" => "a/pins.txt" }, files: { "a/pins.txt" => "" }, tools: { "python3" => "" })
+  raise "#{job}: the toolchain: #{calls}\n#{out}" unless ok && calls == [CHECKED]
+end
+# Every environment is made by the play of the very commit that the workflow is of, from the folder and the names of this job.
+plays = jobs.flat_map { |name, job| (job["steps"] || []).select { |step| step["name"] == "Take every package from a list with checksums" }.map { |step| [name, step] } }.to_h
+raise "tox runs in a job that makes no environment: #{plays.keys}" unless plays.keys == %w[sanity unit integration]
+plays.each do |name, step|
+  before = jobs[name]["steps"][jobs[name]["steps"].index(step) - 1]
+  raise "#{name}: the play of another commit" unless before["with"].slice("repository", "ref", "path") == { "repository" => "${{ job.workflow_repository }}", "ref" => "${{ job.workflow_sha }}", "path" => "build/gate" } && before["if"] == step["if"]
+  given = name == "sanity" ? ["${{ inputs.collection }}", "${{ matrix.env }}"] : ["${{ matrix.folder }}", "${{ steps.environments.outputs.names }}"]
+  raise "#{name}: the play is told something else" unless step["run"] == "ansible-playbook get_sybers.pre_commit.install_environments" && step["working-directory"] == "build/gate" && step["env"].values_at("TOX_FOLDER", "TOX_NAMES", "CI_SOURCE") == [*given, "${{ github.workspace }}"]
 end
 # Where they are given to an environment, only what is in it counts as installed: a collection of the same repository is in sight.
 given = jobs.values.flat_map { |job| job["steps"] || [] }.select { |step| step["run"].to_s.include?('-p "$RUNNER_TEMP/collections"') }

@@ -1,12 +1,6 @@
 ---
-# CI for Go modules (handbook template 101-github-go). The Go gate finds every
-# go.mod and lints, builds and tests each natively; no Makefile is needed.
-#
-# Order: `changes`, `lint` and `docs` run first; `go` runs only after lint
-# and docs pass, unless `changes` said that nothing it depends on changed;
-# `verdict` holds every job to what the plan asked of it, so a skipped gate
-# passes only where the plan said it is not needed; `all_green`, the one
-# status check the ruleset requires, passes on that verdict.
+# CI for Go modules. A gate that is skipped passes only where `changes` said that nothing it
+# depends on changed.
 # Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
 name: CI
 

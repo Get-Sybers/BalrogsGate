@@ -1,15 +1,6 @@
 ---
-# The verdict behind `all_green`, the one status check a ruleset requires.
-#
-# A job that does not run is shown as skipped, and a skipped job proves
-# nothing. So every job the caller waits for is held to what the plan asked of
-# it: a job the plan asked for has to have succeeded, and `skipped` is accepted
-# only for a job the caller lists as not needed, which it does only where the
-# plan said so in so many words. A plan that says nothing asks for everything.
-# A result that cannot be read fails.
-#
-# The caller's own `all_green` job waits for this one and passes on its result,
-# so the check keeps its name and the judgement is raised with the pin.
+# The verdict behind `all_green`. A skipped job proves nothing, so `skipped` counts only where the plan said in so many words
+# that the job is not needed. A plan that says nothing asks for everything, and a result that cannot be read fails.
 name: Reusable | All green
 
 on:

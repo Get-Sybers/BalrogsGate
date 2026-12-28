@@ -39,7 +39,7 @@ def run_step(name, env, tools)
 end
 
 ok, calls, out = run_step("Install the Python requirements", { "PYTHON" => "3.13", "REQUIREMENTS" => "requirements.txt ci/more.txt" }, { "python3" => "" })
-fail!("requirements: #{calls}\n#{out}") unless ok && calls == ["python3 -m pip install -r requirements.txt -r ci/more.txt"]
+fail!("requirements: #{calls}\n#{out}") unless ok && calls == ["python3 -m pip install --require-hashes --only-binary :all: -r requirements.txt -r ci/more.txt"]
 ok, calls, out = run_step("Install the Python requirements", { "PYTHON" => "", "REQUIREMENTS" => "requirements.txt" }, { "python3" => "" })
 fail!("requirements without a Python must be refused by name: #{calls}\n#{out}") if ok || !calls.empty? || !out.include?("::error::python-requirements needs python")
 

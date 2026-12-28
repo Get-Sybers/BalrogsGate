@@ -1,9 +1,11 @@
 ---
 # The repository with the cases as owner/name, its default branch, and the token of a run there, which may manage workflow runs.
 # Without a safe default for them, the play has to give all three.
+
 # merge_cases_repository:
 # merge_cases_branch:
 # merge_cases_token:
+
 merge_cases_api: https://api.github.com
 # The workflow that calls the gates. It has to have the trigger workflow_dispatch.
 merge_cases_workflow: ci.yml

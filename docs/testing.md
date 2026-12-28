@@ -138,6 +138,7 @@ three of them have a second job, which runs the tests of that stage:
 | --- | --- | --- |
 | `Lint / Workflows / rules` | `make lint`: `tests/lint/` | Does every workflow, template and role keep to the rules, and every check to its stage? |
 | `Unit / Workflows / steps` | `make unit`: `tests/unit/` | Does each step of a workflow work alone, with stand-ins for all around it? |
+| `Vuln / Workflows`, `Ruby` and `Python / CodeQL` | `codeql.yml` | Does anything that comes in from outside get to where it could do harm? |
 | `Integration / Workflows / whole runs` | `make integration`: `tests/integration/` | Do whole runs work, with the real Ansible and a real registry? |
 
 `tests/integration/controller-run.rb` runs `reusable-release.yml` and `reusable-rules.yml` from their first step to their last
@@ -166,8 +167,10 @@ On your own machine:
 | `make molecule` | Linux, the pinned Ansible and Molecule, Go, `sudo`, `gh` and a token in `CI_GITHUB_TOKEN`. It makes the account `balrogsgate-lint` on the machine. On a Mac, leave it to CI |
 | `make conform` | All of that, for all four |
 
-`prek run --config .github/.pre-commit-config.yaml --all-files` runs the hooks. The pinned versions are in `requirements.txt`
-and `test-requirements.txt` of `ansible_collections/get_sybers/pre_commit/`.
+`prek run --config .github/.pre-commit-config.yaml --all-files` runs the hooks, and
+`prek install --config .github/.pre-commit-config.yaml` has Git run them before each commit. `uv tool install prek` installs
+[prek](https://prek.j178.dev). The pinned versions of the rest are in `requirements.txt` and `test-requirements.txt` of
+`ansible_collections/get_sybers/pre_commit/`.
 
 ## Which one to use
 

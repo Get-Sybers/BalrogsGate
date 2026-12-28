@@ -1,14 +1,6 @@
 ---
-# Release the version the changelog names. When its tag is not there yet, the
-# tag and the GitHub release are made on the commit this run is for, with that
-# section as the notes, so adding the section in a pull request is what makes
-# a release. A Go module in a folder gets a tag of its own on the same commit,
-# and what was released is then fetched from Go's proxy as anybody would.
-# A caller runs this once everything has passed, on its default branch.
-#
-# The caller grants `contents: write`, and one job alone holds it. That job runs
-# nothing of the repository's and has none of its files but the notes. To look
-# and release nothing, call reusable-version.yml, which may only read.
+# Releases the version that the changelog names, on the commit of this run, with its section as the notes. One job alone may
+# write, and it runs nothing of the repository's. To look and release nothing, call reusable-version.yml.
 name: Reusable | Release (version)
 
 on:
@@ -125,10 +117,8 @@ jobs:
           echo "made=$made" >> "$GITHUB_OUTPUT"
 
   served:
-    # A version stays as Go's proxy first saw it, so this can only come after
-    # the fact: it asks for the release at once, which is also what makes the
-    # proxy keep it, and fails where nobody could install it. The proxy sees no
-    # private repository.
+    # A version stays as Go's proxy first saw it, so this can only come after the fact: it asks for the release at once, which
+    # also makes the proxy keep it, and fails where nobody could install it. The proxy sees no private repository.
     name: Go's proxy serves the release
     needs:
       - read

@@ -1,0 +1,64 @@
+---
+- name: packages | Make the folder for them
+  ansible.builtin.file:
+    path: "{{ pre_commit_environments_target }}/packages"
+    state: directory
+    owner: "{{ pre_commit_environments_owner }}"
+    group: "{{ pre_commit_environments_group }}"
+    mode: "0755"
+
+# No module downloads packages without installing them. ansible-test knows versions and no checksums, so they are checked here.
+- name: packages | Fetch each once, held to its checksum
+  ansible.builtin.command:
+    argv:
+      - "python{{ item[0] | ansible.builtin.regex_search('3\\.[0-9]+') }}"
+      - -m
+      - pip
+      - download
+      - --disable-pip-version-check
+      - --require-hashes
+      - --only-binary
+      - ":all:"
+      - --no-deps
+      - --dest
+      - "{{ pre_commit_environments_target }}/packages"
+      - --requirement
+      - "{{ item[1] }}"
+  environment:
+    PIP_CONFIG_FILE: /dev/null
+  loop: >-
+    {{ __pre_commit_environments_sanity | zip(__pre_commit_environments_sanity | map('ansible.builtin.regex_replace', '^(.*)$',
+       pre_commit_environments_target ~ '/lists/\1.txt'))
+       + (__pre_commit_environments_sanity | zip(__pre_commit_environments_sanity
+          | map('ansible.builtin.regex_replace', '^.*-(.*)$', role_path ~ '/files/\1-sanity.txt'))) }}
+  loop_control:
+    label: "{{ item[0] }}: {{ item[1] | basename }}"
+  register: __pre_commit_environments_fetched
+  until: __pre_commit_environments_fetched['rc'] == 0
+  retries: 3
+  delay: "{{ pre_commit_environments_delay }}"
+  changed_when: "'Saved ' in __pre_commit_environments_fetched['stdout']"
+
+- name: packages | Let pip take them from there, and from nowhere else
+  ansible.builtin.template:
+    src: pip.conf.j2
+    dest: "{{ pre_commit_environments_target }}/pip.conf"
+    owner: "{{ pre_commit_environments_owner }}"
+    group: "{{ pre_commit_environments_group }}"
+    mode: "0644"
+
+- name: packages | Fetch the installer of pip that ansible-test would fetch without a checksum
+  ansible.builtin.get_url:
+    url: "{{ pre_commit_environments_installer }}/{{ item[0] }}/public/get-pip.py"
+    dest: "{{ pre_commit_environments_target }}/get_pip_{{ item[0] | replace('.', '_') }}.py"
+    checksum: "{{ item[1] }}"
+    owner: "{{ pre_commit_environments_owner }}"
+    group: "{{ pre_commit_environments_group }}"
+    mode: "0644"
+  loop: "{{ __pre_commit_environments_installers }}"
+  loop_control:
+    label: "{{ item[0] }}"
+  register: __pre_commit_environments_installer_got
+  until: __pre_commit_environments_installer_got is succeeded
+  retries: 3
+  delay: "{{ pre_commit_environments_delay }}"

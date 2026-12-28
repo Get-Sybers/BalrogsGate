@@ -6,5 +6,6 @@
       - pre_commit_common_comment_budget >= 0 and pre_commit_common_comment_budget <= 100
       - pre_commit_common_comment_budget_total >= 0 and pre_commit_common_comment_budget_total <= 100
       - pre_commit_common_comment_budget_min_lines >= 0
-    fail_msg: pre_commit_common_tracked has to name the files of a repository, and a comment budget is a number from 0 to 100.
+      - pre_commit_common_comment_block >= 0
+    fail_msg: pre_commit_common_tracked has to name the files of a repository, and a comment budget is a number from 0 to 100. No limit is below 0.
     quiet: true

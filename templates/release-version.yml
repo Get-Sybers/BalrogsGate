@@ -1,7 +1,6 @@
 ---
-# Releases the version that CHANGELOG.md names, by hand. The stages of ci.yml run first, on the very commit that is released,
-# and the tag and the release are made once all of them have passed. Without `publish` it ends there. ci.yml needs the
-# trigger `workflow_call` for it. What only a release needs is a job between the two.
+# Releases the version that CHANGELOG.md names, by hand, once every stage of ci.yml has passed on the very commit. Without
+# `publish` it ends there. What only a release needs is a job between the two.
 # Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
 name: Release
 

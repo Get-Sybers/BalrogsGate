@@ -1,13 +1,7 @@
 ---
-# Can the archives of a Go module be made? goreleaser builds them from
-# .goreleaser.yaml, and they are held to their checksums.
-#
-# It only reads: what publishes them is reusable-release-go.yml, which takes
-# them from here. goreleaser and the hooks in .goreleaser.yaml run in a job that
-# holds no right worth stealing.
-#
-# goreleaser comes from its own release, held to the checksum pinned here.
-# Nothing comes from a cache: what is released is built from its source alone.
+# Can the archives of a Go module be made? goreleaser and the hooks in .goreleaser.yaml run here, in a job that holds no right
+# worth stealing, and reusable-release-go.yml publishes what they have made. Nothing comes from a cache: what is released is
+# built from its source alone.
 name: Reusable | Go archives
 
 on:

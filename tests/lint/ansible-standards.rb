@@ -141,6 +141,11 @@ collections.each do |dir|
   end
 end
 
+# A script that every collection has is the same one.
+Dir[*collections.map { |dir| "#{dir}/scripts/*.py" }].group_by { |file| File.basename(file) }.each do |name, copies|
+  wrong(copies.first, "2", "#{name} is another one than in #{copies.last}") unless copies.map { |file| File.read(file) }.uniq.size == 1
+end
+
 if FOUND.empty?
   puts "ansible standards: ok (#{collections.size} collections)"
 else

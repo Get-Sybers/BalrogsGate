@@ -1,9 +1,6 @@
 ---
 pre_commit_ansible_linter: https://github.com/ansible/ansible-lint
 pre_commit_ansible_linter_version: '^v?[0-9]+\.[0-9]+\.[0-9]+\Z'
-# ansible-core imports DSA, which cryptography deprecates from this version on. No ansible-core leaves it out yet:
-# ansible/ansible issue 88014. tests/unit/deprecations.rb of BalrogsGate says when this can go.
-pre_commit_ansible_cryptography_below: 51
 # A home of its own, where Ansible keeps its collections, and the programs of its own toolchain first.
 pre_commit_ansible_home: "{{ pre_commit_unit_place }}/home"
 pre_commit_ansible_venv: "{{ pre_commit_unit_place }}/venv"
@@ -26,9 +23,12 @@ __pre_commit_ansible_toolchain: >-
        'requirements.txt'] | select('in', pre_commit_ansible_tracked) | list + ['']) | first }}
 __pre_commit_ansible_pinned: >-
   {{ lookup('ansible.builtin.file', pre_commit_ansible_source ~ '/' ~ __pre_commit_ansible_toolchain) if __pre_commit_ansible_toolchain else '' }}
-# Two pins of ansible-core that differ cannot be installed: the collection's own counts.
-__pre_commit_ansible_core_pinned: "{{ __pre_commit_ansible_pinned is search('(?im)^ansible-core\\s*==') }}"
-__pre_commit_ansible_cryptography_pinned: "{{ __pre_commit_ansible_pinned is search('(?im)^cryptography([^a-z0-9._-]|$)') }}"
+# What it has to pin: what every check here runs with, and what a part of the standard layout is checked with.
+__pre_commit_ansible_tools: >-
+  {{ ['ansible-core', 'ansible-lint'] + (['tox', 'tox-ansible'] if pre_commit_ansible_sanity_enabled else [])
+     + (['antsibull-changelog'] if __pre_commit_ansible_prefix ~ 'changelogs/config.yaml' in pre_commit_ansible_tracked else []) }}
+__pre_commit_ansible_lacking: >-
+  {{ __pre_commit_ansible_tools | difference(__pre_commit_ansible_pinned | lower | ansible.builtin.regex_findall('(?m)^([a-z0-9._-]+) *==')) | sort }}
 # What requirements.yml asks for, as the name of a stamp.
 __pre_commit_ansible_stamp: >-
   {{ lookup('ansible.builtin.file', pre_commit_ansible_source ~ '/' ~ __pre_commit_ansible_prefix ~ 'requirements.yml') | ansible.builtin.hash('sha256') }}
@@ -56,7 +56,7 @@ pre_commit_ansible_needs:
     hint: It lists the collections that this one needs.
   - file: "{{ __pre_commit_ansible_prefix }}test-requirements.txt"
     present: "{{ __pre_commit_ansible_toolchain | length > 0 }}"
-    hint: It pins the toolchain, and may also be called requirements.txt or stand at the root.
+    hint: It pins the toolchain with its checksums, and may also be called requirements.txt or stand at the root.
 
 # A part of the standard layout is linted where its file is.
 pre_commit_ansible_sanity_enabled: "{{ __pre_commit_ansible_prefix ~ 'tox-ansible.ini' in pre_commit_ansible_tracked }}"
@@ -87,4 +87,4 @@ pre_commit_ansible_sanity_check:
   silent: false
   folder: "{{ pre_commit_ansible_folder }}"
   argv: "{{ ['tox', '--ansible', '--conf', 'tox-ansible.ini', '-e', __pre_commit_ansible_environments | join(',')] }}"
-  environment: "{{ pre_commit_ansible_environment }}"
+  environment: "{{ __pre_commit_ansible_tox }}"

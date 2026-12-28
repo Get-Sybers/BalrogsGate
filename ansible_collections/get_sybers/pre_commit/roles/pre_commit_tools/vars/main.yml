@@ -23,10 +23,10 @@ pre_commit_tools_machines:
   arm64: arm64
   x86_64: amd64
 
-# ---- what tasks/image.yml has read: ubuntu-24.04 is Ubuntu2404-Readme.md there.
+# What tasks/image.yml has read: ubuntu-24.04 is Ubuntu2404-Readme.md there.
 __pre_commit_tools_list: "{{ pre_commit_tools_lists }}/{{ pre_commit_tools_runner | replace('.', '') | replace('-', '') | capitalize }}-Readme.md"
 
-# ---- for the tool that tasks/tool.yml has at hand, __pre_commit_tools_name.
+# For the tool that tasks/tool.yml has at hand, __pre_commit_tools_name.
 __pre_commit_tools_version: >-
   {{ (__pre_commit_tools_image['content'] | ansible.builtin.regex_findall('(?m)^- ' ~ (__pre_commit_tools_name | ansible.builtin.regex_escape)
       ~ ' ([0-9]+(?:[.][0-9]+)+)\s*$') or ['']) | first }}

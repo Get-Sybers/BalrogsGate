@@ -1,16 +1,6 @@
 ---
-# CI in stages. Each job calls one workflow, and that workflow is the gate for the next: a stage starts only when the one in
-# front of it has passed, so nothing expensive runs on a change that something cheap refuses.
-#
-#   Screen ─> Lint ─> Build ─> Unit ─> Vuln ─> Integration ─> all_green
-#
-# The order stands here and nowhere else, and this file is the same in every repository. Each stage finds what it has to do by
-# the files that are here, such as go.mod, galaxy.yml, docker-bake.hcl or *.bats, and says so where there is nothing. What a
-# stage can be told besides is in docs/caller-implementation.md of BalrogsGate. A stage of the repository's own is a job that
-# is put in, with its name under `needs` of what has to wait for it.
-#
-# Nothing runs after a merge. The ruleset of the default branch has to take only a branch that is up to date with it, and then
-# what is on it has passed as it is. templates/vuln.yml searches for new vulnerabilities on a schedule.
+# CI in stages: each is the gate for the next, so nothing expensive runs on a change that something cheap refuses. This file is
+# the same in every repository. A stage of the repository's own is a job put in, with its name under `needs` of the one behind.
 # Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
 name: CI
 

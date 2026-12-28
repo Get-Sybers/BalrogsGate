@@ -1,0 +1,7 @@
+---
+added:
+  - pre_commit_environments - makes the environments of tox-ansible from lists with checksums. ansible-core came from a branch, and
+    the other packages at their newest.
+changed:
+  - pre_commit_ansible - the list of a collection's toolchain has to pin ``ansible-core``, ``ansible-lint`` and every package that
+    comes along, each with its checksums. ``pre_commit_ansible_core_version`` is gone.

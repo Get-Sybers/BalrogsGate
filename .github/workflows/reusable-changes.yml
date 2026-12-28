@@ -1,22 +1,6 @@
 ---
-# Decide whether a change needs the caller's technology gate.
-#
-# Pull requests compare the proposed merge commit with its base; pushes compare
-# the pushed range. Schedules, manual runs, merge queues, an unknown base, and
-# any change to workflow or action definitions run everything. A gate is never
-# skipped on an event whose purpose is drift detection.
-#
-# "Not needed" is never the answer given by default. A changed file is
-# documentation, or the caller named it as one the gate does not depend on, or
-# the gate runs. Where the caller narrowed the gate to `paths`, every tracked
-# file has to be placed by `paths`, by `not-needed` or as documentation: the
-# plan fails on one that is not, on every event, and names it. The job fails
-# too when it ends without a decision.
-#
-# A gate that runs proves nothing about a file it cannot run. On a pull request
-# the plan also lists the changed files that no CI job runs: the ones the
-# caller names in `not-run`, each with the reason, and any changed workflow
-# that does not start on a pull request. reusable-tested.yml fails on that list.
+# Does a change need the caller's technology gate? "Not needed" is never the answer by default: a file that no rule places
+# fails the plan. Schedules, manual runs, merge queues, an unknown base and a changed workflow run everything.
 name: Reusable | Changes
 
 on:
@@ -105,7 +89,7 @@ jobs:
       - name: Install pinned Ansible
         if: inputs.ansible-plan
         working-directory: ci-controller/.github/ci-deployment
-        run: pip install -r requirements.txt
+        run: pip install --require-hashes -r requirements.txt
       - name: Require GitHub pins in the Ansible manifest
         if: inputs.ansible-plan
         working-directory: ci-controller/.github/ci-deployment
@@ -259,10 +243,8 @@ jobs:
             return 1
           }
 
-          # One answer for one file, left in $kind: the gate runs for it (gate), it
-          # does not because the caller said so (light) or because it is
-          # documentation (docs), or no rule places it (none). With no paths the
-          # gate takes every file nothing else places, so none is never the answer.
+          # One answer for one file, left in $kind: the gate runs for it (gate), the caller says that it need not (light), it is
+          # documentation (docs), or no rule places it (none). Without paths the gate takes what nothing else places.
           place() {
             case "$1" in
               .github/workflows/* | .github/actions/*) kind=gate ;;
@@ -276,10 +258,8 @@ jobs:
             esac
           }
 
-          # Why no CI job runs a file, left in $why, or nothing when one does. The
-          # caller's own words come first. A workflow that does not start on a
-          # pull request is not run by one; a reusable workflow is run when a
-          # workflow calls it, which the caller knows and this does not.
+          # Why no CI job runs a file, left in $why, or nothing when one does. The caller's own words come first. A reusable
+          # workflow is run when a workflow calls it, which the caller knows and this does not.
           unrun() {
             local index events
             why=""

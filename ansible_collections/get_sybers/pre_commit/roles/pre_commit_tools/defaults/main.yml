@@ -1,7 +1,7 @@
 ---
-# The folder that gets the tools, as an absolute path. Its folder `bin` belongs in front of the PATH. Without a safe default
-# for it, the inventory has to give it.
+# The folder that gets the tools, as an absolute path without a safe default. Its folder `bin` belongs in front of the PATH.
 # pre_commit_tools_folder:
+
 # The runner whose versions count, by its label in `runs-on`.
 pre_commit_tools_runner: ubuntu-24.04
 # The tools that the steps of the workflows take from the runner and whose version decides what they answer.

@@ -2,7 +2,7 @@
 
 Lint the Dockerfiles of a repository.
 
-Runs hadolint over every Dockerfile and Containerfile. With `pre_commit_container_version_argument` each of them holds its
+Runs hadolint over every Dockerfile and Containerfile, and holds each image that one takes from outside to a digest. With `pre_commit_container_version_argument` each of them holds its
 version as vX.Y.Z, and a pull request that changes one has to raise it.
 
 ## Inputs

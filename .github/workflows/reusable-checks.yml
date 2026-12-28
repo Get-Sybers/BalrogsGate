@@ -1,10 +1,6 @@
 ---
-# Written by .github/scripts/one-job.rb; do not edit. The steps are those of reusable-lint.yml, reusable-docs.yml,
-# reusable-latest-release.yml and reusable-openssf.yml, in one job.
-#
-# GitHub bills each job of a private repository as a full minute at least. The two tiers are eleven short jobs, so
-# there they cost eleven minutes for two of work. A public repository pays nothing and calls the tiers themselves,
-# which run side by side and show each result by its name.
+# Written by .github/scripts/one-job.rb; do not edit. GitHub bills each job of a private repository as a full minute at
+# least, so the steps of the tiers lint and docs run in one job here. A public repository calls the tiers themselves.
 name: Reusable | Checks in one job
 
 on:
@@ -152,9 +148,12 @@ jobs:
                 [[ "$kind" == collections && "$type" != git ]]; then
                 entry='src: https://github.com/<owner>/<repository>'
                 [[ "$kind" == collections ]] && entry='name: https://github.com/<owner>/<repository>.git, type: git'
-                bad "$list" "$line" "$source does not come from GitHub. Name its repository: $entry, version: <tag of a release, or full commit>."
-              elif [[ ! "$version" =~ ^(v?[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?|[0-9a-f]{40}|[0-9a-f]{64}|REPLACE_WITH_[A-Z_]+)$ ]]; then
-                bad "$list" "$line" "$source is at $version. Pin it to the tag of a release (1.2.3 or v1.2.3) or to a full commit."
+                bad "$list" "$line" "$source does not come from GitHub. Name its repository: $entry, version: <full commit> # <its release>."
+              elif [[ "$source" =~ ^(git\+)?https://github\.com/Get-Sybers/BalrogsGate(\.git)?(#|$) && "$version" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+|REPLACE_WITH_[A-Z_]+)$ ]]; then
+                # The tags of BalrogsGate's releases cannot be moved, and the lines with `uses:` name the same one.
+                continue
+              elif [[ ! "$version" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
+                bad "$list" "$line" "$source is at $version, which can be moved. Pin it to the full commit: version: <full commit> # <its release>."
               fi
             done <<< "$rows"
           done < <(git ls-files -z -- '*requirements*.y*ml' '*collections.y*ml' '*execution-environment*.y*ml')
@@ -618,9 +617,8 @@ jobs:
       - name: The OpenSSF scan sees every file
         if: ${{ !cancelled() && inputs.openssf && (steps.repository.outputs.private == 'false') }}
         run: |
-          # The scan reads GitHub's archive of the repository unless it is told to clone it. What
-          # .gitattributes marks export-ignore is not in an archive, and the scan does not say so:
-          # with .github/ left out it finds no policy, and reports nothing about any workflow.
+          # The scan reads GitHub's archive of the repository unless it is told to clone it. What .gitattributes marks
+          # export-ignore is not in an archive: with .github/ left out it finds no policy, and does not say so.
           # A submodule is a folder in an archive and a single entry in the index.
           git ls-files --stage > "$RUNNER_TEMP/tracked"
           git archive --format=tar --output "$RUNNER_TEMP/archive.tar" HEAD

@@ -1,11 +1,6 @@
 ---
-# CI of a private repository. GitHub bills each of its jobs as a full minute at
-# least, so the lint and docs tiers run in one job, `checks`, and no schedule
-# starts a run. A public repository copies the ci-*.yml of its stack instead.
-#
-# `checks` runs first and the gate once it has passed. `all_green`, the one status
-# check the ruleset requires, passes when every job has succeeded: one that was
-# skipped has proven nothing.
+# CI of a private repository. GitHub bills each of its jobs as a full minute at least, so the tiers lint and docs run in one
+# job, `checks`, and no schedule starts a run. A public repository copies the ci-*.yml of its stack instead.
 # Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
 name: CI
 

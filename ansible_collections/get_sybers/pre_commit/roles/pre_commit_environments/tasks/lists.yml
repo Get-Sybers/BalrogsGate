@@ -1,0 +1,17 @@
+---
+- name: lists | Make the folder for them
+  ansible.builtin.file:
+    path: "{{ pre_commit_environments_target }}/lists"
+    state: directory
+    owner: "{{ pre_commit_environments_owner }}"
+    group: "{{ pre_commit_environments_group }}"
+    mode: "0755"
+
+- name: lists | Write one to each environment
+  ansible.builtin.template:
+    src: list.txt.j2
+    dest: "{{ pre_commit_environments_target }}/lists/{{ item }}.txt"
+    owner: "{{ pre_commit_environments_owner }}"
+    group: "{{ pre_commit_environments_group }}"
+    mode: "0644"
+  loop: "{{ pre_commit_environments_names }}"

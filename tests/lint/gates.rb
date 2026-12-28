@@ -20,7 +20,7 @@ def bash(script, env, dir)
   [status.success?, out]
 end
 
-# ---- what the generator writes is what is there
+# What the generator writes is what is there
 Dir.mktmpdir("generated-") do |dir|
   %w[.github ansible_collections].each { |folder| FileUtils.cp_r(File.join(ROOT, folder), dir) }
   out, status = Open3.capture2e("ruby", File.join(dir, ".github/scripts/gates.rb"))
@@ -32,13 +32,13 @@ Dir.mktmpdir("generated-") do |dir|
   fail!("a check was changed in its own workflow alone: run .github/scripts/gates.rb\n#{out}") unless status.success?
 end
 
-# ---- no check is lost: what the tiers and the gates of the languages lint with is in the screen or in a role
+# No check is lost: what the tiers and the gates of the languages lint with is in the screen or in a role
 SCREEN = workflow("gate-screen")
 SCREEN_JOB = SCREEN["jobs"].values.first
 STEPS = SCREEN_JOB["steps"]
 def step(name) = STEPS.find { |item| item["name"] == name } || fail!("the screen has no step #{name}")
 ROLES = File.join(ROOT, COLLECTION, "roles")
-fail!("a role holds a script") unless Dir[File.join(ROLES, "*/files/*")].map { |file| File.basename(file) } == ["prek.txt"]
+fail!("a role holds a script") unless Dir[File.join(ROLES, "*/files/*")].all? { |file| file.end_with?(".txt") }
 # The checks of the tables, each as the text of its row: a flag is held against it by name.
 ROWS = %w[common go ansible container].to_h do |language|
   text = File.read(File.join(ROLES, "pre_commit_#{language}/vars/main.yml"), encoding: "UTF-8")
@@ -52,7 +52,8 @@ SETUP = ["Cache hook environments", "Install prek", HOOKS].freeze
 # The play does these itself: it runs markdownlint-cli2 with the other hooks, reads each version from the hooks' file, has a
 # cache of its own, and installs with modules what tool-pins.yml and the hooks' file pin. The last three belong to the tests.
 OTHERWISE = ["Require the markdownlint-cli2 hook in .pre-commit-config.yaml", "Markdown style", "Find the golangci-lint pin in .pre-commit-config.yaml",
-             "Set up Go", "Set up Python", "Take up the modules and builds of an earlier run", "Cache pinned collections", "Cache tox-ansible environments",
+             "Set up Go", "Set up Python", "Take up the modules and builds of an earlier run", "Cache pinned collections",
+             "Checkout the play of this very workflow", "Take every package from a list with checksums", "Let pip find those packages and nothing else",
              "Install lychee (checksum pinned)", "Install typos (checksum pinned)", "Install scc (checksum pinned)", "Install hadolint (checksum pinned)",
              "Install golangci-lint from its release", "Install toolchain", "Install pinned collections", "Give them to the environment",
              "Keep Ansible Galaxy out of reach", "The inputs agree", "Name each environment and its Python for the matrix"].freeze
@@ -136,7 +137,7 @@ end
 EARLY = screen_hooks(OWN, "").freeze
 fail!("the screen: #{EARLY}") unless EARLY.sort == step("Which hooks run here").dig("env", "EARLY").split(" ").sort && screen_hooks(%w[zizmor yamllint], "zizmor") == []
 
-# ---- the two plays of the gate Lint: one finds, and the other lints what a job is for
+# The two plays of the gate Lint: one finds, and the other lints what a job is for
 LINT = workflow("gate-lint")
 FIND, JOB = LINT["jobs"].values_at("find", "lint")
 PROJECT = "."
@@ -164,7 +165,7 @@ fail!("read and not given, or given and not read: #{read.sort}, #{(given.keys + 
 %w[lint docs].each do |tier|
   (inputs(workflow(tier)).keys & inputs(LINT).keys - ["skip-hooks"]).each { |name| fail!("the input #{name} is another than that of its tier") unless inputs(LINT)[name] == inputs(workflow(tier))[name] }
 end
-{ "go-vet-flags" => %w[go vet-flags], "go-tags" => %w[go tags], "go-get-accessors" => %w[go get-accessors], "ansible-core" => %w[ansible ansible-core], "ansible-python" => %w[ansible python] }.each do |mine, (gate, name)|
+{ "go-vet-flags" => %w[go vet-flags], "go-tags" => %w[go tags], "go-get-accessors" => %w[go get-accessors], "ansible-python" => %w[ansible python] }.each do |mine, (gate, name)|
   fail!("the input #{mine} has another type or default than that of its gate") unless inputs(LINT)[mine].slice("type", "default") == inputs(workflow(gate))[name].slice("type", "default")
 end
 
@@ -189,7 +190,7 @@ runs = runner.select { |task| task.keys.intersect?(%w[command shell script raw p
 # The two of pre_commit_tools are no part of the gate. They ask a program for its version, on a machine that is no runner.
 ASKED = ["install | Ask the download for its version of {{ __pre_commit_tools_name }}", "tool | Ask this machine for its {{ __pre_commit_tools_name }}"].freeze
 fail!("as the user of the run: #{runs}") unless (runs - ASKED).sort == ["install | Ask who built the release", "install | Install prek, held to its checksums", "list | Read the commit from git",
-                                                                         "list | Read the tracked files from git", "place | Copy the repository of the checkout"] && (ASKED - runs).empty?
+                                                                         "list | Read the tracked files from git", "packages | Fetch each once, held to its checksum", "place | Copy the repository of the checkout"] && (ASKED - runs).empty?
 settings = File.read(File.join(ROOT, PROJECT, "ansible.cfg"))
 fail!("what is installed goes into the first path, and there it would be linted as ours") unless settings.match?(%r{^collections_path = \.ansible/collections:\.:})
 fail!("nothing changes its account by default") unless settings.match?(/^become = false$/) && settings.match?(/^become_ask_pass = false$/) && settings.match?(/^pipelining = true$/)
@@ -202,7 +203,7 @@ fail!("jobs that run side by side each have a cache of their own") unless key.va
 
 # A new language is a role and a row: every role of a language has its row. tests/lint/ansible-standards.rb holds what each role ships.
 rows = load("#{COLLECTION}/roles/pre_commit_find/vars/main.yml")["pre_commit_find_languages"].map { |row| row["role"] }
-there = Dir[File.join(ROOT, COLLECTION, "roles/pre_commit_*")].map { |dir| File.basename(dir) } - %w[pre_commit_find pre_commit_tools pre_commit_unit]
+there = Dir[File.join(ROOT, COLLECTION, "roles/pre_commit_*")].map { |dir| File.basename(dir) } - %w[pre_commit_environments pre_commit_find pre_commit_tools pre_commit_unit]
 fail!("roles without a row, or rows without a role: #{rows}, #{there}") unless rows.sort == there.sort
 Dir[File.join(ROLES, "pre_commit_*")].each do |role|
   name = File.basename(role)
