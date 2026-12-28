@@ -11,8 +11,13 @@
     - always
   tasks:
     - name: Make what they are made of
-      ansible.builtin.import_role:
+      ansible.builtin.include_role:
         name: get_sybers.pre_commit.pre_commit_environments
+      loop:
+        - "{{ pre_commit_environments_asked }}"
+      loop_control:
+        loop_var: pre_commit_environments_names
+        label: "{{ pre_commit_environments_names | join(', ') }}"
 
     - name: Hand the settings to the workflow
       ansible.builtin.import_role:
