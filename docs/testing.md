@@ -40,7 +40,7 @@ A case that is green, or red somewhere else, shows a fault of BalrogsGate.
 | Gate | The mistakes there is a case for |
 | --- | --- |
 | `screen` | A key among the settings, an action that is not pinned, a mandatory file that is gone, a collection from Ansible Galaxy |
-| `lint` | A link that leads nowhere, Go without gofmt, a `go.sum` or a `requirements.yml` that is missing, an image from `latest`, a shell variable without quotes, a command that no document names, a hook that asks for the rights of root |
+| `lint` | A link that leads nowhere, Go without gofmt, a `go.sum` or a `requirements.yml` that is missing, an image from `latest`, a shell variable without quotes, a command that no document names, a changelog that a release could not read, a hook that asks for the rights of root |
 | `go`, `ansible`, `shell`, `image` | One each: a test that fails |
 
 ### Running the cases
