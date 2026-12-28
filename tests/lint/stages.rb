@@ -20,7 +20,7 @@ fail!("the gates are #{there.sort}, and the stages #{STAGES}") unless there.sort
 READS = { "contents" => "read" }.freeze
 REPORTS = { "vuln-own" => READS.merge("security-events" => "write") }.freeze
 
-# ---- the order: the same in the file that every repository copies and in BalrogsGate's own
+# The order: the same in the file that every repository copies and in BalrogsGate's own
 def chain!(where, jobs, uses)
   stages = jobs.except("all_green")
   stages.each do |id, job|
@@ -43,7 +43,7 @@ chain!("templates/ci.yml", TEMPLATE["jobs"], ->(stage) { "Get-Sybers/BalrogsGate
 chain!("ci.yml", OWN["jobs"], ->(stage) { "./#{FLOWS}/reusable-gate-#{stage}.yml" })
 fail!("templates/ci.yml: it names nothing of a repository") if TEMPLATE["jobs"].values.any? { |job| job.key?("with") }
 
-# ---- each gate: one job that finds, and one to each thing that it has found
+# Each gate: one job that finds, and one to each thing that it has found
 GATES.each do |stage, gate|
   jobs = gate.fetch("jobs")
   fail!("#{stage}: it can be called and has no other trigger") unless on(gate).keys == ["workflow_call"]
@@ -65,7 +65,7 @@ GATES.each do |stage, gate|
   fail!("#{stage}: these steps do not say for which technology they are: #{loose}") unless loose.empty?
 end
 
-# ---- the boundaries: what a command asks says in which stage it stands
+# The boundaries: what a command asks says in which stage it stands
 # Where a command begins: at the start of a line, or behind what may stand in front of one.
 AT = /(?:^|[|&;({]|\b(?:if|then|do|!))\s*(?:[A-Z_]+=\S* )*/
 QUESTIONS = {
@@ -91,7 +91,7 @@ end
 takes = GATES.slice("vuln", "integration").transform_values { |gate| gate["jobs"].values.last["steps"].map { |step| step["name"] } }
 fail!("an image is taken up from Build: #{takes}") unless takes.values.all? { |steps| steps.index("Take the image that Build has made")&.succ == steps.index("Load it") && steps.include?("Load it") }
 
-# ---- what is found, is found in the same way in every stage
+# What is found, is found in the same way in every stage
 def part(name, from, to) = File.read(File.join(ROOT, FLOWS, name)).then { |text| text.include?(from) ? text[text.index(from)..][/\A.*?#{Regexp.escape(to)}\n/m] : nil }
 { "folders" => ["          folders() {\n", "\n          }", %w[reusable-gate-build.yml reusable-gate-unit.yml reusable-gate-vuln.yml reusable-gate-integration.yml reusable-fuzz.yml]],
   "collections" => ["          collections() {\n", "\n          }", %w[reusable-gate-build.yml reusable-gate-unit.yml reusable-gate-integration.yml]] }.each do |what, (from, to, files)|
@@ -102,7 +102,7 @@ end
 elsewhere = load("ansible_collections/get_sybers/pre_commit/roles/pre_commit_find/vars/main.yml")["pre_commit_find_elsewhere"]
 %w[build unit vuln integration].each { |stage| fail!("#{stage}: it leaves out something else than the gate Lint: #{elsewhere}") unless File.read(File.join(ROOT, FLOWS, "reusable-gate-#{stage}.yml")).include?(elsewhere) }
 
-# ---- when: a change runs the stages and nothing beside them, a merge runs nothing, and a release starts by hand
+# When: a change runs the stages and nothing beside them, a merge runs nothing, and a release starts by hand
 own = Dir[File.join(ROOT, FLOWS, "*.yml")].to_h { |file| [File.basename(file), YAML.safe_load_file(file)] }
 started = own.reject { |_, flow| on(flow).keys == ["workflow_call"] }
 fail!("ci.yml starts on #{on(OWN).keys}") unless on(OWN).keys.sort == %w[pull_request workflow_call workflow_dispatch] && on(OWN)["pull_request"] == { "branches" => ["main"] }
@@ -118,7 +118,7 @@ fail!("main takes a branch that is not up to date, and nothing runs after a merg
     { "build" => ["Build", [], format(uses, "reusable-gate-build")], "vuln" => ["Vuln", ["build"], format(uses, "reusable-gate-vuln")] }
 end
 
-# ---- the release: every stage below it first, then what only a release needs, and only then it is published
+# The release: every stage below it first, then what only a release needs, and only then it is published
 release = own["release.yml"]["jobs"]
 fail!("release.yml: its order is #{release.transform_values { |job| needs(job) }}") unless release.transform_values { |job| needs(job) } ==
   { "version" => [], "stages" => ["version"], "release" => ["stages"], "publish" => ["release"], "cases" => ["publish"] }
@@ -138,7 +138,7 @@ fail!("templates/release-version.yml: it reads the version, runs every stage, an
   copied["jobs"].transform_values { |job| needs(job) } == { "version" => [], "stages" => ["version"], "publish" => ["stages"] } &&
   copied["jobs"].transform_values { |job| job["uses"][/reusable-[a-z-]+|ci/] } == { "version" => "reusable-version", "stages" => "ci", "publish" => "reusable-release-version" } && same.call(copied["jobs"]) == same.call(release.slice("version", "stages", "publish").merge("stages" => release["stages"].merge("permissions" => READS)))
 
-# ---- nothing stands idle: a reusable workflow is called by one here, or a test runs it from its first step to its last
+# Nothing stands idle: a reusable workflow is called by one here, or a test runs it from its first step to its last
 WHOLE = { "reusable-release-image.yml" => "integration/release-image-registry", "reusable-update.yml" => "integration/update-run", "reusable-release.yml" => "integration/controller-run",
           "reusable-rules.yml" => "integration/controller-run", "reusable-release-ask.yml" => "unit/release-image", "reusable-release-go.yml" => "unit/go_workflow" }.freeze
 called = own.values.flat_map { |flow| flow["jobs"].values.filter_map { |job| job["uses"]&.delete_prefix("./#{FLOWS}/") } }.uniq

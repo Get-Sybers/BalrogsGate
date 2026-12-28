@@ -1,8 +1,7 @@
 ---
-# One row to a language: its role, what a check of it is called by, and the names of the files it is managed with, as
-# patterns. Every folder with a file of the first name is linted by itself. Where none has one, the second name says that
-# the language is here. A language with `whole` is linted once for the repository, and `task` says what that is. A new
-# language is a role named pre_commit_<language> and a row here.
+# One row to a language: its role, what a check of it is called by, and the names of the files it is managed with. A folder with
+# a file of the first name is linted by itself. Where none has one, the second name says that the language is here. A language
+# with `whole` is linted once for the repository, and `task` says what that is.
 pre_commit_find_languages:
   - role: pre_commit_common
     technology: Repository

@@ -1,9 +1,7 @@
 ---
 # Written by .github/scripts/gates.rb; do not edit.
-# The gate Screen, the first one: may this change come in at all? The policy of the repository, secrets in the whole
-# history, pins, and the hooks for private keys, merge conflicts, large files, symlinks and file names. Whether it is
-# written correctly is for the gate Lint to say. The checks are those of reusable-lint.yml, in one job, because most of
-# so short a job is its setup. All of them report.
+# The gate Screen: may this change come in at all? The checks are those of reusable-lint.yml, in one job, because most of so
+# short a job is its setup. All of them report.
 name: Reusable | Gate | Screen
 
 on:
@@ -331,9 +329,8 @@ jobs:
       - name: The OpenSSF scan sees every file
         if: ${{ !cancelled() && inputs.openssf && (steps.repository.outputs.private == 'false') }}
         run: |
-          # The scan reads GitHub's archive of the repository unless it is told to clone it. What
-          # .gitattributes marks export-ignore is not in an archive, and the scan does not say so:
-          # with .github/ left out it finds no policy, and reports nothing about any workflow.
+          # The scan reads GitHub's archive of the repository unless it is told to clone it. What .gitattributes marks
+          # export-ignore is not in an archive: with .github/ left out it finds no policy, and does not say so.
           # A submodule is a folder in an archive and a single entry in the index.
           git ls-files --stage > "$RUNNER_TEMP/tracked"
           git archive --format=tar --output "$RUNNER_TEMP/archive.tar" HEAD

@@ -1,13 +1,6 @@
 ---
-# The gate Integration: do the parts work together? It is the last one before a change is merged, and stands behind Vuln.
-#
-# It finds by itself what there is to try, and tries each on its own:
-#
-#   Ansible    every collection with Molecule scenarios below extensions/molecule, and every one with a tox-ansible.ini and
-#              tests/integration, in every environment that tox-ansible finds
-#   Container  every image that Build has made, with the script that the repository tests it with
-#
-# Test data and other people's code, below testdata/, vendor/, third_party/ or node_modules/, are not looked at.
+# The gate Integration: do the parts work together? It is the last one before a change is merged. Test data and other
+# people's code, below testdata/, vendor/, third_party/ or node_modules/, are not looked at.
 name: Reusable | Gate | Integration
 
 on:
@@ -196,7 +189,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # ---- Ansible
       - name: Keep Ansible Galaxy out of reach
         if: matrix.technology == 'Ansible'
         # What a list forgets fails here by its name, instead of coming from Galaxy unseen.
@@ -317,7 +309,6 @@ jobs:
           NAMES: ${{ steps.environments.outputs.names }}
         working-directory: ${{ matrix.folder }}
         run: tox --ansible -e "$NAMES" --conf tox-ansible.ini
-      # ---- images
       - name: Take the image that Build has made
         if: matrix.technology == 'Container'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

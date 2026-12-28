@@ -1,16 +1,6 @@
 ---
-# An Ansible collection in one call, for a repository that has not moved to the gates of templates/ci.yml: its lint, pins,
-# changelog and sanity matrix, and then the gates Build, Unit and Integration take this collection alone.
-#
-# The collection sits in the directory `collection`, the repository's root
-# unless the caller says otherwise. Read there: galaxy.yml, requirements.yml,
-# tox-ansible.ini, changelogs/ and scripts/check_pins.py.
-# ansible-lint runs at the repository's root, over every play and role the
-# repository holds, with .ansible-lint from .github/ or the root.
-#
-# pins, changelog and tox stand for parts of the standard layout. A caller
-# whose collection has no such part switches it off by name, so that what is
-# not checked is written in the caller.
+# An Ansible collection in one call, for a repository that has not moved to the gates of templates/ci.yml. A part of the
+# standard layout that is not there is switched off by name, so that what is not checked is written in the caller.
 name: Reusable | Ansible
 
 on:
@@ -120,10 +110,8 @@ jobs:
           python3 -m pip install --require-hashes --only-binary :all: -r "$REQUIREMENTS"
           command -v ansible-lint > /dev/null || { echo "::error::$REQUIREMENTS pins no ansible-lint"; exit 1; }
       - name: Cache pinned collections
-        # Where ansible-galaxy puts them by default. A caller whose ansible.cfg
-        # keeps them in the checkout installs them afresh: ansible-lint writes
-        # its stand-ins for mocked modules into that directory, over the real
-        # ones, and a cache would carry those from run to run.
+        # ansible-lint writes its stand-ins for mocked modules into this folder, over the real ones, and a cache would carry them
+        # from run to run. So a caller whose ansible.cfg keeps the folder in the checkout installs the collections afresh.
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.ansible/collections
@@ -180,10 +168,7 @@ jobs:
           echo "sanity=$sanity" >> "$GITHUB_OUTPUT"
 
   sanity:
-    # No name of its own: GitHub lists a skipped matrix job under its name as
-    # written, expression and all. A job that runs is named after its matrix
-    # values, and a skipped one is listed as `sanity`. Skipped only when the
-    # caller switched tox off.
+    # No name of its own: GitHub lists a skipped matrix job under its name as written, expression and all.
     needs:
       - collection
     if: inputs.tox

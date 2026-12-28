@@ -1,7 +1,5 @@
-# reusable-release-image.yml releases a container image or an LXC template: only after the owner of the repository
-# said yes to that very run, only from the default branch, once for each version, and exactly the digest it scanned.
-# What builds may only read, and what publishes runs nothing of the repository's.
-# The steps run here against stand-ins; tests/integration/release-image-registry.rb runs them against a registry.
+# reusable-release-image.yml releases only after the owner said yes to that very run, from the default branch, once for each
+# version, and exactly the digest it scanned. The steps run here against stand-ins.
 require "digest"
 require "fileutils"
 require "json"

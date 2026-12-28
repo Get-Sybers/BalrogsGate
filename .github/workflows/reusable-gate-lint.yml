@@ -1,19 +1,7 @@
 ---
-# The gate Lint: is it written correctly? All linting of a repository, and nothing of it is built or tested here. Ansible
-# drives it. The play get_sybers.pre_commit.find_languages finds the languages by the files they are managed with, such as
-# go.mod or galaxy.yml, and each folder of one gets a job of its own, in which get_sybers.pre_commit.lint_repository installs
-# what lints it and runs every check. No caller names a language.
-#
-# A language is a role of that collection, pre_commit_<language>, and a row in the
-# table of pre_commit_find. What every repository has is one of them, pre_commit_common: the hooks,
-# Markdown, links, spelling, documents that keep up and the comment budget. All checks report, whichever
-# failed, and a language that is only half there is told which files it lacks.
-#
-# What a repository brings along, its hooks, packages and linters, runs as an account
-# that has no rights beyond its own folder. The play makes it.
-#
-# The plays come from the commit of BalrogsGate that this workflow is of, so a
-# caller has nothing to install and no second pin to raise.
+# The gate Lint: is it written correctly? Its plays come from the commit of BalrogsGate that this workflow is of, so a caller
+# has nothing to install and no second pin to raise. What a repository brings along runs as an account that has no rights
+# beyond its own folder.
 name: Reusable | Gate | Lint
 
 on:
@@ -43,6 +31,10 @@ on:
         description: Hold CHANGELOG.md to the form that a release reads, with what comes next under [Unreleased]
         type: boolean
         default: true
+      comment-block:
+        description: Most comment lines that may stand in a row; 0 turns the check off, and that for banners with it
+        type: number
+        default: 3
       comment-budget:
         description: Most comment lines a file may hold, as a percentage of its comment and code lines; 0 turns the check off
         type: number
@@ -214,6 +206,7 @@ jobs:
           LINT_SPELLING: ${{ inputs.spelling }}
           LINT_CURRENT: ${{ inputs.current }}
           LINT_CHANGELOG: ${{ inputs.changelog }}
+          LINT_COMMENT_BLOCK: ${{ inputs.comment-block }}
           LINT_COMMENT_BUDGET: ${{ inputs.comment-budget }}
           LINT_COMMENT_BUDGET_TOTAL: ${{ inputs.comment-budget-total }}
           LINT_COMMENT_BUDGET_MIN_LINES: ${{ inputs.comment-budget-min-lines }}

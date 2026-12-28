@@ -1,10 +1,13 @@
 ---
 # The checkout to hold against the event, as an absolute path, and what GitHub says of the event. Without a safe default for
 # any of them, the play has to give all four.
+
 # pull_request_context_source:
 # pull_request_context_event:
+
 # pull_request_context_ref:
 # pull_request_context_sha:
+
 # The number and both parents of a pull request.
 pull_request_context_pr_number: ""
 pull_request_context_pr_base: ""

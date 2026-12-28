@@ -41,12 +41,8 @@ pins = Tiers.pins(%w[lint docs])
 
 text = <<~HEAD + inputs + "\n" + <<~MIDDLE + pins.join("\n") + "\n" + <<~TAIL + all.join
   ---
-  # Written by .github/scripts/one-job.rb; do not edit. The steps are those of reusable-lint.yml, reusable-docs.yml,
-  # reusable-latest-release.yml and reusable-openssf.yml, in one job.
-  #
-  # GitHub bills each job of a private repository as a full minute at least. The two tiers are eleven short jobs, so
-  # there they cost eleven minutes for two of work. A public repository pays nothing and calls the tiers themselves,
-  # which run side by side and show each result by its name.
+  # Written by .github/scripts/one-job.rb; do not edit. GitHub bills each job of a private repository as a full minute at
+  # least, so the steps of the tiers lint and docs run in one job here. A public repository calls the tiers themselves.
   name: Reusable | Checks in one job
 
   on:

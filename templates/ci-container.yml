@@ -1,16 +1,6 @@
 ---
-# CI for container images (handbook template 104-github-container). Every run
-# builds and scans, and none publishes: that is a workflow of its own, which
-# asks the owner first (templates/release-image.yml).
-#
-# Order: `changes`, `lint` and `docs` run first; `image` runs only after lint
-# and docs pass, unless `changes` said that nothing it depends on changed;
-# `verdict` holds every job to what the plan asked of it, so a skipped gate
-# passes only where the plan said it is not needed; `all_green`, the one
-# status check the ruleset requires, passes on that verdict.
-#
-# A repository with several images names a group as bake-target: see "Images
-# and LXC templates" in docs/caller-implementation.md.
+# CI for container images. None is published here: that is templates/release-image.yml, which asks the owner first. A gate that
+# is skipped passes only where `changes` said that nothing it depends on changed.
 # Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
 name: CI
 

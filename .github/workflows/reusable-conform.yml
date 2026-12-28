@@ -1,9 +1,6 @@
 ---
-# A caller's own gate: one target of its Makefile, `make conform`, on each
-# requested runner. For stacks without a dedicated workflow (for example
-# Swift, PowerShell or Python), and for the rules that are one repository's
-# alone, beside the gate of its stack. The caller names what the target needs
-# installed; everything else the Makefile installs or verifies itself.
+# A caller's own gate: one target of its Makefile, for a stack without a workflow of its own and for the rules that are one
+# repository's alone. The caller names what the target needs installed.
 name: Reusable | Conform
 
 on:

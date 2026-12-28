@@ -7,9 +7,9 @@ collections:
   - name: git+https://github.com/Get-Sybers/BalrogsGate.git#/ansible_collections/get_sybers/
     type: git
     version: REPLACE_WITH_BALROGSGATE_VERSION
-# Roles must include every dependency explicitly; implicit installs are disabled.
-# For example:
-#   - name: example_role
-#     src: git+https://github.com/<owner>/<repository>.git
-#     version: <full commit SHA>
+# A role needs what it depends on listed here as well, because none is installed by itself. For example:
+
+# - name: example_role
+#   src: git+https://github.com/<owner>/<repository>.git
+#   version: <full commit SHA>
 roles: []

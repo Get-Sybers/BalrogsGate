@@ -17,7 +17,7 @@ pull_request_plan_starts:
   - pull_request_target
   - workflow_call
 
-# ---- what the caller says, as lists of expressions. In a pattern * and ? also stand for a slash.
+# What the caller says, as lists of expressions. In a pattern * and ? also stand for a slash.
 __pull_request_plan_wanted: "{{ pull_request_plan_paths.splitlines() | map('trim') | reject('equalto', '') | list }}"
 __pull_request_plan_light: "{{ pull_request_plan_not_needed.splitlines() | map('trim') | reject('equalto', '') | list }}"
 # The first word of a line of not-run is the pattern, and the rest is the reason.
@@ -37,7 +37,7 @@ __pull_request_plan_light_file: >-
 __pull_request_plan_unrun_file: >-
   {{ '(?s)^(?:' ~ __pull_request_plan_unrun_globs | join('|') ~ ')\Z' if __pull_request_plan_unrun else pull_request_plan_no_file }}
 
-# ---- what tasks/read.yml has read: the changed files, the tracked ones and the changed workflows.
+# What tasks/read.yml has read: the changed files, the tracked ones and the changed workflows.
 __pull_request_plan_files: >-
   {{ [] if __pull_request_plan_diff is skipped or __pull_request_plan_diff['rc'] != 0 else
      __pull_request_plan_diff['stdout'] | ansible.builtin.split(pull_request_plan_separator) | reject('equalto', '') | list }}

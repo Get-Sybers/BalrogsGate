@@ -1,10 +1,6 @@
 ---
-# Written by .github/scripts/one-job.rb; do not edit. The steps are those of reusable-lint.yml, reusable-docs.yml,
-# reusable-latest-release.yml and reusable-openssf.yml, in one job.
-#
-# GitHub bills each job of a private repository as a full minute at least. The two tiers are eleven short jobs, so
-# there they cost eleven minutes for two of work. A public repository pays nothing and calls the tiers themselves,
-# which run side by side and show each result by its name.
+# Written by .github/scripts/one-job.rb; do not edit. GitHub bills each job of a private repository as a full minute at
+# least, so the steps of the tiers lint and docs run in one job here. A public repository calls the tiers themselves.
 name: Reusable | Checks in one job
 
 on:
@@ -618,9 +614,8 @@ jobs:
       - name: The OpenSSF scan sees every file
         if: ${{ !cancelled() && inputs.openssf && (steps.repository.outputs.private == 'false') }}
         run: |
-          # The scan reads GitHub's archive of the repository unless it is told to clone it. What
-          # .gitattributes marks export-ignore is not in an archive, and the scan does not say so:
-          # with .github/ left out it finds no policy, and reports nothing about any workflow.
+          # The scan reads GitHub's archive of the repository unless it is told to clone it. What .gitattributes marks
+          # export-ignore is not in an archive: with .github/ left out it finds no policy, and does not say so.
           # A submodule is a folder in an archive and a single entry in the index.
           git ls-files --stage > "$RUNNER_TEMP/tracked"
           git archive --format=tar --output "$RUNNER_TEMP/archive.tar" HEAD

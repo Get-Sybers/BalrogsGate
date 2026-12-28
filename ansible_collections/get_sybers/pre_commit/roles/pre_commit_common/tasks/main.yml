@@ -26,6 +26,10 @@
   ansible.builtin.import_tasks: changelog.yml
   when: pre_commit_common_changelog_enabled and not ansible_check_mode
 
+- name: Hold each comment to its length
+  ansible.builtin.import_tasks: blocks.yml
+  when: pre_commit_common_comment_block > 0 and not ansible_check_mode
+
 - name: Hold the comments to their budget
   ansible.builtin.import_tasks: comments.yml
   when: pre_commit_common_comment_budget > 0 and not ansible_check_mode

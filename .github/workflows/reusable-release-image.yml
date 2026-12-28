@@ -1,33 +1,7 @@
 ---
-# Release one image to GHCR: a container image from the caller's Bake file, or
-# an LXC template from its manifest, which is published as an image as well.
-# Both go the same way: refuse what may not be released, build and scan, ask the
-# owner, and publish the very digest that was scanned, with its version, a
-# signature and a Git tag. Only the building differs.
-#
-# What builds may only read: it runs the repository's own code, and leaves the
-# image in a file. What publishes holds the rights, and runs nothing of the
-# repository's. So a build that somebody has tampered with cannot reach another
-# image, a signature or the repository.
-#
-# The version is never an input. It stands in the image's Dockerfile, as in
-# `ARG MY_RELEASE=v1.2.3`, or in the template's manifest, is raised in the pull
-# request that changes the image, and is published once, from the default
-# branch.
-#
-# The owner of the repository is asked every time, and nobody else can answer.
-# Everything that can be refused without writing is refused before that.
-#   - In a public repository GitHub asks, in the environment `release`. The
-#     first job stops unless the owner is its one reviewer, administrators
-#     cannot skip the question, and only the default branch may use it.
-#   - GitHub has no required reviewers for a private repository on a personal
-#     plan. There the caller has a second job, reusable-release-ask.yml, which
-#     opens an issue that asks the owner, and the run ends. The owner's comment
-#     `approve` on it starts the run that releases.
-# A run that is repeated asks again.
-#
-# On a pull request that changes the caller, the first job checks all that the
-# caller offers and how the owner would be asked. It releases nothing.
+# Releases one image to GHCR, from the caller's Bake file or from the manifest of an LXC template. What builds may only read,
+# and leaves the image in a file. What publishes holds the rights and runs nothing of the repository's, so a build that
+# somebody has tampered with cannot reach another image, a signature or the repository.
 name: Reusable | Release (image or template)
 
 on:

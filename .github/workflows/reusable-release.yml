@@ -1,8 +1,6 @@
 ---
-# Staged release for a protected `v*` tag on main: lint -> test -> build once
-# -> deploy to `staging` -> promote the same, checksum-verified artifact to
-# `production`. Only the deployment jobs receive OIDC; the build has none.
-# Project adapters: .github/scripts/{lint,test,build,deploy}.sh.
+# A staged release for a protected `v*` tag on main. The artifact is built once, and the same one, held to its checksum, goes
+# to `staging` and then to `production`. Only the deployment jobs receive OIDC; the build has none.
 name: Reusable | Release (staged)
 
 on:

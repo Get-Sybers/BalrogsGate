@@ -11,8 +11,8 @@
 
     - name: Require one report to a check
       ansible.builtin.assert:
-        that: __pre_commit_common_reports['matched'] == 7
-        fail_msg: "Expected 7 reports, and found {{ __pre_commit_common_reports['files'] | map(attribute='path') | map('basename') | join(', ') }}."
+        that: __pre_commit_common_reports['matched'] == 8
+        fail_msg: "Expected 8 reports, and found {{ __pre_commit_common_reports['files'] | map(attribute='path') | map('basename') | join(', ') }}."
 
     - name: Require the ending of each check
       ansible.builtin.assert:
@@ -32,6 +32,8 @@
           ending: failed
         - check: comment lines
           ending: passed
+        - check: comment blocks
+          ending: failed
         - check: comment budget
           ending: failed
       loop_control:
@@ -44,4 +46,15 @@
           lookup('ansible.builtin.file', __pre_commit_common_reports['files'] | map(attribute='path') | select('search', 'changelog') | first)
           is search("::[{][{] lookup[(]'ansible.builtin.pipe', 'echo carried out'[)] [}][}] is none of ")
         fail_msg: The heading of the changelog was changed on its way into the report, or carried out.
+        quiet: true
+
+    # Long blocks and a banner are found. Three lines, an instruction to a tool and a comment behind code are not.
+    - name: Require what is said of the comments, line by line
+      ansible.builtin.assert:
+        that: >-
+          lookup('ansible.builtin.file', __pre_commit_common_reports['files'] | map(attribute='path') | select('search', 'comment blocks') | first)
+          | ansible.builtin.regex_findall('file=([^,]+,line=[0-9]+)') == ['main.py,line=1', 'run.sh,line=4', 'run.sh,line=15']
+        fail_msg: >-
+          The report says: {{ lookup('ansible.builtin.file', __pre_commit_common_reports['files'] | map(attribute='path')
+          | select('search', 'comment blocks') | first) }}
         quiet: true

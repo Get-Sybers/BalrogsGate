@@ -1,15 +1,6 @@
 ---
-# The documentation tier, beside the lint tier: Markdown style at the caller's
-# markdownlint-cli2 pin, repository-internal links and anchors (lychee,
-# offline) and spelling (typos) over Markdown, reStructuredText and AsciiDoc, and
-# whether the documents keep up with the files.
-# Every job is fast, runs on every event, and reads its configuration from the
-# caller's files (.markdownlint-cli2.yaml, lychee.toml, _typos.toml), kept under
-# .github/ or at the root with the same name; .github/ wins.
-#
-# Third-party tools are installed from release archives verified against the
-# SHA-256 pinned here, or by prek from the caller's .pre-commit-config.yaml.
-# Raise a version and its checksum together.
+# The documentation tier, beside the lint tier. Every tool reads its settings from the caller's files, under .github/ or at
+# the root. It comes from a release that is held to the checksum pinned here, or from the caller's hooks.
 name: Reusable | Docs
 
 on:

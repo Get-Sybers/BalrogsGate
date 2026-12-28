@@ -1,12 +1,6 @@
 ---
-# The hooks of BalrogsGate, run with prek (https://prek.j178.dev), and the place
-# to copy them from: the lint tier fails in a repository that lacks one of the
-# common set (reusable-lint.yml, COMMON). golangci-lint and ansible-lint at the
-# end are the pins that the Go and the Ansible gate read here.
-#
-# Install : uv tool install prek      (or: pipx install prek)
-# Enable  : prek install --config .github/.pre-commit-config.yaml
-# Run all : prek run --config .github/.pre-commit-config.yaml --all-files
+# The hooks of BalrogsGate, run with prek, and the place to copy them from: the lint tier fails in a repository that lacks one
+# of the common set (reusable-lint.yml, COMMON).
 minimum_pre_commit_version: "4.0.0"
 default_install_hook_types:
   - pre-commit
@@ -18,7 +12,6 @@ fail_fast: false
 exclude: (^|/)(testdata|vendor|third_party|node_modules)/
 
 repos:
-  # ---------------------------------------------------------------- git hygiene
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
@@ -53,7 +46,6 @@ repos:
           - --branch
           - main
 
-  # --------------------------------------------------------------- formatting
   - repo: https://github.com/editorconfig-checker/editorconfig-checker.python
     rev: 3.11.1
     hooks:
@@ -64,7 +56,6 @@ repos:
         # workflows, where actionlint reads them.
         exclude: \.go$|/roles/pre_commit_(common|go|container)/files/
 
-  # --------------------------------------------------------------------- YAML
   - repo: https://github.com/adrienverge/yamllint
     rev: v1.38.0
     hooks:
@@ -74,7 +65,6 @@ repos:
           - --config-file
           - .github/.yamllint
 
-  # ----------------------------------------------------------------- Markdown
   - repo: https://github.com/DavidAnson/markdownlint-cli2
     rev: v0.25.0
     hooks:
@@ -83,7 +73,6 @@ repos:
           - --config
           - .github/.markdownlint-cli2.yaml
 
-  # ------------------------------------------------------------------- shell
   # shellcheck reads .shellcheckrc; shfmt reads the [[shell]] section of
   # .editorconfig. Both only fire on files identified as shell scripts.
   - repo: https://github.com/shellcheck-py/shellcheck-py
@@ -97,7 +86,6 @@ repos:
       - id: shfmt
         exclude: /roles/pre_commit_(common|go|container)/files/
 
-  # ----------------------------------------------------------------- secrets
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.30.1
     hooks:
@@ -106,7 +94,6 @@ repos:
           - --config
           - .github/.gitleaks.toml
 
-  # ---------------------------------------------------------- GitHub Actions
   - repo: https://github.com/rhysd/actionlint
     rev: v1.7.12
     hooks:
@@ -140,7 +127,6 @@ repos:
         pass_filenames: false
         files: ^\.github/(workflows/.*\.ya?ml|actions/.*/action\.ya?ml)$
 
-  # ------------------------------------------------------------- commit style
   - repo: https://github.com/compilerla/conventional-pre-commit
     rev: v4.5.0
     hooks:
@@ -160,7 +146,7 @@ repos:
           - perf
           - revert
 
-  # ------------------------------------------------ the pins of two gates
+  # No hooks for this repository alone: the gates for Go and for Ansible read the versions of their linters here.
   - repo: https://github.com/golangci/golangci-lint
     rev: v2.16.0
     hooks:

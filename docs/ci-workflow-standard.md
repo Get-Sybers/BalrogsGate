@@ -130,7 +130,7 @@ second pin to raise.
 
 | Role | Finds | Has to be there as well | Lints |
 | --- | --- | --- | --- |
-| `pre_commit_common` | Every repository | Nothing | The hooks that Screen has not run, those for workflows and Markdown among them, links, spelling, [documents that keep up](#documents-that-keep-up), [the changelog](#the-changelog), the comment budget |
+| `pre_commit_common` | Every repository | Nothing | The hooks that Screen has not run, those for workflows and Markdown among them, links, spelling, [documents that keep up](#documents-that-keep-up), [the changelog](#the-changelog), [comments](#comments) |
 | `pre_commit_go` | `go.mod` | `go.sum`, unless the module requires nothing; `.golangci.yml` in the module's folder, in one above it or under `.github/`; golangci-lint's version among the hooks | Structure, gofmt, `go vet`, `go mod tidy`, golangci-lint |
 | `pre_commit_ansible` | `galaxy.yml` | `ansible.cfg` and a `test-requirements.txt` or `requirements.txt`, beside it or at the root, [with checksums](#python-packages-come-with-a-checksum); `requirements.yml` beside it; ansible-lint's version among the hooks | ansible-lint, and where their files are there the pins, the changelog and sanity. Every file of the repository is linted once, however many collections are in it |
 | `pre_commit_container` | `Dockerfile` and `Containerfile`, also with a name before or behind | Nothing | hadolint, the version of a changed image |
@@ -318,6 +318,19 @@ missing and fails with its name.
 BalrogsGate's own workflows install the same way. The jobs of `reusable-ansible.yml`
 also keep `galaxy.ansible.com` out of reach, so that a tool that would ask it by
 itself fails there.
+
+### Comments
+
+A comment gives a reason that the code cannot. None restates the code, and none explains
+what a document explains. The lint gate refuses what can be counted:
+
+- more than three comment lines in a row, in Go, Swift, shell, YAML, Ruby, Python,
+  Dockerfiles and Makefiles. An instruction to a tool, such as `# shellcheck`, does not count;
+- a banner, such as `# ---- tests`;
+- a file, or a repository, of which too large a share is comments.
+
+`comment-block`, `comment-budget` and `comment-budget-total` set the limits. The rule is
+slopMop's.
 
 ### Python packages come with a checksum
 

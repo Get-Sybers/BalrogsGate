@@ -1,8 +1,6 @@
 ---
-# Which version does the changelog name, and is it released yet? The newest "## [X.Y.Z] - date" section is the version, and
-# its text the notes. Files that carry the version too are held to it, and a Go module to the rule by which Go finds one.
-#
-# It only reads. What releases the version is reusable-release-version.yml, which calls this first.
+# Which version does the changelog name, and is it released yet? Files that carry the version too are held to it, and a Go
+# module to the rule by which Go finds one. It only reads: reusable-release-version.yml, which calls this first, releases.
 name: Reusable | Version
 
 on:

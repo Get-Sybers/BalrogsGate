@@ -1,11 +1,6 @@
 ---
-# The gate Vuln: does it contain known vulnerabilities? It stands behind Build and takes up the images from there.
-#
-#   Go         every module, with govulncheck
-#   Container  every image that Build has made, with Trivy: CRITICAL and HIGH, where a fix is out
-#
-# New vulnerabilities become known while the code stands still, so a schedule runs this gate too, behind Build alone:
-# templates/vuln.yml.
+# The gate Vuln: does it contain known vulnerabilities? New ones become known while the code stands still, so a schedule runs
+# this gate too, behind Build alone: templates/vuln.yml.
 name: Reusable | Gate | Vuln
 
 on:
@@ -133,7 +128,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # ---- Go
       - name: Set up Go
         if: matrix.technology == 'Go'
         id: go
@@ -172,7 +166,6 @@ jobs:
         if: matrix.technology == 'Go'
         working-directory: ${{ matrix.folder }}
         run: govulncheck ./...
-      # ---- images
       - name: Take the image that Build has made
         if: matrix.technology == 'Container'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

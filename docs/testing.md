@@ -167,8 +167,10 @@ On your own machine:
 | `make molecule` | Linux, the pinned Ansible and Molecule, Go, `sudo`, `gh` and a token in `CI_GITHUB_TOKEN`. It makes the account `balrogsgate-lint` on the machine. On a Mac, leave it to CI |
 | `make conform` | All of that, for all four |
 
-`prek run --config .github/.pre-commit-config.yaml --all-files` runs the hooks. The pinned versions are in `requirements.txt`
-and `test-requirements.txt` of `ansible_collections/get_sybers/pre_commit/`.
+`prek run --config .github/.pre-commit-config.yaml --all-files` runs the hooks, and
+`prek install --config .github/.pre-commit-config.yaml` has Git run them before each commit. `uv tool install prek` installs
+[prek](https://prek.j178.dev). The pinned versions of the rest are in `requirements.txt` and `test-requirements.txt` of
+`ansible_collections/get_sybers/pre_commit/`.
 
 ## Which one to use
 

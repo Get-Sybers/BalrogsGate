@@ -1,0 +1,3 @@
+---
+added:
+  - pre_commit_common - a check that at most three comment lines stand in a row, and that there is no banner.

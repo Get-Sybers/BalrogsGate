@@ -6,8 +6,10 @@ pre_commit_environments_folder: "{{ pre_commit_folder }}"
 pre_commit_environments_target: "{{ pre_commit_work }}/environments/{{ inventory_hostname | ansible.builtin.regex_replace('/', '__') }}"
 # The names of the environments, and the file that a step gives its environment in, for tasks/workflow.yml alone. There is no
 # safe default for either.
+
 # pre_commit_environments_names:
 # pre_commit_environments_output:
+
 pre_commit_environments_owner: "{{ ansible_facts['user_id'] }}"
 pre_commit_environments_group: "{{ ansible_facts['user_gid'] }}"
 # The repository of pip's installer, which ansible-test starts from.

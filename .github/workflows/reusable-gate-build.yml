@@ -1,15 +1,7 @@
 ---
-# The gate Build: can it be made? What it makes, no later stage makes again.
-#
-# It finds by itself what there is to make, and makes each on its own:
-#
-#   Go         every module, on every platform, and once more as somebody else would get it from Go's proxy
-#   Ansible    every collection, as the archive that a release would hold
-#   Container  every image of a Bake file, for linux/amd64. It is kept for a day, and Vuln and Integration take it up
-#
-# Nothing is linted, tested or published here. Every image is built without a cache, so that the stages behind this one
-# judge the base image and the packages of the day. The runner's own Docker builds: an action that sets up a builder would
-# come from outside, and fetch that builder by a tag that moves.
+# The gate Build: can it be made? What it makes, no later stage makes again. An image is built without a cache, so that the
+# stages behind this one judge the packages of the day, and by the runner's own Docker: an action that sets up a builder
+# would come from outside, and fetch that builder by a tag that moves.
 name: Reusable | Gate | Build
 
 on:
@@ -287,7 +279,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # ---- Go
       - name: Set up Go
         if: matrix.technology == 'Go'
         id: go
@@ -434,7 +425,6 @@ jobs:
             GOBIN="$work/bin" go install "$path/...@$version" || bad "go install refuses the commands of this module, and says why above."
           fi
           echo "$path: fetched as a release would be, and built from outside. Commands installed: ${commands:-none}" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
-      # ---- Ansible
       - name: Keep Ansible Galaxy out of reach
         if: matrix.technology == 'Ansible'
         # What a list forgets fails here by its name, instead of coming from Galaxy unseen.
@@ -457,7 +447,6 @@ jobs:
         if: matrix.technology == 'Ansible'
         working-directory: ${{ matrix.folder }}
         run: ansible-galaxy collection build --force --output-path "$RUNNER_TEMP/dist"
-      # ---- images
       - name: Build the image and load it
         if: matrix.technology == 'Container'
         env:

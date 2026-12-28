@@ -1,7 +1,5 @@
-# reusable-release.yml and reusable-rules.yml from their first step to their last, for a caller that is made from the
-# templates. Every step of every job runs in order as it is written, with the environment that the workflow gives it. The
-# collections are installed from Git and the plays are run with Ansible, both for real. A stand-in has the place of GitHub:
-# its repositories are folders here, its artifacts are kept between the jobs, and its API answers what a case says.
+# reusable-release.yml and reusable-rules.yml from their first step to their last, for a caller that is made from the templates.
+# The collections come from Git and the plays run with Ansible, both for real. A stand-in has the place of GitHub.
 require "fileutils"
 require "json"
 require "open3"
@@ -140,7 +138,7 @@ OLD = <<~YAML
 YAML
 TOLD = "::error file=.github/ci-deployment/requirements.yml::get_sybers.ci_deployment is gone. Name git+#{HUB}#/ansible_collections/get_sybers/ there"
 
-# ---- a staged release
+# A staged release
 RELEASE = workflow("release")
 INPUTS = { "artifact-path" => "dist/", "ansible-preflight" => true }.freeze
 release = lambda do |machine, ref: "refs/tags/v2.0.0", event: "push", env: {}|
@@ -174,7 +172,7 @@ on_a_machine do |machine|
   fail!("an artifact that is not what was built is deployed: #{ended}") unless ended == stopped.merge("lint" => "success", "test" => "success", "build" => "success", "deploy-staging" => "failure") && !File.read(machine.calls).include?("deploy")
 end
 
-# ---- the check of the rules
+# The check of the rules
 RULES = workflow("rules")
 def api(answer)
   server = TCPServer.new("127.0.0.1", 0)

@@ -17,6 +17,7 @@ The versions up to v0.9.0 are described in their [releases](https://github.com/G
 - `get_sybers.pre_commit.install_tools`, a play that gives any machine the `jq` and the `yq` of GitHub's runner, in the versions that the runner has at the moment.
 - A check that the documents keep up with the files, in `reusable-docs.yml`, `reusable-checks.yml` and the lint gate. Every reusable workflow, role, Go command and page of `docs/` has to be named in a document, and nothing that a pull request takes away. **It can turn a repository red that was green:** name what it lists, or set `current: false`.
 - A check of `CHANGELOG.md` in the lint gate, so that a release can read it: `## [Unreleased]` first, with its entries under Added, Changed, Deprecated, Removed, Fixed or Security, and below it `## [X.Y.Z] - YYYY-MM-DD`, the newest first. `changelog: false` switches it off.
+- A check of comments in the lint gate: at most three lines in a row, and no banner. **It can turn a repository red that was green:** shorten what it lists, or set `comment-block: 0`.
 - The outputs `version` and `made` of `reusable-release-version.yml`, and the input `task` of `reusable-conform.yml`.
 
 ### Changed

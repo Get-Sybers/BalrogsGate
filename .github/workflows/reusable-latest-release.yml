@@ -1,10 +1,6 @@
 ---
-# A caller runs what the release of BalrogsGate it pins holds, so a pin that
-# falls behind keeps old rules and old faults. This holds every pin of the
-# repository to the latest release, and Dependabot to look for the next one.
-#
-# The lint tier calls it. A repository with a CI of its own, which calls
-# BalrogsGate only to release or to raise its pins, calls it by itself.
+# A caller runs what the release of BalrogsGate that it pins holds, so a pin that falls behind keeps old rules and old faults.
+# This holds every pin to the latest release, and Dependabot to look for the next one.
 name: Reusable | Latest release of BalrogsGate
 
 on:

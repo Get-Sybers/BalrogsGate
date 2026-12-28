@@ -1,29 +1,7 @@
 ---
-# Weekly pin raise (handbook §6, proven in LXC): `prek update` with a 7-day
-# cooldown, plus an optional repository command such as
-# `python3 scripts/upgrade_pins.py`, then one pull request, refreshed in place.
-# Dependabot raises action, module, pip and base-image pins.
-#
-# The pull request is opened with a fine-grained personal access token of the
-# repository's owner, not with the workflow's own token: a pull request opened
-# with that one starts no CI run, so it could never pass the checks `main`
-# requires. The token is kept away from everything that could take it:
-#
-#   - It is a secret of an environment that only the default branch may use.
-#     A run from any other branch is refused the environment, and the token
-#     with it.
-#   - Two jobs. `find` installs the tools and runs them, and is never given
-#     the token. `open` is given it and runs nothing but the runner's own gh
-#     and jq: it has no checkout, and what `find` hands it are the changed
-#     files as text, which it holds to the files the caller named and passes
-#     on to GitHub unread.
-#
-# The commit is made with createCommitOnBranch, which GitHub signs, on a
-# scratch branch started on the default branch. The pull request's branch is
-# then moved to that commit in one step, and only if GitHub signed it.
-#
-# On a pull request `find` runs as the pull request has it and `open` not at
-# all, so a change to a caller's update workflow is tested before it merges.
+# The weekly raise of pins, in one pull request. One that is opened with the workflow's own token starts no CI run, so the
+# owner's is needed. `find` runs the tools and is never given it. `open` is given it and runs nothing of the repository's: it
+# holds what `find` hands over to the files that the caller has named.
 name: Reusable | Update pins
 
 on:

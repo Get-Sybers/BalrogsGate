@@ -1,9 +1,5 @@
-# A caller template holds no logic of its own: triggers, an order, and calls. What breaks one is a call that no
-# longer fits the workflow it names, and GitHub then starts no job at all and says so to nobody but the caller.
-# This holds every call, in the templates and in BalrogsGate's own workflows, to what GitHub checks before a run
-# starts: the workflow is there and may be called, each input is one it takes and of its type, each required
-# input and secret is given, each output read is one it has, and the call grants every permission that a job
-# of the workflow asks for, whether or not that job will run.
+# What breaks a caller template is a call that no longer fits the workflow it names. GitHub then starts no job at all and says
+# so to nobody but the caller, so this holds every call to what GitHub checks before a run starts.
 require "yaml"
 
 ROOT = File.expand_path("../..", __dir__)

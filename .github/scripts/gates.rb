@@ -1,8 +1,6 @@
 #!/usr/bin/env ruby
-# Writes what the gates take from the tiers and the technology gates: reusable-gate-screen.yml, and for the lint
-# roles of get_sybers.pre_commit the pinned releases. Each is taken over word for word from the workflow that holds
-# it, so it is changed there alone. Run this after such a change; tests/lint/gates.rb holds the files to what this
-# writes, and the tables of the roles to the flags of the workflows.
+# Writes what the gates take from the tiers and the technology gates, word for word, so that a step is changed in one place.
+# Run it after such a change: tests/lint/gates.rb holds the files to what this writes.
 require "yaml"
 require_relative "tiers"
 
@@ -109,10 +107,8 @@ def gate(file, name, about, depth, steps)
 end
 
 gate("gate-screen", "Screen", <<~ABOUT, "0 # the search for secrets reads the whole history", [
-  The gate Screen, the first one: may this change come in at all? The policy of the repository, secrets in the whole
-  history, pins, and the hooks for private keys, merge conflicts, large files, symlinks and file names. Whether it is
-  written correctly is for the gate Lint to say. The checks are those of reusable-lint.yml, in one job, because most of
-  so short a job is its setup. All of them report.
+  The gate Screen: may this change come in at all? The checks are those of reusable-lint.yml, in one job, because most of so
+  short a job is its setup. All of them report.
 ABOUT
   *part("lint", "structure", "inputs.structure"),
   *part("lint", "hooks", only: ["Ansible takes its collections and roles from GitHub", "The hooks that every repository runs are there"]),
@@ -123,7 +119,7 @@ ABOUT
   *hooks("screen", "The hooks of the screen over every file", %([[ " $EARLY " == *" $hook "* ]] || skip+=",$hook"))
 ])
 
-# ---- the lint gate: what its roles take over
+# The lint gate: what its roles take over
 ROLES = "ansible_collections/get_sybers/pre_commit/roles"
 PINS = Tiers.pins(%w[lint docs container]).to_h { |pin| pin.strip.delete('"').split(": ", 2) }.freeze
 hashes = HOOK_STEPS.fetch("Install prek")[/^ *prek==.*?(?=^ *EOF)/m].gsub(/^ {10}/, "").gsub("$PREK_VERSION", PINS.fetch("PREK_VERSION"))

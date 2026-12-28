@@ -1,13 +1,6 @@
 ---
-# The gate Unit: does each part work alone? It stands behind Build.
-#
-# It finds by itself what has unit tests, and runs each on its own:
-#
-#   Go       every module, on every platform
-#   Ansible  every collection with a tox-ansible.ini and tests/unit, in every environment that tox-ansible finds
-#   Shell    every *.bats file
-#
-# Test data and other people's code, below testdata/, vendor/, third_party/ or node_modules/, are not looked at.
+# The gate Unit: does each part work alone? Test data and other people's code, below testdata/, vendor/, third_party/ or
+# node_modules/, are not looked at.
 name: Reusable | Gate | Unit
 
 on:
@@ -170,7 +163,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # ---- Go
       - name: Set up Go
         if: matrix.technology == 'Go'
         id: go
@@ -205,7 +197,6 @@ jobs:
             echo "== tags: $tags"
             CGO_ENABLED=0 go test -count=1 -shuffle=on -cover -tags "$tags" ./...
           done
-      # ---- Ansible
       - name: Keep Ansible Galaxy out of reach
         if: matrix.technology == 'Ansible'
         # What a list forgets fails here by its name, instead of coming from Galaxy unseen.
@@ -308,7 +299,6 @@ jobs:
           NAMES: ${{ steps.environments.outputs.names }}
         working-directory: ${{ matrix.folder }}
         run: tox --ansible -e "$NAMES" --conf tox-ansible.ini
-      # ---- shell
       - name: Install bats and its libraries (checksums pinned)
         if: matrix.technology == 'Shell'
         working-directory: ${{ runner.temp }}

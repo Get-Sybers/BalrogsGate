@@ -1,8 +1,6 @@
 ---
-# Shell technology gate (handbook §3.3): shfmt, shellcheck and bats through
-# `make conform`, with options from .editorconfig and .shellcheckrc. Tools come
-# from release archives verified against the SHA-256 pinned here; the runner
-# image's shellcheck is older than the standard.
+# The gate for shell: shfmt, shellcheck and bats through `make conform`. The tools come from their releases, held to the
+# checksums pinned here, because the runner's own shellcheck is older than the standard.
 name: Reusable | Shell
 
 on:

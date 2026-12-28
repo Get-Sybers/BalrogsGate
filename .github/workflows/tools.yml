@@ -1,11 +1,7 @@
 ---
-# Once a week: is every tool that the reusable workflows pin at its latest
-# release? .github/tool-pins.yml lists them, and a release counts once it is
-# seven days old.
-#
-# A pin that is behind fails this run. Nothing here can raise it: the pins are in
-# workflows, and no token that this repository holds may change a workflow. The
-# failure names the command that raises all of them in a clone.
+# Fails once a week when a tool that the workflows pin (.github/tool-pins.yml) is behind a release that is seven days old.
+# Nothing here can raise it, because no token of this repository may change a workflow: the failure names the command that
+# raises all of them in a clone.
 name: Tools
 
 on:

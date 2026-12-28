@@ -1,7 +1,5 @@
-# The rules check (get_sybers.merge.compare_rules): the play reads the rules a
-# stand-in for GitHub's API says are in force and has to tell a repository whose
-# default branch requires the gate, and whose rule files are in force, from
-# every way in which one is not.
+# The play get_sybers.merge.compare_rules against a stand-in for GitHub's API: it has to tell a repository whose rules are in
+# force from every way in which they are not.
 require "fileutils"
 require "json"
 require "open3"

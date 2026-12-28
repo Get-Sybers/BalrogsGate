@@ -1,10 +1,6 @@
 ---
-# Weekly pin raise: pre-commit hook revisions (and an optional repository
-# command) move to the newest release at least 7 days old in one pull request.
-#
-# The pull request is opened with a fine-grained personal access token of the
-# repository's owner, kept as the secret UPDATE_PINS_TOKEN of the environment
-# `update-pins`, which only the default branch may use (docs/caller-implementation.md).
+# The weekly raise of pins, in one pull request, which a token of the owner's opens: docs/caller-implementation.md says where
+# it is kept.
 # Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
 name: Update pins
 
@@ -23,8 +19,7 @@ jobs:
       contents: read
     # with:
     #   command: python3 scripts/upgrade_pins.py
-    #   files: |
-    #     requirements.yml
+    #   files: requirements.yml
     secrets:
       # Passed by name: the value is the environment's, and only the job that
       # opens the pull request receives it.

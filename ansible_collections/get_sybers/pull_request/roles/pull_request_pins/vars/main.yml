@@ -20,7 +20,7 @@ pull_request_pins_plain:
   python: ""
   requirement: ""
 
-# ---- the list of pins, each with every key.
+# The list of pins, each with every key.
 __pull_request_pins_config: >-
   {{ {'files': [], 'pins': []} | ansible.builtin.combine(lookup('ansible.builtin.file', pull_request_pins_root ~ '/' ~ pull_request_pins_list)
      | ansible.builtin.from_yaml) }}
@@ -30,7 +30,7 @@ __pull_request_pins_all: >-
 # tasks/pin.yml adds to it: one line to each pin that is behind.
 __pull_request_pins_behind: []
 
-# ---- the pin that is looked at, __pull_request_pins_pin: its files, and what they hold. A line such as SHFMT_VERSION: "3.15.0".
+# The pin that is looked at, __pull_request_pins_pin: its files, and what they hold. A line such as SHFMT_VERSION: "3.15.0".
 __pull_request_pins_files: >-
   {{ query('ansible.builtin.fileglob', *(__pull_request_pins_pin['files']
      | map('ansible.builtin.regex_replace', '^', pull_request_pins_root ~ '/') | list)) | sort }}
@@ -40,7 +40,7 @@ __pull_request_pins_checksum_line: '(?m)^[ \t]*{{ __pull_request_pins_pin["check
 __pull_request_pins_now: "{{ __pull_request_pins_texts | map('ansible.builtin.regex_findall', __pull_request_pins_version_line) | flatten | unique }}"
 __pull_request_pins_checksums: "{{ __pull_request_pins_texts | map('ansible.builtin.regex_findall', __pull_request_pins_checksum_line) | flatten | unique }}"
 
-# ---- its latest release, from the answer of GitHub or of the package index.
+# Its latest release, from the answer of GitHub or of the package index.
 __pull_request_pins_tag_form: >-
   ^{{ __pull_request_pins_pin['tag'] | split('{version}') | map('ansible.builtin.regex_escape') | join('(' ~ pull_request_pins_number ~ ')') }}$
 __pull_request_pins_latest: >-

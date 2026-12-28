@@ -1,14 +1,7 @@
 ---
-# BalrogsGate's own CI, in the stages that it gives to every repository:
-#
-#   Screen ─> Lint ─> Build ─> Unit ─> Vuln ─> Integration ─> all_green
-#
-# Each stage starts once the one before it has passed, and finds by itself what it has to do: the four collections, and the
-# stand-ins under tests/, a Go module, a collection and two images. What BalrogsGate is made of itself, workflows, no stage
-# knows. So three of them have a second job, which runs the tests of that stage under tests/ through the conform workflow.
-#
-# Nothing runs again after a merge: main only takes a branch that is up to date with it, so what is on main has passed as it
-# is. A release calls this file, and then what only a release needs: .github/workflows/release.yml.
+# BalrogsGate's own CI, in the stages that it gives to every repository. What it is made of itself, workflows, no stage knows:
+# three stages have a second job, which runs the tests of that stage under tests/. Nothing runs again after a merge, because
+# main only takes a branch that is up to date with it.
 name: CI
 
 on:

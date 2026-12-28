@@ -1,14 +1,7 @@
 ---
-# The check `every changed file is tested`. It is handed the plan's list of the
-# changed files that no CI job runs and fails when there is one, naming each
-# with the reason: a play that needs a live machine, a workflow that starts on
-# a schedule, a template that only another repository runs.
-#
-# It does not block a merge: the caller's verdict does not wait for it, because
-# CI has no means to run those files and a required check could never be met
-# by a change to one. It keeps a pull request from looking tested where it is
-# not. A red one is work to do: say on the pull request how those files were
-# proven, or give them a test CI can run.
+# Fails when the plan has listed a changed file that no CI job runs, and names each with the reason. It does not block a merge,
+# because a change to such a file could never meet a required check. It keeps a pull request from looking tested where it is
+# not.
 name: Reusable | Tested
 
 on:

@@ -1,14 +1,7 @@
 ---
-# The common lint tier (handbook 20-ci-pipelines §3.1). Every job is fast and
-# reads its configuration from the caller's mandatory files, so a linter change
-# is a reviewed diff in the repository rather than an edit to CI.
-#
-# Third-party tools are installed from release archives verified against the
-# SHA-256 pinned here: no check runs an action from outside Get-Sybers and
-# GitHub. Raise a version and its checksum together.
-# Documentation (Markdown, links, spelling) is linted by reusable-docs.yml.
-# A caller keeps each tool's configuration under .github/ or, as the handbook
-# lays it out, at the root, with the same file name; .github/ wins.
+# The common lint tier. Every tool reads its settings from the caller's files, so a change of a linter is reviewed there and is
+# no edit to CI. No check runs an action from outside Get-Sybers and GitHub: the tools come from their releases, held to the
+# checksums pinned here.
 name: Reusable | Lint
 
 on:

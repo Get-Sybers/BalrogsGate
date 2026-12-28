@@ -1,8 +1,5 @@
-# BalrogsGate's own tests, by the stage of its CI that runs them. The hooks are run by prek.
-# lint needs Ruby and Git; unit also needs Go, Bash and the pinned Ansible of the collection's
-# requirements.txt, which gets the jq and the yq of GitHub's runner; integration also needs Docker for one test; molecule needs
-# the requirements.txt and test-requirements.txt of get_sybers.pre_commit, Go, gh,
-# CI_GITHUB_TOKEN, and sudo to make the account that lints; shell needs shellcheck and shfmt.
+# BalrogsGate's own tests, by the stage of its CI that runs them. prek runs the hooks. docs/testing.md says what each stage needs
+# on a machine.
 .PHONY: conform lint unit integration molecule shell
 
 conform: lint unit integration molecule

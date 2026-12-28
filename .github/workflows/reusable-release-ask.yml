@@ -1,15 +1,7 @@
 ---
-# Ask the owner of a private repository, in an issue, whether an image or a
-# template may be released, and tell them there what became of it. On a personal
-# plan GitHub has no required reviewers for a private repository, so its
-# environment cannot ask. A public repository has no use for this.
-#
-# It is the second job of the caller, behind the one that calls
-# reusable-release-image.yml, and takes what that one says: see
-# templates/release-template.yml. The owner's comment `approve` starts the caller
-# again, and that run releases.
-#
-# It runs nothing of the repository's and has none of its files.
+# Asks the owner of a private repository, in an issue, whether an image or a template may be released: on a personal plan
+# GitHub has no required reviewers for one, so its environment cannot ask. The owner's comment `approve` starts the caller
+# again, and that run releases. It runs nothing of the repository's and has none of its files.
 name: Reusable | Release (ask the owner)
 
 on:

@@ -1,13 +1,6 @@
 ---
-# Release one LXC template of this repository, at the version its manifest
-# templates/<name>/template.yml holds. Started by hand from the default branch.
-#
-# For a private repository, where GitHub does not ask on a personal plan: the
-# run opens an issue that asks the owner, and ends. The owner's comment
-# `approve` on it starts the run that releases, and nobody else's counts.
-#
-# A public repository leaves out what is marked "private". GitHub asks there,
-# in the environment `release`, once the template is built and scanned.
+# Releases one LXC template, at the version that templates/<name>/template.yml holds, once the owner has commented `approve` on
+# the issue that the run opens. A public repository leaves out what is marked "private": there GitHub asks.
 # Replace REPLACE_WITH_BALROGSGATE_VERSION with an exact BalrogsGate release tag (vX.Y.Z).
 name: Release a template
 # The name under which GitHub asks for the approval.

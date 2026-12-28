@@ -20,7 +20,7 @@ def bash(script, env, dir)
   [status.success?, out]
 end
 
-# ---- what the generator writes is what is there
+# What the generator writes is what is there
 Dir.mktmpdir("generated-") do |dir|
   %w[.github ansible_collections].each { |folder| FileUtils.cp_r(File.join(ROOT, folder), dir) }
   out, status = Open3.capture2e("ruby", File.join(dir, ".github/scripts/gates.rb"))
@@ -32,7 +32,7 @@ Dir.mktmpdir("generated-") do |dir|
   fail!("a check was changed in its own workflow alone: run .github/scripts/gates.rb\n#{out}") unless status.success?
 end
 
-# ---- no check is lost: what the tiers and the gates of the languages lint with is in the screen or in a role
+# No check is lost: what the tiers and the gates of the languages lint with is in the screen or in a role
 SCREEN = workflow("gate-screen")
 SCREEN_JOB = SCREEN["jobs"].values.first
 STEPS = SCREEN_JOB["steps"]
@@ -137,7 +137,7 @@ end
 EARLY = screen_hooks(OWN, "").freeze
 fail!("the screen: #{EARLY}") unless EARLY.sort == step("Which hooks run here").dig("env", "EARLY").split(" ").sort && screen_hooks(%w[zizmor yamllint], "zizmor") == []
 
-# ---- the two plays of the gate Lint: one finds, and the other lints what a job is for
+# The two plays of the gate Lint: one finds, and the other lints what a job is for
 LINT = workflow("gate-lint")
 FIND, JOB = LINT["jobs"].values_at("find", "lint")
 PROJECT = "."

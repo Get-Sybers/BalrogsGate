@@ -1,7 +1,5 @@
-# reusable-update.yml from its first step to the opened pull request. Every step of both jobs
-# runs in order, each with the environment the workflow gives it: what one step or job hands to
-# the next goes through the expressions as they are written there. pip, prek and GitHub are
-# stand-ins, and GitHub's keeps its branches, commits and pull requests from call to call.
+# reusable-update.yml from its first step to the opened pull request: what one step or job hands to the next goes through the
+# expressions as they are written there. pip, prek and GitHub are stand-ins.
 require "base64"
 require "fileutils"
 require "json"

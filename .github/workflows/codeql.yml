@@ -1,9 +1,7 @@
 ---
-# CodeQL over what BalrogsGate is made of: its workflows, its Ruby and its Python. It follows what comes in from outside to
-# where it could do harm. ci.yml calls it in the stage Vuln, and one finding stops a change. Once a week it looks at main
-# again, because CodeQL learns new rules while the code stands still.
-#
-# What analyses has the files and may only read. What reports to GitHub may write there, and has none of the files.
+# CodeQL over BalrogsGate's workflows, Ruby and Python. ci.yml calls it, and one finding stops a change. Once a week it looks at
+# main again, because CodeQL learns new rules while the code stands still. What analyses may only read, and what reports to
+# GitHub has none of the files.
 name: Code analysis
 
 on:

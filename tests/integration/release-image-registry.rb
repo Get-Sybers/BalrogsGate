@@ -1,7 +1,5 @@
-# The steps of reusable-release-image.yml run against a real registry on this machine, with the stand-in images and a
-# stand-in template: what buildx, oras and the scanner make of an image in a folder is the point here. Only the
-# scanner's list of known holes, a large download, is left out. What needs GitHub is not run: its question to the
-# owner, the login, the signature and the attestation.
+# The steps of reusable-release-image.yml against a real registry on this machine: what buildx, oras and the scanner make of an
+# image in a folder is the point here. Left out is what needs GitHub, and the scanner's list of known holes, a large download.
 REGISTRY_IMAGE = "docker.io/library/registry:3.0.0@sha256:6c5666b861f3505b116bb9aa9b25175e71210414bd010d92035ff64018f9457e".freeze
 require "fileutils"
 require "json"

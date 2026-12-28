@@ -5,13 +5,13 @@ merge_rules_headers: >-
   {{ {'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'}
      | ansible.builtin.combine({'Authorization': 'Bearer ' ~ merge_rules_token} if merge_rules_token else {}) }}
 
-# ---- what tasks/files.yml has read: each rule file by its name, as the ruleset that it asks for.
+# What tasks/files.yml has read: each rule file by its name, as the ruleset that it asks for.
 __merge_rules_paths: "{{ [] if __merge_rules_found is skipped else __merge_rules_found['files'] | map(attribute='path') | sort }}"
 __merge_rules_wanted: >-
   {{ dict(__merge_rules_paths | map('basename')
      | zip(__merge_rules_read['results'] | map(attribute='content') | map('ansible.builtin.b64decode') | map('ansible.builtin.from_json'))) }}
 
-# ---- what tasks/github.yml has read: the rules of the default branch, and each ruleset that a file names.
+# What tasks/github.yml has read: the rules of the default branch, and each ruleset that a file names.
 __merge_rules_named: >-
   {{ [] if __merge_rules_list is skipped else
      __merge_rules_list['json'] | selectattr('name', 'in', __merge_rules_wanted | dict2items | map(attribute='value') | map(attribute='name')) | list }}

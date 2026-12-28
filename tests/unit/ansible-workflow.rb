@@ -20,7 +20,7 @@ jobs = workflow.fetch("jobs").slice("collection", "sanity").merge(gates.transfor
 collection = jobs.fetch("collection")
 named = ->(job, name) { jobs.fetch(job).fetch("steps").find { |item| item["name"] == name } or raise "#{job}: no step #{name}" }
 
-# ---- sanity, in a matrix of the older one
+# Sanity, in a matrix of the older one
 raise "sanity: output must come from the shaped tox matrix" unless collection.dig("outputs", "sanity-envs") == "${{ steps.matrices.outputs.sanity }}"
 raise "sanity: matrix must use caller tox configuration" unless named.call("collection", "Generate supported sanity environments")["run"].include?("--conf tox-ansible.ini --gh-matrix --matrix-scope sanity")
 raise "sanity: must run every generated tox environment" unless jobs.dig("sanity", "strategy", "matrix") == { "include" => "${{ fromJSON(needs.collection.outputs.sanity-envs) }}" }
@@ -28,7 +28,7 @@ versions = ->(step) { step.dig("with", "python-version").lines.map(&:strip) }
 raise "sanity: install matrix Python before activating toolchain Python" unless versions.call(named.call("sanity", "Set up Python")) == ["${{ matrix.python }}", "${{ inputs.python }}"]
 raise "sanity: must execute the matrix environment" unless named.call("sanity", "Run tox-ansible sanity environment").slice("run", "env") == { "run" => 'tox --ansible -e "$TOX_ENV" --conf tox-ansible.ini', "env" => { "TOX_ENV" => "${{ matrix.env }}" } }
 
-# ---- unit and integration: tox-ansible is asked for the environments, and all of them run, each on the Python that it needs
+# Unit and integration: tox-ansible is asked for the environments, and all of them run, each on the Python that it needs
 def run_script(body, env, dir) = Open3.capture2e(env, "bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", body, chdir: dir)
 { "unit" => "matrix.technology == 'Ansible'", "integration" => "matrix.how == 'tox'" }.each do |scope, condition|
   ask, take, pythons, run = ["Ask tox-ansible for the environments", "Take their names, and the Pythons that they need", "Set up those Pythons", "Run the #{scope} tests in each environment"].map { |name| named.call(scope, name) }
