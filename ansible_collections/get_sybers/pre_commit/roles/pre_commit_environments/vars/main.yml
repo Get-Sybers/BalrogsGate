@@ -21,7 +21,8 @@ __pre_commit_environments_place: >-
   {{ (pre_commit_environments_source ~ '/' ~ pre_commit_environments_folder) | ansible.builtin.regex_replace('/\.$', '') }}
 # The installer of pip that each ansible-test starts from: its version and its checksum, as the list of its packages says.
 __pre_commit_environments_installers: >-
-  {{ query('ansible.builtin.file', *(__pre_commit_environments_sanity | map('ansible.builtin.regex_replace', '^.*-(.*)$', role_path ~ '/files/\1-sanity.txt') | unique))
+  {{ query('ansible.builtin.file', *(__pre_commit_environments_sanity
+                                     | map('ansible.builtin.regex_replace', '^.*-(.*)$', role_path ~ '/files/\1-sanity.txt') | unique))
      | map('ansible.builtin.regex_search', 'get-pip.py (\S+) (sha256:[0-9a-f]{64})', '\1', '\2') | unique | list }}
 # Every entry of the collection's own lists, each on one line.
 __pre_commit_environments_given: >-
