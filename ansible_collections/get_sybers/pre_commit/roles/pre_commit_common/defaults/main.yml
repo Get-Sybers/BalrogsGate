@@ -13,6 +13,8 @@ pre_commit_common_links_enabled: true
 pre_commit_common_spelling_enabled: true
 pre_commit_common_current_enabled: true
 pre_commit_common_changelog_enabled: true
+pre_commit_common_plan_wording_enabled: true
+pre_commit_common_tracking_markers_enabled: true
 # The GitHub event. Only a pull request has a base that says what it takes away.
 pre_commit_common_event: push
 # Most comment lines that stand in a row. 0 turns the check off, and that for banners with it.

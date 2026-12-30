@@ -5,6 +5,11 @@ The versions up to v0.9.0 are described in their [releases](https://github.com/G
 
 ## [Unreleased]
 
+### Added
+
+- A check of tracking markers in the lint gate: `TODO`, `FIXME`, `XXX` and `HACK` are refused in code and in documents, because what is left to do stands in an issue or in the changelog. **It can turn a repository red that was green:** take out what it lists, or set `tracking-markers: false`.
+- A check in the lint gate that the documents say what is: a word of a plan or of a status, such as `will` or `not yet`, and a tick box are refused in every `README.md`, the pages right in `docs/` and `AGENTS.md`. **It can turn a repository red that was green:** reword what it lists, or set `plan-wording: false`.
+
 ## [0.10.0] - 2026-12-28
 
 ### Added

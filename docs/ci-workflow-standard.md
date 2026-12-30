@@ -130,7 +130,7 @@ second pin to raise.
 
 | Role | Finds | Has to be there as well | Lints |
 | --- | --- | --- | --- |
-| `pre_commit_common` | Every repository | Nothing | The hooks that Screen has not run, those for workflows and Markdown among them, links, spelling, [documents that keep up](#documents-that-keep-up), [the changelog](#the-changelog), [comments](#comments), [checksums of Python packages](#python-packages-come-with-a-checksum) and digests of the images that workflows run in |
+| `pre_commit_common` | Every repository | Nothing | The hooks that Screen has not run, those for workflows and Markdown among them, links, spelling, [documents that keep up](#documents-that-keep-up) and [say what is](#documents-that-say-what-is), [the changelog](#the-changelog), [comments](#comments), [tracking markers](#tracking-markers), [checksums of Python packages](#python-packages-come-with-a-checksum) and digests of the images that workflows run in |
 | `pre_commit_go` | `go.mod` | `go.sum`, unless the module requires nothing; `.golangci.yml` in the module's folder, in one above it or under `.github/`; golangci-lint's version among the hooks | Structure, gofmt, `go vet`, `go mod tidy`, golangci-lint |
 | `pre_commit_ansible` | `galaxy.yml` | `ansible.cfg` and a `test-requirements.txt` or `requirements.txt`, beside it or at the root, [with checksums](#python-packages-come-with-a-checksum); `requirements.yml` beside it; ansible-lint's version among the hooks | ansible-lint, and where their files are there the pins, the changelog and sanity. Every file of the repository is linted once, however many collections are in it |
 | `pre_commit_container` | `Dockerfile` and `Containerfile`, also with a name before or behind | Nothing | hadolint, [the digest of every image from outside](#images-come-with-a-digest), the version of a changed image |
@@ -189,7 +189,7 @@ docs ────┘
 ```
 
 - `lint` and `docs` run first and on every event; they are fast and cover
-  every file. `docs` is never planned away: a documentation-only change still
+  every file. No plan leaves `docs` out: a documentation-only change still
   has its Markdown, links and spelling checked.
 - The technology gate needs `changes`, `lint` and `docs`. It starts only after
   lint and docs pass, and it runs unless `changes` said in so many words that
@@ -336,6 +336,15 @@ what a document explains. The lint gate refuses what can be counted:
 `comment-block`, `comment-budget` and `comment-budget-total` set the limits. The rule is
 slopMop's.
 
+### Tracking markers
+
+What is left to do stands in an issue or in the changelog, where it is tracked, and in no file.
+The lint gate refuses `TODO`, `FIXME`, `XXX` and `HACK` in the same code, and in every document
+but a changelog. A name that has such a word in it is none, as in `context.TODO()` or
+`TODO_LIST`, and neither is one in a code span. A file with the line `// Code generated ... DO NOT EDIT.`
+is not read, because a program has written it. `tracking-markers: false` switches the check off.
+The rule is slopMop's.
+
 ### Images come with a digest
 
 An image is named by its digest behind its tag, as in `debian:trixie-slim@sha256:<digest>`,
@@ -444,6 +453,22 @@ to the files. Nobody has to write a list: what there is, is found by its own fil
 
 `current: false` turns the check off. It knows names and not meaning: that a sentence is still
 true is for whoever reviews the change.
+
+## Documents that say what is
+
+A document describes what the repository does now. What is to come stands in an issue, and
+what was done in the changelog. The lint gate reads every `README.md`, the pages right in
+`docs/` and `AGENTS.md`, and refuses:
+
+- a word of a plan or of a status: `will`, `roadmap`, `TBD`, `WIP`, `not yet`, `coming soon`,
+  `planned`, `in progress`, `future work`, and `to be added`, `to be done` or `to be decided`,
+  in capitals or not;
+- a tick box, such as `- [ ]`.
+
+A fenced block and a code span are left alone, and so is what lies below `testdata/`,
+`vendor/`, `third_party/` or `node_modules/`. The check knows words and not meaning: it refuses
+`will` wherever it stands, and a sentence that needs the word says it another way.
+`plan-wording: false` switches the check off. The rule is slopMop's.
 
 ## The changelog
 
@@ -577,7 +602,7 @@ code, moving design notes into `docs/`, or splitting the file.
   and `tools.yml` fails every week that one is behind. The role
   `get_sybers.pull_request.compare_pins` does both the comparison and, in a clone,
   the raise. Dependabot raises the actions.
-- A deprecation warning is not hidden: it says what will stop working. What BalrogsGate
+- A deprecation warning is not hidden: it says what is about to stop working. What BalrogsGate
   installs warns of none, and `tests/unit/deprecations.rb` holds it to that. Where no release
   leaves the old way out yet, the package that warns is held below the version that does,
   with its reason, and the test fails once the reason is gone. One hold is in force:
@@ -629,7 +654,7 @@ code, moving design notes into `docs/`, or splitting the file.
 | Handbook | BalrogsGate | Reason |
 | --- | --- | --- |
 | Reusable workflows in public `get-sybers/.github`, called `@main` | Public BalrogsGate; private and public callers pin an immutable `vX.Y.Z` release tag | Callers opt into upgrades through reviewed PRs. |
-| Lint and technology gate run in parallel | Technology gate `needs` lint and docs and is planned by `changes` | Lint-first hierarchy; the gate runs only when relevant files change |
+| Lint and technology gate run in parallel | Technology gate `needs` lint and docs, and `changes` says whether it runs | Lint-first hierarchy; the gate runs only when relevant files change |
 | Markdown and offline links in the lint tier | A separate docs tier (`reusable-docs.yml`) adds spelling; the lint tier adds a comment budget | Documentation and comment volume are checked on their own terms |
 | `lychee-action`, `trivy-action`, cosign and syft | Checksum-pinned binaries; BuildKit SBOM and provenance plus a GitHub attestation | The list of allowed actions admits Get-Sybers and GitHub, and anything else by its commit alone |
 | Trivy SARIF upload | Table gate only | Code scanning upload requires it to be enabled per repository |

@@ -14,3 +14,5 @@ name=value
 echo "one" # A comment behind code is no line of its own.
 # ----------------------------------------------------------------
 echo "two"
+TODO_LIST=later
+echo "$TODO_LIST" # FIXME: say what is left

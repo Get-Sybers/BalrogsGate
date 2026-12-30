@@ -11,8 +11,8 @@
 
     - name: Require one report to a check
       ansible.builtin.assert:
-        that: __pre_commit_common_reports['matched'] == 9
-        fail_msg: "Expected 9 reports, and found {{ __pre_commit_common_reports['files'] | map(attribute='path') | map('basename') | join(', ') }}."
+        that: __pre_commit_common_reports['matched'] == 11
+        fail_msg: "Expected 11 reports, and found {{ __pre_commit_common_reports['files'] | map(attribute='path') | map('basename') | join(', ') }}."
 
     - name: Require the ending of each check
       ansible.builtin.assert:
@@ -31,6 +31,10 @@
         - check: documents
           ending: failed
         - check: changelog
+          ending: failed
+        - check: plan wording
+          ending: failed
+        - check: tracking markers
           ending: failed
         - check: comment lines
           ending: passed
@@ -60,3 +64,25 @@
           The report says: {{ lookup('ansible.builtin.file', __pre_commit_common_reports['files'] | map(attribute='path')
           | select('search', 'comment blocks') | first) }}
         quiet: true
+
+    # A plan, a tick box and two markers are found. A code span, a fence and a name that has the word in it are not.
+    - name: Require what is said of the plans and of the markers, line by line
+      ansible.builtin.assert:
+        that: >-
+          lookup('ansible.builtin.file', __pre_commit_common_reports['files'] | map(attribute='path') | select('search', item['check']) | first)
+          | ansible.builtin.regex_findall('file=([^,]+,line=[0-9]+)') == item['places']
+        fail_msg: >-
+          The report says: {{ lookup('ansible.builtin.file', __pre_commit_common_reports['files'] | map(attribute='path')
+          | select('search', item['check']) | first) }}
+        quiet: true
+      loop:
+        - check: plan wording
+          places:
+            - docs/guide.md,line=3
+            - docs/guide.md,line=5
+        - check: tracking markers
+          places:
+            - docs/guide.md,line=7
+            - run.sh,line=18
+      loop_control:
+        label: "{{ item['check'] }}"

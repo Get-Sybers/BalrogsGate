@@ -1,0 +1,19 @@
+{# Markers of work that is left, in code and in documents. A code span names one without being one. #}
+{% set found = namespace(problems=[]) %}
+{% for path in pre_commit_common_marked %}
+{%   set text = lookup('ansible.builtin.file', pre_commit_common_source ~ '/' ~ path, errors='ignore') or '' %}
+{%   if text is search(pre_commit_common_marker, multiline=true) and text is not search(pre_commit_common_generated) %}
+{%     for line in text.splitlines() %}
+{%       set marker = line | ansible.builtin.regex_replace(pre_commit_common_code_span, '') | ansible.builtin.regex_search(pre_commit_common_marker, '\\1') %}
+{%       if marker %}
+{%         set found.problems = found.problems + [{'file': path, 'line': loop.index, 'text':
+              (marker | first) ~ ' is a tracking marker. What is left to do stands in an issue or in the changelog.'}] %}
+{%       endif %}
+{%     endfor %}
+{%   endif %}
+{% endfor %}
+name: tracking markers
+title: Tracking markers
+problems: {{ found.problems | ansible.builtin.to_json }}
+notes:
+  - {{ (pre_commit_common_marked | length ~ ' files were read. No marker of work that is left stands in code or in a document.') | ansible.builtin.to_json }}

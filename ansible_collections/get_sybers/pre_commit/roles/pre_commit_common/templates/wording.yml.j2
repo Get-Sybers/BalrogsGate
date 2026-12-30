@@ -1,0 +1,27 @@
+{# What a document says is to come, or how far a thing is, and tick boxes. A fence and a code span say nothing themselves. #}
+{% set found = namespace(problems=[]) %}
+{% for path in pre_commit_common_stating %}
+{%   set text = lookup('ansible.builtin.file', pre_commit_common_source ~ '/' ~ path, errors='ignore') or '' %}
+{%   set at = namespace(fenced=false) %}
+{%   if text is search(pre_commit_common_plan, multiline=true) or text is search('^' ~ pre_commit_common_tick_box, multiline=true) %}
+{%     for line in text.splitlines() %}
+{%       if line is match(pre_commit_common_fence) %}
+{%         set at.fenced = not at.fenced %}
+{%       elif not at.fenced %}
+{%         set said = line | ansible.builtin.regex_replace(pre_commit_common_code_span, '') | ansible.builtin.regex_search(pre_commit_common_plan, '\\1') %}
+{%         if said %}
+{%           set found.problems = found.problems + [{'file': path, 'line': loop.index, 'text':
+                '"' ~ (said | first) ~ '" tells of a plan or of a status. A document says what the repository does now.'}] %}
+{%         elif line is match(pre_commit_common_tick_box) %}
+{%           set found.problems = found.problems + [{'file': path, 'line': loop.index, 'text':
+                'A tick box keeps a status. A document says what the repository does now.'}] %}
+{%         endif %}
+{%       endif %}
+{%     endfor %}
+{%   endif %}
+{% endfor %}
+name: plan wording
+title: Plan wording
+problems: {{ found.problems | ansible.builtin.to_json }}
+notes:
+  - {{ (pre_commit_common_stating | length ~ ' documents were read. Each says what the repository does now: no plan, no status and no tick box.') | ansible.builtin.to_json }}

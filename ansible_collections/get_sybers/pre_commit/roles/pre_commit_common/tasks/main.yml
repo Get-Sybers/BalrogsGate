@@ -30,9 +30,17 @@
   ansible.builtin.import_tasks: changelog.yml
   when: pre_commit_common_changelog_enabled and not ansible_check_mode
 
+- name: Hold the documents to what is
+  ansible.builtin.import_tasks: wording.yml
+  when: pre_commit_common_plan_wording_enabled and not ansible_check_mode
+
 - name: Hold each comment to its length
   ansible.builtin.import_tasks: blocks.yml
   when: pre_commit_common_comment_block > 0 and not ansible_check_mode
+
+- name: Hold code and documents to no marker of work that is left
+  ansible.builtin.import_tasks: markers.yml
+  when: pre_commit_common_tracking_markers_enabled and not ansible_check_mode
 
 - name: Hold the comments to their budget
   ansible.builtin.import_tasks: comments.yml
