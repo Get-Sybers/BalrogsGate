@@ -48,13 +48,15 @@ jobs:
         env:
           ARTIFACT: ${{ needs.archives.outputs.artifact }}
         run: |
-          mkdir archives
-          tar -xf "$RUNNER_TEMP/$ARTIFACT" -C archives
-          cd archives
-          if [[ -n "$(find . -mindepth 1 ! -type f -print -quit)" ]]; then
+          # The repository's own code made this file. A link in it could lead out of the folder, so it is read before it is unpacked.
+          other="$(tar -tvf "$RUNNER_TEMP/$ARTIFACT" | grep -v '^-' || true)"
+          if [[ -n "$other" ]]; then
             echo "::error::What was built may hold files, and nothing else."
             exit 1
           fi
+          mkdir archives
+          tar -xf "$RUNNER_TEMP/$ARTIFACT" -C archives
+          cd archives
           sha256sum --check --strict checksums.txt
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2

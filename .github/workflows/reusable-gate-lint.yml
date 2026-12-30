@@ -31,6 +31,14 @@ on:
         description: Hold CHANGELOG.md to the form that a release reads, with what comes next under [Unreleased]
         type: boolean
         default: true
+      plan-wording:
+        description: Refuse words of a plan or of a status, such as `will` and `not yet`, and tick boxes in each README, the pages right in docs/ and AGENTS.md
+        type: boolean
+        default: true
+      tracking-markers:
+        description: Refuse a marker of work that is left (`TODO`, `FIXME`, `XXX`, `HACK`) in code and in documents
+        type: boolean
+        default: true
       comment-block:
         description: Most comment lines that may stand in a row; 0 turns the check off, and that for banners with it
         type: number
@@ -206,6 +214,8 @@ jobs:
           LINT_SPELLING: ${{ inputs.spelling }}
           LINT_CURRENT: ${{ inputs.current }}
           LINT_CHANGELOG: ${{ inputs.changelog }}
+          LINT_PLAN_WORDING: ${{ inputs.plan-wording }}
+          LINT_TRACKING_MARKERS: ${{ inputs.tracking-markers }}
           LINT_COMMENT_BLOCK: ${{ inputs.comment-block }}
           LINT_COMMENT_BUDGET: ${{ inputs.comment-budget }}
           LINT_COMMENT_BUDGET_TOTAL: ${{ inputs.comment-budget-total }}

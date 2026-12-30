@@ -40,7 +40,7 @@ A case that is green, or red somewhere else, shows a fault of BalrogsGate.
 | Stage | The mistakes there is a case for |
 | --- | --- |
 | `screen` | A key among the settings, an action that is not pinned, a mandatory file that is gone, a collection from Ansible Galaxy |
-| `lint` | A link that leads nowhere, Go without gofmt, a `go.sum` or a `requirements.yml` that is missing, an image from `latest`, a shell variable without quotes, a command that no document names, a changelog that a release could not read, a hook that asks for the rights of root |
+| `lint` | A link that leads nowhere, Go without gofmt, a `go.sum` or a `requirements.yml` that is missing, an image from `latest`, a shell variable without quotes, a command that no document names, a changelog that a release could not read, a hook that asks for the rights of root, a comment of four lines, a marker of work that is left, a README that tells of a plan |
 | `build` | Go that does not compile on Windows |
 | `unit` | A test that fails, in Go and in the shell |
 | `vuln` | A Go module and a base image with a known vulnerability |

@@ -157,3 +157,25 @@ pre_commit_common_banner: '[ \t]*[-=#*~_]{3}'
 # What a program has written, it writes again.
 pre_commit_common_generated: '(?m)^// Code generated .* DO NOT EDIT\.$'
 pre_commit_common_blocks_finding: "{{ lookup('ansible.builtin.template', 'blocks.yml.j2') | ansible.builtin.from_yaml }}"
+
+# A marker of work that is left. Each is written with a class, so that this file holds none. A name that has the word in it
+# is none, and neither is what stands in a code span.
+pre_commit_common_marker: '(?:^|[^A-Za-z0-9_.])(TO[D]O|FIX[M]E|X[X]X|HA[C]K)(?:$|[^A-Za-z0-9_])'
+pre_commit_common_code_span: '``[^`]*``|`[^`]*`'
+# Where one counts: the code that the comment kinds know, and every document. A changelog tells of what was.
+pre_commit_common_marked: >-
+  {{ pre_commit_common_tracked
+     | select('search', (pre_commit_common_comment_kinds | map(attribute='files') | list + ['\.(md|markdown|rst|adoc)$']) | join('|'))
+     | reject('search', pre_commit_common_elsewhere) | reject('search', pre_commit_common_history) | list }}
+pre_commit_common_markers_finding: "{{ lookup('ansible.builtin.template', 'markers.yml.j2') | ansible.builtin.from_yaml }}"
+
+# What a document says is to come, or how far a thing is, is no fact of the repository. It knows words and not meaning.
+pre_commit_common_plan: >-
+  (?i)(?:^|[^A-Za-z0-9])(will|roadmap|tbd|wip|not yet|coming soon|planned|in progress|future work|to be (?:added|done|decided))(?:$|[^A-Za-z0-9])
+pre_commit_common_tick_box: '[ \t]*[-*+] \[[ xX]\]'
+pre_commit_common_fence: '[ \t]*(```|~~~)'
+# The documents that say what a repository does: every README, the pages right in docs/ and the rules for whoever changes it.
+pre_commit_common_stating: >-
+  {{ pre_commit_common_tracked | select('search', '(^|/)README\.(md|markdown)$|^docs/[^/]+\.(md|markdown)$|^AGENTS\.md$')
+     | reject('search', pre_commit_common_elsewhere) | list }}
+pre_commit_common_wording_finding: "{{ lookup('ansible.builtin.template', 'wording.yml.j2') | ansible.builtin.from_yaml }}"

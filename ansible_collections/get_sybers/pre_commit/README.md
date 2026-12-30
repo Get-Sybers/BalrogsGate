@@ -16,7 +16,7 @@ plays from its own commit, so a repository that calls the gate installs nothing.
 | --- | --- |
 | `pre_commit_find` | Finds the languages and adds each folder of them to the inventory |
 | `pre_commit_unit` | Holds what the lint roles share: the account, the clone, the tools, the reports |
-| `pre_commit_common` | Lints what every repository has: hooks, Markdown, links, spelling, documents that keep up, the changelog, comments |
+| `pre_commit_common` | Lints what every repository has: hooks, Markdown, links, spelling, documents that keep up and say what is, the changelog, comments, tracking markers |
 | `pre_commit_go` | Lints one Go module |
 | `pre_commit_ansible` | Lints one Ansible collection |
 | `pre_commit_container` | Lints the Dockerfiles |

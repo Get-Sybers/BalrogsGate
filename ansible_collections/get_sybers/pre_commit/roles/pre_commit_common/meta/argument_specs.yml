@@ -40,6 +40,12 @@ argument_specs:
       pre_commit_common_changelog_enabled:
         type: bool
         description: Check that the changelog has the form that a release reads.
+      pre_commit_common_plan_wording_enabled:
+        type: bool
+        description: Check that the documents tell of no plan and of no status.
+      pre_commit_common_tracking_markers_enabled:
+        type: bool
+        description: Check that no marker of work that is left stands in code or in a document.
       pre_commit_common_event:
         type: str
         description: The GitHub event. Only a pull request has a base that says what it takes away.

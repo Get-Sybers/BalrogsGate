@@ -1,0 +1,4 @@
+---
+added:
+  - pre_commit_common - a check that no marker of work that is left stands in code or in a document, and one that the documents tell
+    of no plan and of no status.
