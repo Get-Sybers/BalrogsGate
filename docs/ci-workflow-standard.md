@@ -422,7 +422,8 @@ can show:
 GitHub, Go's proxy and the registries each fail for a moment now and then, and no
 check may turn red for that. Whatever a workflow fetches is
 tried again: a download five times, an installation three times, the build of an
-image once more. The second build starts at the step that failed. A job that
+image or the bake of a template once more. The second build of an image starts at
+the step that failed, and the second bake from nothing. A job that
 checks a repository out has at least ten minutes, because a checkout tries three
 times and waits up to 135 seconds for each connection. `tests/unit/retries.rb` holds
 every workflow to this.

@@ -30,13 +30,14 @@ end
 fail!("only #{fetching} steps that fetch were found") if fetching < 9
 
 # Runs one step with stand-ins for the tools; `works_on` is the attempt that succeeds. Returns [passed, attempts, output].
-def attempts(file, job, name, tool, works_on, env: {}, each: 1, more: "")
+# The tool does `first` in every attempt and `more` in those that work; `also` are stand-ins that are not counted.
+def attempts(file, job, name, tool, works_on, env: {}, each: 1, first: "", more: "", also: {})
   step = WORKFLOWS.fetch(file).fetch(job)["steps"].find { |item| item["name"] == name } || fail!("#{file}: no step #{name}")
   Dir.mktmpdir("retries-") do |dir|
     bin, calls = File.join(dir, "bin"), File.join(dir, "calls")
     FileUtils.mkdir_p(bin)
     File.write(calls, "")
-    { tool => "echo \"$*\" >> #{calls}\n[ \"$(wc -l < #{calls})\" -gt #{(works_on - 1) * each} ] || exit 1\n#{more}", "sleep" => "" }.each do |name_, body|
+    { tool => "echo \"$*\" >> #{calls}\n#{first}\n[ \"$(wc -l < #{calls})\" -gt #{(works_on - 1) * each} ] || exit 1\n#{more}", "sleep" => "" }.merge(also).each do |name_, body|
       File.write(File.join(bin, name_), "#!/usr/bin/env bash\n#{body}\n")
       File.chmod(0o755, File.join(bin, name_))
     end
@@ -76,6 +77,15 @@ built = "while (($#)); do [[ \"$1\" == --metadata-file ]] && echo '{\"one\":{\"c
     fail!("#{file}: #{name}: works on attempt #{works_on}: #{ok}, #{tried} tries: #{out}") unless ok == good && tried == tries
     fail!("#{file}: #{name}: a second try has to be told: #{out}") unless tries == 1 || out.include?("::warning::The build failed and is tried once more.")
   end
+end
+
+# So is a template, and its second bake finds nothing of the first.
+left = "half=\"$(ls build/one 2> /dev/null || true)\"\nmkdir -p build/one\ntouch build/one/half"
+{ 1 => [true, 1], 2 => [true, 2], 3 => [false, 2] }.each do |works_on, (good, tries)|
+  ok, tried, out = attempts("reusable-release-image.yml", "build", "Bake the template", "env", works_on,
+                            env: { "NAME" => "one" }, first: left, more: "[ -z \"$half\" ] || exit 1", also: { "sudo" => "\"$@\"" })
+  fail!("the bake works on attempt #{works_on}: #{ok}, #{tried} tries: #{out}") unless ok == good && tried == tries
+  fail!("a second bake has to be told: #{out}") unless tries == 1 || out.include?("::warning::The bake failed and is tried once more.")
 end
 
 puts "retries: ok"

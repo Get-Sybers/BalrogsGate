@@ -557,9 +557,19 @@ jobs:
         run: |
           set -euo pipefail
           # Root on the runner, never on a node: the play unpacks a root filesystem and works in it.
-          sudo env "ANSIBLE_COLLECTIONS_PATH=$PWD/build/collections" \
-            build/venv/bin/ansible-playbook playbooks/bake-template.yml \
-            -e "lxc_template_dir=$PWD/templates/$NAME" -e "lxc_template_workdir=$PWD/build/$NAME"
+          bake() {
+            sudo env "ANSIBLE_COLLECTIONS_PATH=$PWD/build/collections" \
+              build/venv/bin/ansible-playbook playbooks/bake-template.yml \
+              -e "lxc_template_dir=$PWD/templates/$NAME" -e "lxc_template_workdir=$PWD/build/$NAME"
+          }
+          # A bake fetches from many places, and each drops a connection now and
+          # then. It is tried once more, from nothing: half a system is no start.
+          if ! bake; then
+            echo "::warning::The bake failed and is tried once more."
+            sudo rm -rf --one-file-system -- "build/$NAME"
+            sleep 30
+            bake
+          fi
           sudo chown -R "$(id -u):$(id -g)" "build/$NAME"
       - name: Make an image of the sealed template
         id: template

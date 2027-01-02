@@ -13,6 +13,7 @@ The versions up to v0.9.0 are described in their [releases](https://github.com/G
 ### Fixed
 
 - `reusable-release-go.yml` refuses a link among the archives before it unpacks them. It looked afterwards, and found none where `tar` had written the link out as a file.
+- `reusable-release-image.yml` bakes an LXC template once more when the first bake fails, as it builds an image once more. One dropped connection ended a release that the owner had approved, and the approval is good for one run.
 
 ## [0.10.0] - 2026-12-28
 
